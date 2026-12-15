@@ -8,12 +8,13 @@ A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one 
 world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
-**Status: M1 in progress.** The server scans real directory trees (323,000 entries in about a
+**Status: M1 is done: the filesystem as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
 deleted files show up within a tenth of a second. Eleven lenses color the city, for example by setuid
 bits, file capabilities, broken links or filesystem, and a click shows everything known about a file.
-Next: recordings.
+A session can be recorded to a file, and replaying the file gives exactly the state the server
+ended with. Next, M2: system health, kernel and security facts.
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
 
@@ -50,6 +51,8 @@ just devbox        # build the toolchain image and create the distrobox (once)
 just web-install   # install the web app's dependencies (once)
 just test          # build with GCC + ASan/UBSan and run the tests
 just run           # build everything and start the server
+just record        # the same, and record the session to recordings/
+just inspect FILE  # check a recording and say what is in it
 ```
 
 `just run` prints a link such as `http://127.0.0.1:7407/#t=…`; open it in your browser. The token
@@ -60,11 +63,11 @@ hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
 
 | Path | Contents |
 | --- | --- |
-| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `model` (the world and its IDs), `sources` (reading the kernel), `server` (HTTP, WebSocket) |
+| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `model` (the world and its IDs), `sources` (reading the kernel), `record` (reading recordings), `server` (HTTP, WebSocket, writing recordings) |
 | `schema/` | `procpolis.fbs`, the protocol contract, and its evolution rules |
 | `web/` | The browser city: TypeScript, Vite, Three.js |
-| `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets |
-| `tools/` | Developer scripts and the privileged-path spike |
+| `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets, and a small recording that C++ and the browser must replay alike |
+| `tools/` | `procpolis-inspect` for recordings, developer scripts and the privileged-path spike |
 | `containers/` | The toolchain image for the distrobox and CI |
 | `docs/` | Inventory, ADRs, scope, threat model, setup |
 

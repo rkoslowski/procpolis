@@ -30,6 +30,10 @@ just web-install
   It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
   other trees, start
   `build/release/collector/server/procpolis-server --web-root web/dist --root DIR` yourself.
+- `just record` does the same and records the session to `recordings/<date>.ppr`. Ctrl+C finishes the
+  file and prints a checksum of the final state; `just inspect recordings/<date>.ppr` replays the file
+  and prints the same one. A recording holds the name of every file in the city, so it is readable only
+  by you, ignored by git, and not meant to be shared before the redaction tool exists (M6).
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts the server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so

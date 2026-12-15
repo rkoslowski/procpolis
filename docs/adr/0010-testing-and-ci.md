@@ -1,7 +1,7 @@
 # 10. Testing strategy and CI
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0014](0014-recordings.md) compares states as text, not as a hash
 
 ## Context
 
