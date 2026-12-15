@@ -98,6 +98,26 @@ table FsCoverage {
   unwatched: uint;
 }
 
+/// One mounted filesystem. Paths are raw bytes, like names.
+table Mount {
+  /// The kernel's mount ID.
+  id: uint;
+  /// ID of the mount this one stands on. The topmost mount names one that isn't in the table.
+  parent: uint;
+  /// Where it is mounted.
+  point: [ubyte];
+  /// The directory of the filesystem that is visible there: "/", a subvolume or a bind mount.
+  root: [ubyte];
+  fs_type: [ubyte];
+  /// A device, a share or just a word, depending on the filesystem.
+  source: [ubyte];
+  /// Options of this mount, such as "rw,nosuid,noexec". Options of the filesystem are left out:
+  /// network filesystems put user names there.
+  options: [ubyte];
+  /// The mount or its filesystem is read-only.
+  read_only: bool;
+}
+
 /// One model tick (ADR 0003).
 table Frame {
   tick: ulong;
@@ -108,11 +128,14 @@ table Frame {
   /// FrameFlags bits. A plain integer on purpose: 0 is not sent, and for a bit_flags type flatc's
   /// TypeScript code then returns the first flag instead of 0.
   flags: ubyte;
+  /// Absent if no entity appeared or changed.
   fs_creates: FsCreates;
   /// IDs that are gone. They are never used again. Includes everything inside a deleted directory.
   fs_deletes: [uint];
   /// Present in keyframes and when it changed.
   fs_coverage: FsCoverage;
+  /// The complete mount table. Present in keyframes and when it changed.
+  mounts: [Mount];
 }
 
 union Body {

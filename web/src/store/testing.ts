@@ -11,6 +11,8 @@ export interface Item {
   readonly size: number;
   /** Text, or raw bytes for names that aren't UTF-8. */
   readonly name: string | readonly number[];
+  readonly mode?: number;
+  readonly links?: number;
 }
 
 export const dir = (id: number, parent: number, name: Item['name'] = `d${String(id)}`): Item => ({
@@ -40,12 +42,14 @@ export function columns(items: readonly Item[]): FsColumns {
     parents: Uint32Array.from(items.map((e) => e.parent)),
     kinds: Uint8Array.from(items.map((e) => e.kind)),
     sizes: Float64Array.from(items.map((e) => e.size)),
-    modes: Uint32Array.from(items.map(() => 0o100644)),
+    modes: Uint32Array.from(
+      items.map((e) => e.mode ?? (e.kind === EntityKind.Dir ? 0o040755 : 0o100644)),
+    ),
     nameOffsets: Uint32Array.from(nameOffsets),
     names: Uint8Array.from(names),
     uids: Uint32Array.from(items.map(() => 1000)),
     gids: Uint32Array.from(items.map(() => 1000)),
-    links: Uint32Array.from(items.map(() => 1)),
+    links: Uint32Array.from(items.map((e) => e.links ?? 1)),
     mtimes: Float64Array.from(items.map(() => 1.5)),
     allocated: Float64Array.from(items.map((e) => e.size)),
     inodes: Float64Array.from(items.map((e) => e.id)),

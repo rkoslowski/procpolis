@@ -33,6 +33,10 @@ void World::apply(Batch batch) {
         coverage_ = *batch.coverage;
         coverage_changed_ = true;
     }
+    if (batch.mounts && *batch.mounts != mounts_) {
+        mounts_ = std::move(*batch.mounts);
+        mounts_changed_ = true;
+    }
     // Only now, after the whole batch: an entity without a name in the middle of it may just be
     // moving.
     delete_orphans();
@@ -237,6 +241,9 @@ proto::FsDelta World::take_delta() {
     delta.deleted = std::exchange(deleted_, {});
     if (std::exchange(coverage_changed_, false)) {
         delta.coverage = coverage_;
+    }
+    if (std::exchange(mounts_changed_, false)) {
+        delta.mounts = mounts_;
     }
     return delta;
 }

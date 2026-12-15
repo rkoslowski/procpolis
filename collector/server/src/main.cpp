@@ -12,6 +12,7 @@
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/token.hpp>
 #include <procpolis/sources/fs_source.hpp>
+#include <procpolis/sources/mounts.hpp>
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/executor_work_guard.hpp>
@@ -60,9 +61,18 @@ void raise_descriptor_limit() {
     }
 }
 
-/// Scans once, then follows changes until `loop` is stopped.
-void run_source(sources::FsSource& source, boost::asio::io_context& loop,
-                const std::stop_token& stop) {
+void rethrow(const std::exception_ptr& error) {
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
+/// Reads mounts and files once, then follows changes until `loop` is stopped.
+void run_sources(sources::MountSource& mounts, sources::FsSource& source,
+                 boost::asio::io_context& loop, const std::stop_token& stop) {
+    mounts.read();
+    boost::asio::co_spawn(loop, mounts.follow(), rethrow);
+
     const auto start = std::chrono::steady_clock::now();
     const auto stats = source.scan(stop);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -70,11 +80,7 @@ void run_source(sources::FsSource& source, boost::asio::io_context& loop,
     // Counts only, no paths: they are personal data (CLAUDE.md).
     common::log_info("scanned {} directories in {} ms ({} without permission, {} failed)",
                      stats.directories, elapsed.count(), stats.unreadable, stats.failed);
-    boost::asio::co_spawn(loop, source.follow(), [](const std::exception_ptr& error) {
-        if (error) {
-            std::rethrow_exception(error);
-        }
-    });
+    boost::asio::co_spawn(loop, source.follow(), rethrow);
     loop.run();
 }
 
@@ -119,8 +125,9 @@ int run(std::span<const std::string_view> args) {
     boost::asio::io_context model_loop{1};
     boost::asio::io_context fs_loop{1};
     server::WorldStream stream{model_loop};
-    sources::FsSource source{std::move(*roots),
-                             [&](model::Batch batch) { stream.post(std::move(batch)); }};
+    const auto sink = [&](model::Batch batch) { stream.post(std::move(batch)); };
+    sources::MountSource mounts{sink};
+    sources::FsSource source{std::move(*roots), sink};
 
     boost::asio::io_context ioc{1};
     server::ServerConfig config;
@@ -174,7 +181,7 @@ int run(std::span<const std::string_view> args) {
         const auto keep_running = boost::asio::make_work_guard(model_loop);
         const std::jthread model_thread{[&] { guarded([&] { model_loop.run(); }); }};
         std::jthread fs_thread{[&](const std::stop_token& stop) {
-            guarded([&] { run_source(source, fs_loop, stop); });
+            guarded([&] { run_sources(mounts, source, fs_loop, stop); });
         }};
         ioc.run();
         fs_thread.request_stop();

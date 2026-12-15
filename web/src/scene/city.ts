@@ -5,6 +5,7 @@ import { pickRow, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
+import { NONE, type LensView } from '../store/lens';
 import { Labels } from './labels';
 
 const BACKGROUND = 0x0b1020;
@@ -15,8 +16,23 @@ const TALLEST = 45;
 /** How long a building that changed stays lit, and how brightly. Above 1 is brighter than white. */
 const GLOW_MS = 1500;
 const GLOW = 2.5;
+/** Colors of lens categories, in order. */
+export const LENS_COLORS = [0xff6b6b, 0xffa94d, 0xffe066, 0x69db7c, 0x4dd0e1, 0x748ffc, 0xe599f7];
+/** Buildings a lens has nothing to say about. */
+const LENS_OTHER = 0x2b3350;
+const MARKER = 0xffffff;
+const FLIGHT_MS = 700;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
 const MAX_UPDATE_RANGES = 2000;
+
+/** A camera movement in progress. */
+interface Flight {
+  readonly start: number;
+  readonly fromTarget: THREE.Vector3;
+  readonly toTarget: THREE.Vector3;
+  readonly fromPosition: THREE.Vector3;
+  readonly toPosition: THREE.Vector3;
+}
 
 /**
  * The Three.js scene. One InstancedMesh draws the whole city in a single draw call: instance n is
@@ -45,6 +61,18 @@ export class City {
   private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
   private side = 0;
   private cameraMoved = false;
+  private flight: Flight | null = null;
+  private lens: LensView | null = null;
+  private selected: number | null = null;
+  /** The edges of the selected box, and a beam above it that can be seen from far away. */
+  private readonly outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(this.unitBox),
+    new THREE.LineBasicMaterial({ color: MARKER }),
+  );
+  private readonly beam = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ color: MARKER, transparent: true, opacity: 0.7 }),
+  );
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -67,7 +95,11 @@ export class City {
 
     this.controls.addEventListener('start', () => {
       this.cameraMoved = true;
+      this.flight = null;
     });
+    this.outline.visible = false;
+    this.beam.visible = false;
+    this.scene.add(this.outline, this.beam);
 
     window.addEventListener('resize', () => {
       this.resize();
@@ -99,6 +131,87 @@ export class City {
     }
     this.upload(this.mesh.instanceMatrix, changed);
     this.upload(this.mesh.instanceColor, changed);
+    this.placeMarker();
+  }
+
+  /** Colors the city by a lens, or by file size if it is null. */
+  setLens(lens: LensView | null): void {
+    this.lens = lens;
+    this.recolor(Array.from({ length: this.store?.rowCount ?? 0 }, (_, row) => row));
+  }
+
+  /** Gives rows their color again after something other than their box changed. */
+  recolor(rows: readonly number[]): void {
+    if (this.mesh === null) {
+      return;
+    }
+    for (const row of rows) {
+      this.writeColor(this.mesh, row);
+    }
+    this.upload(this.mesh.instanceColor, rows);
+  }
+
+  /** Marks a building or district, or nothing. */
+  select(row: number | null): void {
+    this.selected = row;
+    this.placeMarker();
+  }
+
+  /** Moves the camera to a building or district. It keeps its direction of view. */
+  flyTo(row: number): void {
+    const { layout } = this;
+    if (layout === null || (layout.width[row] ?? 0) === 0) {
+      return;
+    }
+    const size = Math.max(layout.width[row] ?? 0, layout.depth[row] ?? 0);
+    const isDir = this.store?.kinds[row] === EntityKind.Dir;
+    // A district fills the view. A building is shown with its neighborhood.
+    const distance = isDir ? size * 1.5 : size * 15 + (layout.height[row] ?? 0) * 2;
+    const toTarget = new THREE.Vector3(
+      (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2,
+      layout.base[row] ?? 0,
+      (layout.z[row] ?? 0) + (layout.depth[row] ?? 0) / 2,
+    );
+    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.cameraMoved = true;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.flight = {
+      start: performance.now() - (still ? FLIGHT_MS : 0),
+      fromTarget: this.controls.target.clone(),
+      toTarget,
+      fromPosition: this.camera.position.clone(),
+      toPosition: toTarget.clone().addScaledVector(direction, distance),
+    };
+  }
+
+  private fly(now: number): void {
+    if (this.flight === null) {
+      return;
+    }
+    const { start, fromTarget, toTarget, fromPosition, toPosition } = this.flight;
+    const t = THREE.MathUtils.smoothstep(now, start, start + FLIGHT_MS);
+    this.controls.target.lerpVectors(fromTarget, toTarget, t);
+    this.camera.position.lerpVectors(fromPosition, toPosition, t);
+    if (t === 1) {
+      this.flight = null;
+    }
+  }
+
+  private placeMarker(): void {
+    const { layout, selected: row } = this;
+    const visible = layout !== null && row !== null && (layout.width[row] ?? 0) > 0;
+    this.outline.visible = visible;
+    this.beam.visible = visible;
+    if (!visible) {
+      return;
+    }
+    const width = layout.width[row] ?? 0;
+    const depth = layout.depth[row] ?? 0;
+    const x = layout.x[row] ?? 0;
+    const z = layout.z[row] ?? 0;
+    this.outline.scale.set(width, layout.height[row] ?? 0, depth);
+    this.outline.position.set(x, layout.base[row] ?? 0, z);
+    this.beam.position.set(x + width / 2, layout.top[row] ?? 0, z + depth / 2);
   }
 
   /** Lights up buildings that just changed. */
@@ -134,6 +247,7 @@ export class City {
     }
     this.mesh = mesh;
     this.scene.add(mesh);
+    this.placeMarker();
     this.labelsDue = 0;
   }
 
@@ -156,12 +270,17 @@ export class City {
   }
 
   private writeColor(mesh: THREE.InstancedMesh, row: number): void {
+    const category = this.lens?.category(row) ?? NONE;
     if (this.glowUntil.has(row)) {
       this.color.setScalar(GLOW);
+    } else if (category !== NONE) {
+      this.color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? MARKER);
     } else if (this.store?.kinds[row] === EntityKind.Dir) {
       // Deeper directories stand higher and are lighter.
       const base = this.layout?.base[row] ?? 0;
       this.color.setHSL(0.61, 0.35, Math.min(0.4, 0.12 + 0.05 * base));
+    } else if (this.lens !== null) {
+      this.color.setHex(LENS_OTHER);
     } else {
       const t = Math.min(1, (this.layout?.height[row] ?? 0) / TALLEST);
       this.color.setHSL(0.6 - 0.52 * t, 0.65, 0.5 + 0.1 * t);
@@ -226,7 +345,11 @@ export class City {
     this.renderer.setAnimationLoop((now) => {
       beforeFrame(now);
       this.fadeGlow(now);
+      this.fly(now);
       this.controls.update();
+      // The beam keeps its size on screen, whatever the distance.
+      const distance = this.camera.position.distanceTo(this.beam.position);
+      this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
       this.renderer.render(this.scene, this.camera);
       this.uploadAll.clear();
       if (this.layout === null || this.store === null) {

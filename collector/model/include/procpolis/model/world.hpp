@@ -28,12 +28,14 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return row_by_key_.size(); }
     [[nodiscard]] proto::Coverage coverage() const noexcept { return coverage_; }
 
+    [[nodiscard]] const std::vector<proto::MountEntry>& mounts() const noexcept { return mounts_; }
+
     /// Every entity. The names point into the model, so the result is valid only until the next
     /// change. Parents don't necessarily come before their children.
     [[nodiscard]] std::vector<proto::FsEntity> entities() const;
 
     [[nodiscard]] bool has_changes() const noexcept {
-        return !dirty_.empty() || !deleted_.empty() || coverage_changed_;
+        return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_;
     }
 
     /// Everything that changed since the last call. The names point into the model, as above.
@@ -89,6 +91,10 @@ private:
     std::vector<std::uint32_t> deleted_;
     proto::Coverage coverage_;
     bool coverage_changed_{false};
+    // Kept as a whole, not as entities: it is small, changes rarely, and the kernel never says
+    // which mount changed.
+    std::vector<proto::MountEntry> mounts_;
+    bool mounts_changed_{false};
 };
 
 } // namespace procpolis::model

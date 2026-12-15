@@ -47,21 +47,21 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | Directory tree | M1 | yes | |
-| File metadata | M1 | | |
-| File types | M1 | | |
+| File metadata | M1 | yes | Inspector; owners are numbers until M3 |
+| File types | M1 | yes | |
 | Content type | T1 | | With ELF hardening |
 | ELF hardening | T1 | | |
-| Hard links | M1 | | Identity is the inode; extra names are rendered after v1 |
+| Hard links | M1 | yes | Identity is the inode; extra names are rendered after v1 |
 | Symlinks | M1 ride | | Target and broken-link flag |
-| setuid / setgid / sticky | M1 | | |
-| World-writable files and dirs | M1 | | |
+| setuid / setgid / sticky | M1 | yes | |
+| World-writable files and dirs | M1 | yes | |
 | File capabilities | M1 ride | | Executables only |
 | ACLs | T1 | | |
 | Extended attributes | T1 | | |
 | Immutable / append-only flags | M1 ride | | Free from `statx` attributes |
 | Sparse files | M1 ride | | Allocated blocks vs size, free from `statx` |
-| Mount tree | M1 | | |
-| Filesystem types | M1 | | |
+| Mount tree | M1 | yes | Live, but a root is not scanned again when something is mounted in it |
+| Filesystem types | M1 | yes | |
 | Disk usage | M1 ride | | `statvfs` per mount |
 | Block devices | T7 | | |
 | btrfs subvolumes and snapshots | T7 | | |

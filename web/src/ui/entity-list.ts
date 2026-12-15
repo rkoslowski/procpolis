@@ -1,0 +1,64 @@
+/** One line of an EntityList. All texts must already have gone through sanitize/displayName. */
+export interface ListItem {
+  /** The entity to go to on a click, or null if it is gone. */
+  readonly id: number | null;
+  readonly name: string;
+  /** A second, smaller line. */
+  readonly detail: string;
+}
+
+/** A list of files and folders to click on. */
+export class EntityList {
+  private readonly rows: {
+    button: HTMLButtonElement;
+    name: HTMLElement;
+    detail: HTMLElement;
+    id: number | null;
+  }[] = [];
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly onPick: (id: number) => void,
+  ) {}
+
+  /** Nothing moves while the pointer is on the list, or a click would hit the wrong line. */
+  get busy(): boolean {
+    return this.container.matches(':hover');
+  }
+
+  show(items: readonly ListItem[]): void {
+    while (this.rows.length < items.length) {
+      this.addRow();
+    }
+    this.rows.forEach((row, i) => {
+      const item = items[i];
+      const line = row.button.parentElement;
+      if (line !== null) {
+        line.hidden = item === undefined;
+      }
+      row.id = item?.id ?? null;
+      row.button.disabled = row.id === null;
+      row.name.textContent = item?.name ?? '';
+      row.detail.textContent = item?.detail ?? '';
+    });
+  }
+
+  private addRow(): void {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const name = document.createElement('span');
+    const detail = document.createElement('small');
+    button.append(name, detail);
+    const row = { button, name, detail, id: null };
+    this.rows.push(row);
+    button.addEventListener('click', () => {
+      const { id } = this.rows.find((r) => r.button === button) ?? row;
+      if (id !== null) {
+        this.onPick(id);
+      }
+    });
+    const line = document.createElement('li');
+    line.append(button);
+    this.container.append(line);
+  }
+}

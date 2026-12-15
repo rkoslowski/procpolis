@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <random>
@@ -157,6 +158,8 @@ TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe f
     CHECK(frame->fs_deletes()->size() == 2);
     CHECK(frame->fs_deletes()->Get(1) == 4);
     CHECK(frame->fs_coverage() == nullptr); // unchanged
+    // An empty column of doubles would be misaligned, and browsers reject that.
+    CHECK(frame->fs_creates() == nullptr);
 
     delta.changed.push_back({.id = 5, .parent = 1, .meta = {}, .name = "new"});
     delta.coverage = proto::Coverage{.scanning = false, .unwatched = 12};
@@ -168,6 +171,34 @@ TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe f
     CHECK(frame->fs_creates()->ids()->Get(0) == 5);
     REQUIRE(frame->fs_coverage() != nullptr);
     CHECK(frame->fs_coverage()->unwatched() == 12);
+}
+
+TEST_CASE("The mount table travels in keyframes and deltas") {
+    const std::vector<proto::MountEntry> mounts{{.id = 5,
+                                                 .parent = 1,
+                                                 .point = "/mnt/\xff",
+                                                 .root = "/sub",
+                                                 .fs_type = "btrfs",
+                                                 .source = "",
+                                                 .options = "rw,nosuid",
+                                                 .read_only = true}};
+    proto::FsDelta delta;
+    delta.mounts = mounts;
+    const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
+    REQUIRE(chunks.size() == 2);
+    for (const auto& encoded : {chunks[0], proto::encode_delta(2, delta)}) {
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value());
+        const auto* table = (*message)->body_as_Frame()->mounts();
+        REQUIRE(table != nullptr);
+        REQUIRE(table->size() == 1);
+        const auto* mount = table->Get(0);
+        CHECK(mount->id() == 5);
+        CHECK(std::ranges::equal(*mount->point(), std::string_view{"/mnt/\xff"}, {}, {},
+                                 [](char c) { return static_cast<std::uint8_t>(c); }));
+        CHECK(mount->source()->empty());
+        CHECK(mount->read_only());
+    }
 }
 
 TEST_CASE("decode rejects hostile input") {

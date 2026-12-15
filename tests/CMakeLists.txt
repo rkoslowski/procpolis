@@ -13,6 +13,7 @@ add_executable(procpolis_unit_tests
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
     unit/messages_test.cpp
+    unit/mounts_test.cpp
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
@@ -43,4 +44,5 @@ if(PROCPOLIS_FUZZ)
     endfunction()
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(inotify_events procpolis::sources)
+    procpolis_fuzz_target(mountinfo procpolis::sources)
 endif()

@@ -1,7 +1,8 @@
 add_library(procpolis_sources
     src/fs_ops.cpp
     src/fs_source.cpp
-    src/inotify.cpp)
+    src/inotify.cpp
+    src/mounts.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
 
 target_include_directories(procpolis_sources PUBLIC include)

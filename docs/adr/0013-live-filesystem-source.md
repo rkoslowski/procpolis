@@ -36,6 +36,9 @@ table of watched directories.
 - **Mount boundaries come from `STATX_MNT_ID`.** A btrfs subvolume has its own `st_dev` without
   being a mount, so comparing `st_dev` would stop too early.
 - **Read-only mounts are not watched.**
+- **The mount table comes from `/proc/self/mountinfo`** and is sent as a whole when it changed. It is
+  small, changes rarely, and the kernel only says *that* it changed (`POLLERR` on the open file), not
+  what. So a mount is not an entity with an ID of its own, as ADR 0003 had planned.
 - **The model stores an array of structs.** Every operation reads or writes most fields of one
   entity. Only the wire format uses columns (ADR 0004).
 
@@ -45,6 +48,8 @@ table of watched directories.
   it has to solve events that arrive for a directory before its watch is registered. Postponed.
 - **Applying inotify events one by one** (create, then modify, then move): the kernel merges and
   drops events, so the model would drift from the disk.
+- **`listmount()` and `statmount()`** for the mount table: structured data instead of text to parse,
+  but new system calls, and the notification would still come from mountinfo.
 - **fanotify on the whole filesystem**: no watch per directory, but it needs CAP_SYS_ADMIN. After v1.
 - **Watching paths instead of descriptors**: no descriptor per directory, but after a rename every
   path below it has to be corrected before the next lookup, and a lookup in between is wrong.

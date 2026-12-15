@@ -66,6 +66,8 @@ struct Batch {
     std::vector<Sighting> sightings;
     std::vector<Listing> listings;
     std::optional<proto::Coverage> coverage;
+    /// The complete mount table.
+    std::optional<std::vector<proto::MountEntry>> mounts;
 };
 
 } // namespace procpolis::model

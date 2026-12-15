@@ -8,6 +8,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -59,14 +60,30 @@ struct Coverage {
     bool operator==(const Coverage&) const = default;
 };
 
+/// One mounted filesystem (schema: Mount). The strings are raw bytes.
+struct MountEntry {
+    std::uint32_t id{};
+    std::uint32_t parent{};
+    std::string point;
+    std::string root;
+    std::string fs_type;
+    std::string source;
+    std::string options;
+    bool read_only{};
+
+    bool operator==(const MountEntry&) const = default;
+};
+
 /// Everything that changed in one tick.
 struct FsDelta {
     std::vector<FsEntity> changed;
     std::vector<std::uint32_t> deleted;
     std::optional<Coverage> coverage;
+    /// The complete table, if anything in it changed.
+    std::optional<std::vector<MountEntry>> mounts;
 
     [[nodiscard]] bool empty() const noexcept {
-        return changed.empty() && deleted.empty() && !coverage;
+        return changed.empty() && deleted.empty() && !coverage && !mounts;
     }
 };
 
@@ -76,8 +93,10 @@ struct FsDelta {
 
 /// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
 /// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
-[[nodiscard]] std::vector<Bytes>
-encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities, Coverage coverage = {});
+[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick,
+                                                 std::span<const FsEntity> entities,
+                                                 Coverage coverage = {},
+                                                 std::span<const MountEntry> mounts = {});
 
 /// One live frame.
 [[nodiscard]] Bytes encode_delta(std::uint64_t tick, const FsDelta& delta);

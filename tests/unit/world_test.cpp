@@ -211,6 +211,22 @@ TEST_CASE("Clients never hear of a file that came and went within a tick") {
     CHECK(world.take_delta().empty());
 }
 
+TEST_CASE("World reports a new mount table once, and only if it is different") {
+    auto world = world_with({});
+    (void)world.take_delta();
+    const auto mount_table = [&](std::string point) {
+        model::Batch batch;
+        batch.mounts.emplace(1).front().point = std::move(point);
+        world.apply(std::move(batch));
+    };
+    mount_table("/a");
+    CHECK(world.take_delta().mounts == world.mounts());
+    mount_table("/a");
+    CHECK_FALSE(world.has_changes());
+    mount_table("/b");
+    CHECK(world.has_changes());
+}
+
 TEST_CASE("An observation that changes nothing produces no delta") {
     auto world = world_with({file("a", 2, 5)});
     (void)world.take_delta();

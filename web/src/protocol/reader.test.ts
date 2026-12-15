@@ -12,6 +12,7 @@ import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import { Mount } from './generated/procpolis/proto/mount.js';
 import { readServerMessage } from './reader';
 import { encodeAuth } from './writer';
 
@@ -127,6 +128,44 @@ describe('readServerMessage', () => {
       fsDeletes: null,
       coverage: null,
     });
+  });
+
+  it('reads the mount table', () => {
+    const b = new Builder(64);
+    const text = (value: string) => Mount.createPointVector(b, bytesOf(value));
+    const full = Mount.createMount(
+      b,
+      5,
+      1,
+      text('/mnt'),
+      text('/sub'),
+      text('btrfs'),
+      text('/dev/sda'),
+      text('rw'),
+      true,
+    );
+    Mount.startMount(b);
+    const empty = Mount.endMount(b);
+    const table = Frame.createMountsVector(b, [full, empty]);
+    Frame.startFrame(b);
+    Frame.addMounts(b, table);
+    const bytes = finish(b, Body.Frame, Frame.endFrame(b));
+    expect(readServerMessage(bytes)).toMatchObject({
+      mounts: [
+        { id: 5, parent: 1, point: '/mnt', root: '/sub', fsType: 'btrfs', readOnly: true },
+        { id: 0, point: '', source: '', readOnly: false },
+      ],
+    });
+    expect(readServerMessage(frameWith(twoEntities))).toMatchObject({ mounts: null });
+
+    // A table that claims to have four billion entries must not keep the page busy.
+    for (let at = 12; at + 4 <= bytes.length; at += 4) {
+      const copy = bytes.slice();
+      new DataView(copy.buffer).setUint32(at, 0xffffffff, true);
+      const start = performance.now();
+      readServerMessage(copy);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
   });
 
   it('ignores the client-only Auth message', () => {

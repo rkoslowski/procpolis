@@ -8,6 +8,7 @@ import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import type { Mount } from '../store/mounts';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
 export const PROTOCOL_VERSION = 1;
@@ -16,6 +17,10 @@ const IDENTIFIER = 'PPOL';
 const HEADER_BYTES = 12; // size prefix + root offset + identifier
 /** Far above any real message: keyframes are split into chunks of at most 1 MB (ADR 0003). */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+/** The kernel's own default limit is 100,000 mounts (fs.mount-max). */
+const MAX_MOUNTS = 100_000;
+/** PATH_MAX. The kernel reports no longer paths. */
+const MAX_MOUNT_TEXT_BYTES = 4096;
 
 /** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
@@ -61,6 +66,8 @@ export type ServerMessage =
       readonly fsDeletes: Uint32Array | null;
       /** Null if it hasn't changed. */
       readonly coverage: Coverage | null;
+      /** The complete mount table. Null if it hasn't changed. */
+      readonly mounts: readonly Mount[] | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -127,6 +134,44 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
   return previous === columns.names.length ? columns : null;
 }
 
+/** Returns null if the table is malformed, and an empty one if the frame has none. */
+function readMounts(frame: Frame): Mount[] | null {
+  const count = frame.mountsLength();
+  if (count > MAX_MOUNTS) {
+    return null; // checked first: a hostile count would keep the loop below busy for minutes
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const mounts: Mount[] = [];
+  for (let i = 0; i < count; i++) {
+    const mount = frame.mounts(i);
+    const texts = [
+      mount?.pointArray(),
+      mount?.rootArray(),
+      mount?.fsTypeArray(),
+      mount?.sourceArray(),
+      mount?.optionsArray(),
+    ].map((bytes) => bytes ?? new Uint8Array(0));
+    if (mount == null || texts.some((bytes) => bytes.length > MAX_MOUNT_TEXT_BYTES)) {
+      return null;
+    }
+    const [point = '', root = '', fsType = '', source = '', options = ''] = texts.map((bytes) =>
+      decoder.decode(bytes),
+    );
+    const readOnly = mount.readOnly();
+    mounts.push({
+      id: mount.id(),
+      parent: mount.parent(),
+      point,
+      root,
+      fsType,
+      source,
+      options,
+      readOnly,
+    });
+  }
+  return mounts;
+}
+
 function readBody(message: Message): ServerMessage | null {
   switch (message.bodyType()) {
     case Body.Hello: {
@@ -159,6 +204,10 @@ function readBody(message: Message): ServerMessage | null {
         return null;
       }
       const coverage = frame.fsCoverage(new FsCoverage());
+      const mounts = readMounts(frame);
+      if (mounts === null) {
+        return null;
+      }
       return {
         kind: 'frame',
         tick: frame.tick(),
@@ -169,6 +218,7 @@ function readBody(message: Message): ServerMessage | null {
           scanning: coverage.scanning(),
           unwatched: coverage.unwatched(),
         },
+        mounts: mounts.length > 0 ? mounts : null,
       };
     }
     default:

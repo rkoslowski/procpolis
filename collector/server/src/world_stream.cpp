@@ -40,11 +40,11 @@ void WorldStream::subscribe(std::shared_ptr<Outbox> outbox) {
     asio::post(ioc_, [this, outbox = std::move(outbox)] {
         // Send what the others still wait for first, so the keyframe and the tick number agree.
         publish();
-        asio::post(outbox->executor(),
-                   [outbox, chunks = proto::encode_keyframe(tick_, world_.entities(),
-                                                            world_.coverage())]() mutable {
-                       outbox->push_keyframe(std::move(chunks));
-                   });
+        asio::post(outbox->executor(), [outbox, chunks = proto::encode_keyframe(
+                                                    tick_, world_.entities(), world_.coverage(),
+                                                    world_.mounts())]() mutable {
+            outbox->push_keyframe(std::move(chunks));
+        });
         const bool known = std::ranges::any_of(
             subscribers_, [&](const auto& other) { return other.lock() == outbox; });
         if (!known) {
