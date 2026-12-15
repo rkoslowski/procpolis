@@ -1,0 +1,331 @@
+# Scope: every inventory row and where it lands
+
+This file places each of the 230 rows of [procpolis-inventory.md](procpolis-inventory.md) in exactly
+one group. Move rows between groups here, with a reason; mark a row done when it lands.
+
+| Group | Rows | Meaning |
+| --- | --- | --- |
+| v1 | 104 | In a milestone (M1 to M5), as a headline item or as a ride-along |
+| Later | 108 | In one of seven tracks after v1 (T1 to T7) |
+| Out | 18 | Skipped, with a reason |
+
+**Ride-alongs** are rows that reuse an interface a milestone already parses (`statx`,
+`/proc/PID/status`, sysfs files). Each costs about 15 to 30 minutes: a parser field, a schema
+column or Facts key, and at most a lens. Each milestone has a fixed ride-along time box (M1 2 h,
+M2 5 h, M3 8 h, M5 2 h). Ride-alongs are done in the order listed in the plan; whatever doesn't fit
+moves to its track.
+
+**Later tracks**, in the recommended order:
+
+| Track | Theme | Rows |
+| --- | --- | --- |
+| T1 | Security and audit (leads to the attack-chain video) | 15 |
+| T2 | Containers and compounds | 13 |
+| T3 | systemd, D-Bus and the journal | 25 |
+| T4 | eBPF deep | 13 |
+| T5 | Memory underground | 9 |
+| T6 | Network deep and media | 14 |
+| T7 | Hardware and terrain | 19 |
+
+Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`),
+a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
+
+## Filesystem and storage (v1 19, later 8, out 0)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Directory tree | M1 | | |
+| File metadata | M1 | | |
+| File types | M1 | | |
+| Content type | T1 | | With ELF hardening |
+| ELF hardening | T1 | | |
+| Hard links | M1 | | Identity is the inode; extra names are rendered after v1 |
+| Symlinks | M1 ride | | Target and broken-link flag |
+| setuid / setgid / sticky | M1 | | |
+| World-writable files and dirs | M1 | | |
+| File capabilities | M1 ride | | Executables only |
+| ACLs | T1 | | |
+| Extended attributes | T1 | | |
+| Immutable / append-only flags | M1 ride | | Free from `statx` attributes |
+| Sparse files | M1 ride | | Allocated blocks vs size, free from `statx` |
+| Mount tree | M1 | | |
+| Filesystem types | M1 | | |
+| Disk usage | M1 ride | | `statvfs` per mount |
+| Block devices | T7 | | |
+| btrfs subvolumes and snapshots | T7 | | |
+| ostree / composefs deployments | M2 | | |
+| Page cache residency | T5 | | "Lit windows" |
+| File change events | M1 | | inotify; fanotify after v1 |
+| Live file I/O | T4 | | |
+| File locks | M3 ride | | |
+| Swap | M2 ride | | City vitals |
+| Volatile dirs | M1 ride | | tmpfs from mountinfo |
+| Hidden files and dirs | M1 ride | | A lens, no collector work |
+
+## Processes, threads and scheduling (v1 20, later 5, out 1)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Process list | M3 | | |
+| Process tree | M3 | | |
+| Threads | M3 | | |
+| Command line, cwd, root | M3 | | Command lines are redacted in public recordings |
+| Environment | Out | | Privacy; already excluded in the inventory |
+| State | M3 | | |
+| Zombies and orphans | M3 ride | | |
+| Sessions, process groups, TTY | M3 ride | | |
+| Credentials | M3 ride | | |
+| CPU usage | M3 | | |
+| Current CPU and affinity | M3 ride | | |
+| Scheduling class and priority | T4 | | Including sched_ext |
+| Context switches | M3 ride | | |
+| Wait channel | T4 | | |
+| I/O counters | M3 ride | | |
+| OOM score | M3 ride | | |
+| Kernel threads | M3 | | Citadel staff |
+| ptrace relations | M3 ride | | |
+| seccomp and NoNewPrivs | M3 ride | | |
+| Lifecycle events live | M4 | | eBPF tracepoints |
+| Exit codes and crashes | M4 | | Exit codes from the exit tracepoint; core dumps in T3 |
+| Signals | T4 | | |
+| Syscalls live | M4 | | Stretch: system-wide counters; per process in T4 |
+| Delay accounting | T4 | | |
+| Run queue per CPU | T4 | | |
+| Deleted executables | M3 ride | | |
+
+## Memory (v1 8, later 10, out 2)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| System totals | M2 ride | | City vitals |
+| Per-process usage | M3 ride | | RSS first; PSS later |
+| Memory map | T5 | | |
+| Shared libraries | T5 | | Shared-library tunnels |
+| Region details | T5 | | |
+| Writable and executable regions | T5 | | |
+| memfd and anonymous files | M3 ride | | From the fd scan |
+| Virtual to physical mapping | T5 | | |
+| Physical page map | T5 | | |
+| Buddy allocator | T5 | | |
+| Zones and NUMA nodes | Out | | One NUMA node on the target machine |
+| Slab caches | T5 | | |
+| Huge pages and THP | M2 ride | | |
+| KSM | Out | | Normally inactive on Fedora desktops |
+| Paging activity | M2 ride | | |
+| Page faults live | T4 | | |
+| zram and swap | M2 ride | | |
+| Memory pressure | M2 ride | | |
+| OOM kills | T4 | | |
+| Kernel memory | M2 ride | | |
+
+## systemd, services and boot (v1 3, later 11, out 4)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Units | T3 | | |
+| Unit states | T3 | | |
+| Dependency graph | T3 | | |
+| Unit to process mapping | M3 | | From cgroup paths, no D-Bus needed |
+| Socket activation | T3 | | |
+| Timers | T3 | | |
+| User instance | T3 | | |
+| Service sandboxing | T3 | | |
+| Security exposure score | T3 | | |
+| Drop-ins and generators | Out | | Configuration archaeology with no visual form |
+| Podman Quadlets | T2 | | |
+| logind sessions, seats, users | T3 | | |
+| Other systemd daemons | Out | | Covered by their own rows (DNS, journal, hotplug, OOM) |
+| Boot timeline | T3 | | |
+| Boot entries and kernel cmdline | M2 ride | | Citadel facts |
+| Secure Boot state | M2 ride | | Citadel facts |
+| TPM measured boot | Out | | Root-only hashes with no visual meaning |
+| initramfs | Out | | An offline archive, not live state |
+
+## cgroups and resource control (v1 7, later 4, out 0)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Hierarchy | M3 ride | | First in the M3 box: thesis overlap |
+| Membership | M3 ride | | |
+| CPU | M3 ride | | |
+| Memory | M3 ride | | |
+| I/O | M3 ride | | |
+| PIDs | M3 ride | | |
+| Pressure (PSI) | M3 ride | | |
+| cpuset | T2 | | |
+| Freezer | T2 | | |
+| Device access | T2 | | |
+| Attached cgroup BPF programs | T2 | | |
+
+## Namespaces and containers (v1 4, later 7, out 0)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Namespace types | M3 ride | | |
+| Namespace groups | M3 ride | | |
+| User namespace mappings | M3 ride | | |
+| Podman containers | T2 | | |
+| Image layers | T2 | | |
+| toolbox / distrobox | T2 | | |
+| Flatpak sandboxes | T2 | | |
+| Container networking | T2 | | |
+| chroot and pivot_root | M3 ride | | Root differs from `/` |
+| Virtual machines | T2 | | |
+| Escape surface | T2 | | |
+
+## Security (v1 11, later 12, out 2)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Users and groups | M3 ride | | Names for UIDs; placeholders in public recordings |
+| Current and past logins | T3 | | |
+| Password hash algorithms | Out | | Reads `/etc/shadow` as root for almost nothing to show |
+| sudo and polkit rules | T1 | | |
+| Process credentials | M3 ride | | |
+| Process capabilities | M3 ride | | |
+| SELinux mode and policy | M2 ride | | Mode in v1; policy and booleans in T1 |
+| SELinux process domains | M3 ride | | |
+| SELinux file labels | T1 | | |
+| SELinux denials live | T1 | | Audit netlink; the attack-chain video |
+| seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along |
+| Active LSMs | M2 ride | | Citadel facts |
+| Yama ptrace scope | M2 ride | | Citadel facts |
+| Kernel lockdown | M2 ride | | Citadel facts |
+| Hardening sysctls | M2 ride | | Citadel facts |
+| Audit subsystem | T1 | | |
+| Kernel keyrings | T1 | | |
+| Module signing and IMA/EVM | T1 | | |
+| Firewall | T1 | | |
+| Listening attack surface | M5 | | |
+| CPU vulnerability mitigations | M2 ride | | Citadel facts |
+| Portal permissions | T3 | | |
+| Input device readers | T1 | | |
+| Secret service | Out | | Privacy, little value |
+| Loaded eBPF programs | T1 | | |
+
+## Networking (v1 9, later 11, out 1)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Interfaces | M5 | | Gates in the city wall |
+| Addresses | M5 | | |
+| Routes and rules | M5 ride | | |
+| Neighbors | M5 ride | | MACs removed in public recordings |
+| TCP/UDP sockets | M5 | | |
+| Socket owner | M5 | | From the M3 fd map |
+| Exposure | M5 | | |
+| Connection health | M5 ride | | `tcp_info` |
+| Interface traffic | M5 ride | | |
+| Per-process traffic live | T4 | | |
+| Packet flow | T6 | | |
+| DNS lookups | T6 | | |
+| GeoIP | T6 | | Mind the database license (ADR 0011) |
+| Reverse DNS / ASN | T6 | | |
+| Connection tracking | T6 | | |
+| Firewall hits | T6 | | |
+| Wi-Fi and Bluetooth | T6 | | |
+| VPN tunnels | T6 | | |
+| Traffic control | Out | | Default `fq_codel` everywhere; nothing to see |
+| XDP and TC programs | T6 | | |
+| Netlink sockets | T6 | | |
+
+## Inter-process communication (v1 6, later 7, out 1)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Anonymous pipes | M5 | | Roads between inhabitants |
+| Named pipes (FIFOs) | M1 ride | | File type from `statx` |
+| Unix domain sockets | M5 | | sock_diag peers |
+| D-Bus system bus | T3 | | |
+| D-Bus session bus | T3 | | |
+| D-Bus messages live | T3 | | |
+| System V IPC | T6 | | |
+| POSIX shared memory | M1 ride | | Files in `/dev/shm` |
+| POSIX message queues | Out | | Practically unused on a desktop |
+| memfd sharing | M3 ride | | |
+| Event fds | M3 ride | | |
+| fd passing | T4 | | |
+| Futexes | T4 | | |
+| PipeWire graph | T6 | | |
+
+## Kernel internals (v1 10, later 7, out 3)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Version and build config | M2 ride | | Citadel facts |
+| Loaded modules | M2 ride | | Annexes; signed or not |
+| Taint flags | M2 ride | | |
+| Syscall gates | M4 | | Stretch |
+| Interrupts | M2 ride | | City vitals |
+| Softirqs | M2 ride | | City vitals |
+| Kernel threads | M3 | | |
+| Workqueues | T4 | | |
+| Scheduler | T4 | | |
+| Timers | T7 | | |
+| Kernel symbols | Out | | Security-sensitive addresses, no visual |
+| Loaded eBPF programs and maps | T1 | | |
+| Tracing infrastructure | Out | | A list of tracepoints; meta, not system state |
+| sysctl tunables | M2 ride | | Hardening subset; the full list later |
+| Kernel log | T3 | | News ticker |
+| Crashes and oopses | T7 | | pstore |
+| Livepatches | M2 ride | | |
+| Entropy and RNG | Out | | Since kernel 5.18 there is no entropy count worth showing |
+| Kernel memory use | M2 ride | | |
+| Loaded firmware | T7 | | |
+
+## Hardware and devices (v1 4, later 14, out 3)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| CPU topology | M2 ride | | City vitals |
+| CPU frequency and idle states | M2 ride | | City vitals |
+| CPU caches | T7 | | |
+| Hardware counters | T7 | | |
+| Temperatures and fans | M2 ride | | Drives haze and lighting |
+| Power and battery | M2 ride | | |
+| Energy use | T7 | | |
+| GPU | T7 | | |
+| PCI tree | T7 | | |
+| USB tree | T7 | | |
+| Hotplug events | T7 | | udev netlink |
+| Device to driver to module | T7 | | |
+| Input devices | T7 | | |
+| Camera and microphone | T7 | | |
+| Sound cards | Out | | The PipeWire graph shows audio better |
+| Storage devices | T7 | | |
+| DMI / SMBIOS | Out | | Machine identity, no visual |
+| ACPI | Out | | Root, abstract |
+| IOMMU groups | T7 | | |
+| Thunderbolt security | T7 | | |
+| TPM | T7 | | |
+
+## Time, logging and observability (v1 2, later 6, out 0)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Uptime and load average | M2 ride | | City vitals |
+| Pressure stall info | M2 ride | | City vitals |
+| Clocks and time sync | T3 | | |
+| Journal | T3 | | |
+| Journal live stream | T3 | | |
+| Scheduled jobs | T3 | | |
+| Core dumps | T3 | | |
+| Package changes | T3 | | rpm-ostree, Flatpak, Homebrew |
+
+## Desktop and session layer (v1 1, later 6, out 1)
+
+| Row | Where | Done | Notes |
+| --- | --- | --- | --- |
+| Wayland clients | M5 ride | | Peers of the Wayland socket |
+| XWayland apps | T6 | | |
+| Windows and owners | Out | | Needs a GNOME Shell extension; Wayland hides this by design |
+| Desktop portals | T3 | | |
+| Flatpak apps | T2 | | |
+| Session services | T3 | | |
+| Media graph | T6 | | |
+| Notifications | T3 | | Traffic only, never content |
+
+## Infrastructure after v1 (not inventory rows)
+
+- fanotify (`FAN_MARK_FILESYSTEM`) plus server-side aggregation for the full 2.1M-entry city.
+- An SELinux policy module for the sensor.

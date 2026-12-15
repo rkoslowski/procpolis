@@ -1,0 +1,145 @@
+import { Builder } from 'flatbuffers';
+import { describe, expect, it } from 'vitest';
+
+import { Body } from './generated/procpolis/proto/body.js';
+import { EntityKind } from './generated/procpolis/proto/entity-kind.js';
+import { ErrorCode } from './generated/procpolis/proto/error-code.js';
+import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import { Frame } from './generated/procpolis/proto/frame.js';
+import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
+import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
+import { Hello } from './generated/procpolis/proto/hello.js';
+import { Message } from './generated/procpolis/proto/message.js';
+import { readServerMessage } from './reader';
+import { encodeAuth } from './writer';
+
+interface Columns {
+  ids: number[];
+  parents: number[];
+  kinds: EntityKind[];
+  sizes: number[];
+  modes: number[];
+  nameOffsets: number[];
+  names: number[];
+}
+
+function finish(builder: Builder, body: Body, offset: number): Uint8Array {
+  Message.finishSizePrefixedMessageBuffer(builder, Message.createMessage(builder, body, offset));
+  // A copy at offset 0, like a WebSocket message's own ArrayBuffer.
+  return builder.asUint8Array().slice();
+}
+
+function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | FrameFlags.KeyframeEnd) {
+  const b = new Builder(256);
+  const fs = FsCreates.createFsCreates(
+    b,
+    FsCreates.createIdsVector(b, columns.ids),
+    FsCreates.createParentsVector(b, columns.parents),
+    FsCreates.createKindsVector(b, columns.kinds),
+    FsCreates.createSizesVector(b, columns.sizes),
+    FsCreates.createModesVector(b, columns.modes),
+    FsCreates.createNameOffsetsVector(b, columns.nameOffsets),
+    FsCreates.createNamesVector(b, columns.names),
+  );
+  Frame.startFrame(b);
+  Frame.addTick(b, 7n);
+  // FrameFlags is a bit-flag enum: combinations such as Keyframe | KeyframeEnd are plain numbers.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
+  Frame.addFlags(b, flags);
+  Frame.addFsCreates(b, fs);
+  return finish(b, Body.Frame, Frame.endFrame(b));
+}
+
+const bytesOf = (text: string) => [...new TextEncoder().encode(text)];
+
+const twoEntities: Columns = {
+  ids: [1, 2],
+  parents: [0, 1],
+  kinds: [EntityKind.Dir, EntityKind.File],
+  sizes: [0, 2 ** 40],
+  modes: [0o40755, 0o100644],
+  nameOffsets: [0, 4, 9],
+  names: bytesOf('demofile1'),
+};
+
+describe('readServerMessage', () => {
+  it('reads Hello', () => {
+    const b = new Builder(64);
+    const bytes = finish(b, Body.Hello, Hello.createHello(b, 1, 0x0123456789abcdefn));
+    expect(readServerMessage(bytes)).toEqual({
+      kind: 'hello',
+      protocolVersion: 1,
+      schemaHash: 0x0123456789abcdefn,
+    });
+  });
+
+  it('reads Error', () => {
+    const b = new Builder(64);
+    const text = b.createString('unauthorized');
+    const bytes = finish(b, Body.Error, ErrorTable.createError(b, ErrorCode.Unauthorized, text));
+    expect(readServerMessage(bytes)).toEqual({
+      kind: 'error',
+      code: ErrorCode.Unauthorized,
+      text: 'unauthorized',
+    });
+  });
+
+  it('reads a keyframe as columns', () => {
+    const message = readServerMessage(frameWith(twoEntities));
+    expect(message?.kind).toBe('frame');
+    if (message?.kind !== 'frame') {
+      return;
+    }
+    expect(message.tick).toBe(7n);
+    expect(message.flags).toBe(FrameFlags.Keyframe | FrameFlags.KeyframeEnd);
+    expect([...(message.fsCreates?.ids ?? [])]).toEqual([1, 2]);
+    expect(message.fsCreates?.sizes[1]).toBe(2 ** 40);
+  });
+
+  it('ignores the client-only Auth message', () => {
+    expect(readServerMessage(encodeAuth('a'.repeat(64)).slice())).toBeNull();
+  });
+
+  it('rejects broken framing', () => {
+    const good = frameWith(twoEntities);
+    expect(readServerMessage(good.subarray(0, good.length - 1))).toBeNull(); // truncated
+    expect(readServerMessage(new Uint8Array([...good, 0]))).toBeNull(); // trailing byte
+    expect(readServerMessage(new Uint8Array(4))).toBeNull(); // too small
+
+    const otherId = good.slice();
+    otherId[8] = 'X'.charCodeAt(0);
+    expect(readServerMessage(otherId)).toBeNull();
+  });
+
+  it('rejects column batches that do not fit together', () => {
+    const cases: Partial<Columns>[] = [
+      { parents: [0] }, // one parent short
+      { nameOffsets: [0, 4] }, // one offset short
+      { nameOffsets: [1, 4, 9] }, // does not start at 0
+      { nameOffsets: [0, 9, 4] }, // decreasing
+      { nameOffsets: [0, 4, 99] }, // past the end of the names
+      { nameOffsets: [0, 4, 8] }, // does not cover all name bytes
+    ];
+    for (const change of cases) {
+      expect(readServerMessage(frameWith({ ...twoEntities, ...change }))).toBeNull();
+    }
+  });
+
+  it('never throws on corrupted messages', () => {
+    const good = frameWith(twoEntities);
+    let seed = 12345;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed;
+    };
+    for (let round = 0; round < 2000; round++) {
+      const bytes = good.slice();
+      // Corrupt a few bytes after the header, so the prefix and identifier still pass.
+      for (let k = 0; k < 4; k++) {
+        const at = 12 + (random() % (bytes.length - 12));
+        bytes[at] = random() % 256;
+      }
+      expect(() => readServerMessage(bytes)).not.toThrow();
+    }
+  });
+});

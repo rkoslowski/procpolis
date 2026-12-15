@@ -1,0 +1,15 @@
+---
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: Latest
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: All
+AlwaysBreakTemplateDeclarations: Yes
+FixNamespaceComments: true
+IncludeBlocks: Preserve
+PointerAlignment: Left
+SpaceBeforeCpp11BracedList: false
+InsertNewlineAtEOF: true

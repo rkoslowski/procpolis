@@ -1,0 +1,4 @@
+# M0 spike: proves the privileged dev path (systemd-run + capabilities + SELinux) on the host.
+# Not part of `all`; `just spike-priv` builds and runs it.
+add_executable(procpolis-spike-priv EXCLUDE_FROM_ALL dev/spike_privileged.cpp)
+target_link_libraries(procpolis-spike-priv PRIVATE procpolis::options)

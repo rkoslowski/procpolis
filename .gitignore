@@ -1,0 +1,21 @@
+# Build output
+/build/
+/compile_commands.json
+/CMakeUserPresets.json
+.cache/
+
+# Frontend
+node_modules/
+/web/dist/
+/web/src/protocol/generated/
+/web/test-results/
+/web/playwright-report/
+
+# Recordings of real machines never go into git (ADR 0009).
+# Generated test fixtures under tests/fixtures/ are the only exception.
+/recordings/
+*.ppr
+!/tests/fixtures/**/*.ppr
+
+# Personal Claude Code settings
+/.claude/settings.local.json

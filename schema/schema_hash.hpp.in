@@ -1,0 +1,11 @@
+// Generated from schema/procpolis.fbs by CMake. Do not edit.
+#pragma once
+
+#include <cstdint>
+
+namespace procpolis::proto {
+
+/// The first 64 bits of the SHA-256 of schema/procpolis.fbs (Hello.schema_hash).
+inline constexpr std::uint64_t kSchemaHash = 0x@PROCPOLIS_SCHEMA_HASH@ULL;
+
+} // namespace procpolis::proto

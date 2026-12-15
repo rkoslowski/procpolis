@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# clangd for VS Code on the host. Runs the box's clangd, which sees the same compiler and headers
+# as the build. -T (no TTY): stdout must carry nothing but the LSP protocol.
+exec distrobox enter -T procpolis -- clangd "$@"

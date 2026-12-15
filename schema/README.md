@@ -1,0 +1,34 @@
+# Protocol schema
+
+`procpolis.fbs` is the contract between the collector, the browser, recordings and tools
+(ADR 0004). C++ code is generated at build time; TypeScript code with `just gen`. Generated code
+is never edited and never committed.
+
+## Evolution rules
+
+Recordings must stay replayable, so the schema only ever grows:
+
+1. Add fields **only at the end** of a table.
+2. Never reorder, rename or remove a field. Mark it `(deprecated)` instead.
+3. Add enum values and union members only at the end; never reuse a number.
+4. Never change a field's type.
+5. No 64-bit integer *columns*: the TypeScript runtime reads them one BigInt at a time. Use
+   `double` (exact below 2^53) or two 32-bit columns.
+6. Linux names (paths, process names) are `[ubyte]`, never `string`: they need not be UTF-8.
+7. A breaking change needs a new `protocol_version` and an ADR.
+
+`Hello.schema_hash` carries the first 64 bits of the SHA-256 of `procpolis.fbs`, so a client
+can tell whether it was built from the same schema as the server.
+
+## Message flow (M0)
+
+```text
+client                                   server
+  │ ── WebSocket upgrade (Origin, Host) ──► │  checks Origin and Host
+  │ ── Message{Auth{token}} ──────────────► │  5 s deadline, constant-time compare
+  │ ◄────────────── Message{Hello} ──────── │  only after successful auth
+  │ ◄── Message{Frame{flags=Keyframe|KeyframeEnd}} ── │
+  │ ◄────────────── live Frames (M1) ────── │
+```
+
+Every message is a size-prefixed FlatBuffer with the file identifier `PPOL`.

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs a command with the Procpolis toolchain: directly when we are already inside a container
+# (the `procpolis` distrobox, or the CI job's container), otherwise through `distrobox enter`.
+# Your home directory has the same path inside and outside the box, so the working directory
+# carries over.
+set -euo pipefail
+
+if [[ -e /run/.containerenv || -e /.dockerenv || "${PROCPOLIS_IN_BOX:-}" == 1 ]]; then
+    exec "$@"
+fi
+if ! command -v distrobox >/dev/null; then
+    echo "procpolis: distrobox not found. See docs/dev-setup.md." >&2
+    exit 1
+fi
+exec distrobox enter procpolis -- "$@"
