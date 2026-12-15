@@ -1,7 +1,8 @@
 # 3. Event model: frames, state changes vs pulses, keyframes, entity IDs
 
 - Date: 2026-12-15
-- Status: Accepted. [ADR 0013](0013-live-filesystem-source.md) sends mounts as a table, not as entities
+- Status: Accepted. [ADR 0013](0013-live-filesystem-source.md) sends mounts as a table, not as entities;
+  [ADR 0014](0014-recordings.md) compares states as text, not as a hash
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 9. Recording format and privacy of public demos
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0014](0014-recordings.md) replaces the format
 
 ## Context
 
