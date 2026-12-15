@@ -47,8 +47,9 @@ Three observations on the development machine shape the design:
 
 ## Consequences
 
-- An idle city is no longer silent: one small frame per second. The cost is measured in M2 and stays well below
-  1% of one processor.
-- A recording grows by some 10 MB per hour even if nothing happens.
+- An idle city is no longer silent: one frame of about 20 KB per second. Reading and encoding take 0.3% of one
+  processor (measured with 16 processors and 1,400 facts).
+- A recording grows by about 70 MB per hour even if nothing happens. It compresses to a seventh of that. If it
+  ever matters, the place to save is repeating only the facts that changed.
 - The shutdown can take up to 2 seconds if a sensor is just being read.
 - Reading `/sys` needs no privileges today. In M3 the readers move into the sensor with the other sources.
