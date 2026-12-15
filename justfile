@@ -60,6 +60,13 @@ run *args: (build "release") web-build
 run-dev *args: (build "release")
     {{ server }} {{ roots }} --allow-origin {{ vite_origin }} {{ args }}
 
+# Record the session to a new file in recordings/ (git-ignored) while running the server (host only)
+record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".ppr") args)
+
+# Check a recording and say what is in it; `--canonical` before the file prints its final state
+inspect *args: (build "release" "procpolis-inspect")
+    build/release/tools/procpolis-inspect {{ args }}
+
 # Format C++ and web sources in place
 fmt:
     {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format -i'
