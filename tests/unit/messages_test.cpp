@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace proto = procpolis::proto;
@@ -224,6 +226,157 @@ TEST_CASE("The mount table travels in keyframes and deltas") {
         CHECK(mount->available() == 1e11);
         CHECK(mount->fs_read_only());
     }
+}
+
+namespace {
+
+/// Reads an encoded frame back. Fails the test if it is malformed.
+proto::FrameContent content_of(const proto::Bytes& encoded) {
+    const auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    REQUIRE((*message)->body_as_Frame() != nullptr);
+    const auto content = proto::read_frame(*(*message)->body_as_Frame());
+    REQUIRE(content.has_value());
+    return content.value_or(proto::FrameContent{});
+}
+
+} // namespace
+
+TEST_CASE("read_frame returns what encode_delta was given") {
+    std::mt19937 rng{7}; // NOLINT(bugprone-random-generator-seed): reproducible on purpose
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    const auto random_text = [&] {
+        std::string text(pick(20), ' ');
+        for (char& c : text) {
+            c = static_cast<char>(pick(256));
+        }
+        return text;
+    };
+    for (std::uint64_t round = 0; round < 200; ++round) {
+        std::vector<std::string> names(pick(6)); // often none
+        proto::FsDelta delta;
+        for (auto& name : names) {
+            name = random_text();
+            proto::FsMeta meta{.kind = proto::EntityKind{static_cast<std::uint8_t>(pick(3))},
+                               .attrs = proto::FsAttrs{static_cast<std::uint16_t>(pick(32))},
+                               .mode = pick(1U << 16U),
+                               .uid = pick(2000),
+                               .gid = pick(2000),
+                               .links = pick(5),
+                               .size = static_cast<double>(rng()) * 1e6,
+                               .allocated = static_cast<double>(rng()),
+                               .mtime = static_cast<double>(rng()) / 3 - 1e9,
+                               .inode = static_cast<double>(rng())};
+            if (pick(2) == 0) {
+                meta.target = random_text();
+            }
+            if (pick(3) == 0) {
+                meta.capabilities = {.permitted = std::uint64_t{rng()} << 20U,
+                                     .inheritable = rng(),
+                                     .root_uid = pick(2),
+                                     .effective = pick(2) == 0};
+            }
+            const auto id = static_cast<std::uint32_t>(delta.changed.size() + 1);
+            delta.changed.push_back(
+                {.id = id, .parent = pick(100), .meta = std::move(meta), .name = name});
+        }
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            delta.deleted.push_back(100 + i);
+        }
+        if (pick(2) == 0) {
+            delta.coverage = {.scanning = pick(2) == 0, .unwatched = pick(9)};
+        }
+        if (pick(2) == 0) {
+            delta.mounts = {{.id = pick(99),
+                             .parent = pick(99),
+                             .point = random_text(),
+                             .root = random_text(),
+                             .fs_type = random_text(),
+                             .source = random_text(),
+                             .options = random_text(),
+                             .read_only = pick(2) == 0,
+                             .total = static_cast<double>(rng()),
+                             .free = static_cast<double>(rng()),
+                             .available = static_cast<double>(rng()),
+                             .fs_read_only = pick(2) == 0}};
+        }
+        const auto encoded = proto::encode_delta(round, delta);
+        const auto content = content_of(encoded);
+        CHECK(content.tick == round);
+        CHECK(content.flags == proto::FrameFlags{});
+        CHECK(content.wall_ns > 1'000'000'000'000'000'000);
+        CHECK(content.delta == delta);
+        // All messages of a recording are aligned when it is mapped into memory (ADR 0014).
+        CHECK(encoded.size() % 8 == 0);
+    }
+    CHECK(proto::encode_hello().size() % 8 == 0);
+}
+
+namespace {
+
+/// Two entities, with columns the test may break or leave out.
+struct Columns {
+    std::vector<std::uint32_t> ids{1, 2};
+    std::vector<std::uint32_t> parents{0, 1};
+    std::vector<std::uint32_t> name_offsets{0, 4, 9};
+    std::vector<std::uint8_t> names{'r', 'o', 'o', 't', 'f', 'i', 'l', 'e', '1'};
+    std::vector<std::uint32_t> target_offsets{0, 0, 1};
+    std::vector<std::uint8_t> targets{'x'};
+    std::optional<std::vector<std::uint32_t>> uids{{5, 6}};
+    bool with_targets{true};
+
+    [[nodiscard]] proto::Bytes encode() const {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto creates = proto::CreateFsCreatesDirect(
+            fbb, &ids, &parents, nullptr, nullptr, nullptr, &name_offsets, &names,
+            uids ? &*uids : nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+            with_targets ? &target_offsets : nullptr, with_targets ? &targets : nullptr);
+        const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, creates);
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
+        const auto span = fbb.GetBufferSpan();
+        return {span.begin(), span.end()};
+    }
+
+    [[nodiscard]] bool is_accepted() const {
+        const auto encoded = encode();
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value()); // the Verifier has no objections to any of this
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    }
+};
+
+} // namespace
+
+TEST_CASE("read_frame reads columns that are missing as zeros") {
+    Columns columns;
+    columns.uids.reset();
+    columns.with_targets = false;
+    const auto encoded = columns.encode();
+    const auto content = content_of(encoded);
+    REQUIRE(content.delta.changed.size() == 2);
+    const auto& file = content.delta.changed[1];
+    CHECK(file.name == "file1");
+    CHECK(file.parent == 1);
+    CHECK(file.meta == proto::FsMeta{});
+}
+
+TEST_CASE("read_frame rejects columns that don't fit together") {
+    CHECK(Columns{}.is_accepted());
+    const auto rejected = [](auto change) {
+        Columns columns;
+        change(columns);
+        return !columns.is_accepted();
+    };
+    CHECK(rejected([](Columns& c) { c.parents = {0}; }));              // one short
+    CHECK(rejected([](Columns& c) { c.uids = {{1, 2, 3}}; }));         // one too many
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4}; }));      // one offset short
+    CHECK(rejected([](Columns& c) { c.name_offsets = {1, 4, 9}; }));   // does not start at 0
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 9, 4}; }));   // decreasing
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 99}; }));  // past the end
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 8}; }));   // not all bytes
+    CHECK(rejected([](Columns& c) { c.name_offsets = {}; }));          // present, but empty
+    CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
 }
 
 TEST_CASE("decode rejects hostile input") {

@@ -16,7 +16,7 @@ export const PROTOCOL_VERSION = 1;
 
 const IDENTIFIER = 'PPOL';
 const HEADER_BYTES = 12; // size prefix + root offset + identifier
-/** Far above any real message: keyframes are split into chunks of at most 1 MB (ADR 0003). */
+/** Far above any real message. Must match kMaxServerMessageBytes in messages.hpp. */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 /** The kernel's own default limit is 100,000 mounts (fs.mount-max). */
 const MAX_MOUNTS = 100_000;
@@ -122,22 +122,23 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
       });
     }
   }
+  // A column that is missing holds zeros: the recording is older than the column.
   const columns: FsColumns = {
     ids,
-    parents: fs.parentsArray() ?? new Uint32Array(0),
-    kinds: fs.kindsArray() ?? new Uint8Array(0),
-    sizes: fs.sizesArray() ?? new Float64Array(0),
-    modes: fs.modesArray() ?? new Uint32Array(0),
-    nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array([0]),
+    parents: fs.parentsArray() ?? new Uint32Array(n),
+    kinds: fs.kindsArray() ?? new Uint8Array(n),
+    sizes: fs.sizesArray() ?? new Float64Array(n),
+    modes: fs.modesArray() ?? new Uint32Array(n),
+    nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array(n + 1),
     names: fs.namesArray() ?? new Uint8Array(0),
-    uids: fs.uidsArray() ?? new Uint32Array(0),
-    gids: fs.gidsArray() ?? new Uint32Array(0),
-    links: fs.linksArray() ?? new Uint32Array(0),
-    mtimes: fs.mtimesArray() ?? new Float64Array(0),
-    allocated: fs.allocatedArray() ?? new Float64Array(0),
-    inodes: fs.inodesArray() ?? new Float64Array(0),
-    attrs: fs.attrsArray() ?? new Uint16Array(0),
-    targetOffsets: fs.targetOffsetsArray() ?? new Uint32Array([0]),
+    uids: fs.uidsArray() ?? new Uint32Array(n),
+    gids: fs.gidsArray() ?? new Uint32Array(n),
+    links: fs.linksArray() ?? new Uint32Array(n),
+    mtimes: fs.mtimesArray() ?? new Float64Array(n),
+    allocated: fs.allocatedArray() ?? new Float64Array(n),
+    inodes: fs.inodesArray() ?? new Float64Array(n),
+    attrs: fs.attrsArray() ?? new Uint16Array(n),
+    targetOffsets: fs.targetOffsetsArray() ?? new Uint32Array(n + 1),
     targets: fs.targetsArray() ?? new Uint8Array(0),
     capabilities,
   };

@@ -236,6 +236,27 @@ describe('readServerMessage', () => {
     }
   });
 
+  it('reads columns that are missing as zeros', () => {
+    const b = new Builder(64);
+    const ids = FsCreates.createIdsVector(b, [4, 5]);
+    const offsets = FsCreates.createNameOffsetsVector(b, [0, 1, 2]);
+    const names = FsCreates.createNamesVector(b, bytesOf('ab'));
+    FsCreates.startFsCreates(b);
+    FsCreates.addIds(b, ids);
+    FsCreates.addNameOffsets(b, offsets);
+    FsCreates.addNames(b, names);
+    const fs = FsCreates.endFsCreates(b);
+    Frame.startFrame(b);
+    Frame.addFsCreates(b, fs);
+    expect(readServerMessage(finish(b, Body.Frame, Frame.endFrame(b)))).toMatchObject({
+      fsCreates: {
+        sizes: Float64Array.of(0, 0),
+        attrs: Uint16Array.of(0, 0),
+        targetOffsets: Uint32Array.of(0, 0, 0),
+      },
+    });
+  });
+
   it('never throws on corrupted messages', () => {
     const good = frameWith(twoEntities);
     let seed = 12345;

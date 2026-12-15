@@ -20,6 +20,10 @@ inline constexpr std::uint16_t kProtocolVersion = 1;
 /// The largest message a client may send (ADR 0006).
 inline constexpr std::size_t kMaxClientMessageBytes = std::size_t{4} * 1024;
 
+/// The largest message a client or a tool accepts from a server or a recording. Far above any real
+/// one. Must match MAX_MESSAGE_BYTES in web/src/protocol/reader.ts.
+inline constexpr std::size_t kMaxServerMessageBytes = std::size_t{64} << 20U;
+
 /// The largest part of a keyframe (ADR 0003).
 inline constexpr std::size_t kMaxKeyframeChunkBytes = std::size_t{1} << 20U;
 
@@ -66,6 +70,8 @@ struct FsEntity {
     FsMeta meta;
     /// Raw name bytes, no encoding assumed. string_view is used as a byte view here.
     std::string_view name;
+
+    bool operator==(const FsEntity&) const = default;
 };
 
 /// How much of the filesystem is followed live (schema: FsCoverage).
@@ -105,6 +111,17 @@ struct FsDelta {
     [[nodiscard]] bool empty() const noexcept {
         return changed.empty() && deleted.empty() && !coverage && !mounts;
     }
+    bool operator==(const FsDelta&) const = default;
+};
+
+/// A frame as the program uses it.
+struct FrameContent {
+    std::uint64_t tick{};
+    std::uint64_t mono_ns{};
+    std::int64_t wall_ns{};
+    FrameFlags flags{};
+    /// What changed or, in a keyframe, what there is. The names point into the message.
+    FsDelta delta;
 };
 
 [[nodiscard]] Bytes encode_auth(std::string_view token);
@@ -136,5 +153,8 @@ enum class DecodeError : std::uint8_t {
 /// valid only as long as `bytes` is.
 [[nodiscard]] std::expected<const Message*, DecodeError> decode(std::span<const std::uint8_t> bytes,
                                                                 std::size_t max_size);
+
+/// Reads a frame that decode() has accepted. Returns nothing if its columns don't fit together.
+[[nodiscard]] std::optional<FrameContent> read_frame(const Frame& frame);
 
 } // namespace procpolis::proto
