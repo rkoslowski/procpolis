@@ -55,8 +55,10 @@ public:
         model_loop_.stop();
         model_thread_.join();
         const auto& world = stream_.world();
-        return {
-            .entities = world.entities(), .coverage = world.coverage(), .mounts = world.mounts()};
+        return {.entities = world.entities(),
+                .coverage = world.coverage(),
+                .mounts = world.mounts(),
+                .facts = world.facts()};
     }
 
 private:

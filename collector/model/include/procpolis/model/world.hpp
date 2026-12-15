@@ -2,6 +2,7 @@
 
 #include <procpolis/model/observation.hpp>
 
+#include <boost/container/flat_set.hpp>
 #include <boost/unordered/unordered_flat_map.hpp>
 
 #include <cstddef>
@@ -30,16 +31,20 @@ public:
 
     [[nodiscard]] const std::vector<proto::MountEntry>& mounts() const noexcept { return mounts_; }
 
+    /// Sorted by name.
+    [[nodiscard]] const std::vector<proto::Facts>& facts() const noexcept { return facts_; }
+
     /// Every entity. The names point into the model, so the result is valid only until the next
     /// change. Parents don't necessarily come before their children.
     [[nodiscard]] std::vector<proto::FsEntity> entities() const;
 
     [[nodiscard]] bool has_changes() const noexcept {
-        return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_;
+        return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_ ||
+               !dirty_facts_.empty();
     }
 
     /// Everything that changed since the last call. The names point into the model, as above.
-    [[nodiscard]] proto::FsDelta take_delta();
+    [[nodiscard]] proto::Delta take_delta();
 
 private:
     using Row = std::uint32_t;
@@ -70,6 +75,7 @@ private:
     };
 
     void apply(Listing listing);
+    void apply(proto::Facts facts);
     /// Makes `place` refer to the inode in `entry`, whatever it referred to before.
     void link(Place place, const FileKey& key, const proto::FsMeta& meta);
     void unlink(Row dir, const std::string& name);
@@ -95,6 +101,9 @@ private:
     // which mount changed.
     std::vector<proto::MountEntry> mounts_;
     bool mounts_changed_{false};
+    std::vector<proto::Facts> facts_;
+    /// Names of those that changed.
+    boost::container::flat_set<std::string> dirty_facts_;
 };
 
 } // namespace procpolis::model

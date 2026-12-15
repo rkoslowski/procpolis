@@ -15,6 +15,8 @@ struct Snapshot {
     std::vector<proto::FsEntity> entities;
     proto::Coverage coverage;
     std::vector<proto::MountEntry> mounts;
+    /// Sorted by name.
+    std::vector<proto::Facts> facts;
 };
 
 /// Writes the state as text that is the same for the same state: one line per thing, entities

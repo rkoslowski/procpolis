@@ -30,7 +30,7 @@ inline void apply(Client& client, std::span<const proto::FsEntity> changed) {
     }
 }
 
-inline void apply(Client& client, const proto::FsDelta& delta) {
+inline void apply(Client& client, const proto::Delta& delta) {
     apply(client, delta.changed);
     for (const auto id : delta.deleted) {
         if (client.erase(id) != 1) {

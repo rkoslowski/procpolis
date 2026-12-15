@@ -57,9 +57,29 @@ create_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text) {
     return vector;
 }
 
+flatbuffers::Offset<FactGroup> create_group(flatbuffers::FlatBufferBuilder& fbb,
+                                            const Facts& group) {
+    std::vector<flatbuffers::Offset<Fact>> facts;
+    facts.reserve(group.entries.size());
+    // Facts about the same item follow each other, so they can share its bytes.
+    flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>> item;
+    std::string_view written;
+    for (const FactEntry& fact : group.entries) {
+        if (fact.item != written) {
+            item = fact.item.empty() ? 0 : create_bytes(fbb, fact.item);
+            written = fact.item;
+        }
+        const auto key = fbb.CreateSharedString(fact.key);
+        const auto text = fact.text.empty() ? 0 : create_bytes(fbb, fact.text);
+        facts.push_back(CreateFact(fbb, item, key, fact.number, text, fact.unit, fact.counter));
+    }
+    const auto name = fbb.CreateString(group.name);
+    return CreateFactGroup(fbb, name, group.read_ns, fbb.CreateVector(facts));
+}
+
 Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntity> entities,
                    std::span<const std::uint32_t> deleted, const std::optional<Coverage>& coverage,
-                   std::span<const MountEntry> mounts) {
+                   std::span<const MountEntry> mounts, std::span<const Facts> facts) {
     // Columns first (struct of arrays, ADR 0004), then one FlatBuffers vector per column.
     const std::size_t n = entities.size();
     const auto column = [&]<typename T>(T FsMeta::* field) {
@@ -134,9 +154,14 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntit
             mount.total, mount.free, mount.available, mount.fs_read_only));
     }
     const auto mounted = mount_offsets.empty() ? 0 : fbb.CreateVector(mount_offsets);
+    std::vector<flatbuffers::Offset<FactGroup>> groups;
+    for (const Facts& group : facts) {
+        groups.push_back(create_group(fbb, group));
+    }
+    const auto known = groups.empty() ? 0 : fbb.CreateVector(groups);
     const auto frame =
         CreateFrame(fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates,
-                    deletes, covered, mounted);
+                    deletes, covered, mounted, known);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
@@ -161,11 +186,12 @@ Bytes encode_error(ErrorCode code, std::string_view message) {
 }
 
 std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities,
-                                   Coverage coverage, std::span<const MountEntry> mounts) {
+                                   Coverage coverage, std::span<const MountEntry> mounts,
+                                   std::span<const Facts> facts) {
     std::vector<Bytes> chunks;
-    if (!mounts.empty()) {
+    if (!mounts.empty() || !facts.empty()) {
         // A chunk of its own, so that the size limit below only has to count entities.
-        chunks.push_back(encode_frame(tick, FrameFlags::Keyframe, {}, {}, coverage, mounts));
+        chunks.push_back(encode_frame(tick, FrameFlags::Keyframe, {}, {}, coverage, mounts, facts));
     }
     do {
         std::size_t count = 0;
@@ -181,16 +207,17 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity>
         const bool last = count == entities.size();
         chunks.push_back(encode_frame(
             tick, last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe,
-            entities.first(count), {}, coverage, {}));
+            entities.first(count), {}, coverage, {}, {}));
         entities = entities.subspan(count);
     } while (!entities.empty());
     return chunks;
 }
 
-Bytes encode_delta(std::uint64_t tick, const FsDelta& delta) {
+Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
     return encode_frame(tick, {}, delta.changed, delta.deleted, delta.coverage,
                         delta.mounts ? std::span<const MountEntry>{*delta.mounts}
-                                     : std::span<const MountEntry>{});
+                                     : std::span<const MountEntry>{},
+                        delta.facts);
 }
 
 std::string_view to_string(DecodeError error) noexcept {

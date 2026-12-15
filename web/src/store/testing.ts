@@ -1,7 +1,9 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
+import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
@@ -90,3 +92,22 @@ export function columns(items: readonly Item[]): FsColumns {
     capabilities,
   };
 }
+
+/** A group of facts, written as { item: { key: value } }. */
+export const facts = (
+  name: string,
+  items: Readonly<Record<string, Readonly<Record<string, number | string>>>>,
+  readNs = 0n,
+): FactGroup => ({
+  name,
+  readNs,
+  facts: Object.entries(items).flatMap(([item, values]) =>
+    Object.entries(values).map(([key, value]) => ({
+      item,
+      key,
+      value,
+      unit: FactUnit.None,
+      counter: false,
+    })),
+  ),
+});

@@ -100,18 +100,41 @@ struct MountEntry {
     bool operator==(const MountEntry&) const = default;
 };
 
+/// One fact about the system (schema: Fact). It is text if `text` isn't empty, else a number.
+struct FactEntry {
+    std::string item;
+    std::string key;
+    double number{};
+    std::string text;
+    FactUnit unit{};
+    bool counter{};
+
+    bool operator==(const FactEntry&) const = default;
+};
+
+/// What one reader found at one moment (schema: FactGroup).
+struct Facts {
+    std::string name;
+    std::uint64_t read_ns{};
+    std::vector<FactEntry> entries;
+
+    bool operator==(const Facts&) const = default;
+};
+
 /// Everything that changed in one tick.
-struct FsDelta {
+struct Delta {
     std::vector<FsEntity> changed;
     std::vector<std::uint32_t> deleted;
     std::optional<Coverage> coverage;
     /// The complete table, if anything in it changed.
     std::optional<std::vector<MountEntry>> mounts;
+    /// Complete groups, but only those that changed.
+    std::vector<Facts> facts;
 
     [[nodiscard]] bool empty() const noexcept {
-        return changed.empty() && deleted.empty() && !coverage && !mounts;
+        return changed.empty() && deleted.empty() && !coverage && !mounts && facts.empty();
     }
-    bool operator==(const FsDelta&) const = default;
+    bool operator==(const Delta&) const = default;
 };
 
 /// A frame as the program uses it.
@@ -121,7 +144,7 @@ struct FrameContent {
     std::int64_t wall_ns{};
     FrameFlags flags{};
     /// What changed or, in a keyframe, what there is. The names point into the message.
-    FsDelta delta;
+    Delta delta;
 };
 
 [[nodiscard]] Bytes encode_auth(std::string_view token);
@@ -130,13 +153,12 @@ struct FrameContent {
 
 /// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
 /// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
-[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick,
-                                                 std::span<const FsEntity> entities,
-                                                 Coverage coverage = {},
-                                                 std::span<const MountEntry> mounts = {});
+[[nodiscard]] std::vector<Bytes>
+encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities, Coverage coverage = {},
+                std::span<const MountEntry> mounts = {}, std::span<const Facts> facts = {});
 
 /// One live frame.
-[[nodiscard]] Bytes encode_delta(std::uint64_t tick, const FsDelta& delta);
+[[nodiscard]] Bytes encode_delta(std::uint64_t tick, const Delta& delta);
 
 enum class DecodeError : std::uint8_t {
     TooSmall,     ///< Shorter than a size prefix plus a root offset.

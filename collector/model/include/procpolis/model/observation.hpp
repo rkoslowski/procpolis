@@ -68,6 +68,8 @@ struct Batch {
     std::optional<proto::Coverage> coverage;
     /// The complete mount table.
     std::optional<std::vector<proto::MountEntry>> mounts;
+    /// Each one replaces the facts with the same name.
+    std::vector<proto::Facts> facts;
 };
 
 } // namespace procpolis::model

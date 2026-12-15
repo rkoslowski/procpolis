@@ -1,5 +1,6 @@
 #include <procpolis/record/replay.hpp>
 
+#include <ranges>
 #include <utility>
 
 namespace procpolis::record {
@@ -28,7 +29,7 @@ std::string_view to_string(ReplayError error) noexcept {
     return "unknown error";
 }
 
-void Replay::State::apply(proto::FsDelta delta) {
+void Replay::State::apply(proto::Delta delta) {
     for (proto::FsEntity& entity : delta.changed) {
         if (entity.id != 0) { // 0 is the ground, never an entity
             entities.insert_or_assign(entity.id, Known{.parent = entity.parent,
@@ -44,6 +45,10 @@ void Replay::State::apply(proto::FsDelta delta) {
     }
     if (delta.mounts) {
         mounts = std::move(*delta.mounts);
+    }
+    for (proto::Facts& group : delta.facts) {
+        std::string name = group.name;
+        facts.insert_or_assign(std::move(name), std::move(group));
     }
 }
 
@@ -121,6 +126,7 @@ Snapshot Replay::snapshot() const {
     if (state_) {
         snapshot.coverage = state_->coverage;
         snapshot.mounts = state_->mounts;
+        snapshot.facts.assign_range(state_->facts | std::views::values);
         snapshot.entities.reserve(state_->entities.size());
         for (const auto& [id, known] : state_->entities) {
             snapshot.entities.push_back(

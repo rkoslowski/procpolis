@@ -1,0 +1,12 @@
+coverage scanning=0 unwatched=0
+facts "cpu" read=18000000000000000001 count=3
+fact "cpu" "cpu0" "idle" 1234.559999999 unit=3 counter=1
+fact "cpu" "cpu0" "frequency" 3200000000.000000000 unit=4 counter=0
+fact "cpu" "cpu1" "idle" 9007199254740991.000000000 unit=3 counter=1
+facts "kernel" read=8 count=0
+facts "power" read=7 count=1
+fact "power" "AC" "type" 0.000000000 unit=0 counter=0
+facts "sensors" read=9 count=3
+fact "sensors" "nvme \xff\xfe" "" 38.850000000 unit=5 counter=0
+fact "sensors" "nvme \xff\xfe" "below zero" -7.250000000 unit=0 counter=0
+fact "sensors" "\xe2\x98\x83" "line\x0abreak" "\x1b[31m cut \xe2\x98" unit=0 counter=0

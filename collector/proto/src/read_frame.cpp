@@ -3,10 +3,12 @@
 #include <boost/unordered/unordered_flat_map.hpp>
 
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace procpolis::proto {
 
@@ -135,6 +137,31 @@ MountEntry read_mount(const Mount& mount) {
             .fs_read_only = mount.fs_read_only()};
 }
 
+std::string_view text(const flatbuffers::String* string) {
+    return string == nullptr ? std::string_view{} : string->string_view();
+}
+
+/// Returns nothing if a number isn't one: NaN differs even from itself, so no two states with it
+/// would be the same.
+std::optional<Facts> read_group(const FactGroup& group) {
+    Facts facts{.name = std::string{text(group.name())}, .read_ns = group.read_ns(), .entries = {}};
+    if (group.facts() != nullptr) {
+        facts.entries.reserve(group.facts()->size());
+        for (const Fact* fact : *group.facts()) {
+            if (!std::isfinite(fact->number())) {
+                return std::nullopt;
+            }
+            facts.entries.push_back({.item = std::string{text(fact->item())},
+                                     .key = std::string{text(fact->key())},
+                                     .number = fact->number(),
+                                     .text = std::string{text(fact->text())},
+                                     .unit = fact->unit(),
+                                     .counter = fact->counter()});
+        }
+    }
+    return facts;
+}
+
 } // namespace
 
 std::optional<FrameContent> read_frame(const Frame& frame) {
@@ -162,6 +189,16 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
         mounts.reserve(frame.mounts()->size());
         for (const Mount* mount : *frame.mounts()) {
             mounts.push_back(read_mount(*mount));
+        }
+    }
+    if (frame.facts() != nullptr) {
+        content.delta.facts.reserve(frame.facts()->size());
+        for (const FactGroup* group : *frame.facts()) {
+            auto facts = read_group(*group);
+            if (!facts) {
+                return std::nullopt;
+            }
+            content.delta.facts.push_back(std::move(*facts));
         }
     }
     return content;

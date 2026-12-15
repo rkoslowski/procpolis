@@ -9,6 +9,7 @@ import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import type { Capabilities } from '../store/capabilities';
+import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
@@ -22,6 +23,8 @@ const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 const MAX_MOUNTS = 100_000;
 /** PATH_MAX. The kernel reports no longer paths. */
 const MAX_MOUNT_TEXT_BYTES = 4096;
+/** In one message, far above any real number. A hostile count would keep the reader busy. */
+const MAX_FACTS = 100_000;
 
 /** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
@@ -75,6 +78,8 @@ export type ServerMessage =
       readonly coverage: Coverage | null;
       /** The complete mount table. Null if it hasn't changed. */
       readonly mounts: readonly Mount[] | null;
+      /** Groups that are new or different. Each one is complete. */
+      readonly facts: readonly FactGroup[];
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -203,6 +208,37 @@ function readMounts(frame: Frame): Mount[] | null {
   return mounts;
 }
 
+/** Returns null if it is malformed. */
+function readFacts(frame: Frame): FactGroup[] | null {
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const groups: FactGroup[] = [];
+  let left = MAX_FACTS;
+  for (let i = 0; i < frame.factsLength(); i++) {
+    const group = frame.facts(i);
+    left -= 1 + (group?.factsLength() ?? 0);
+    if (group === null || left < 0) {
+      return null;
+    }
+    const facts = [];
+    for (let j = 0; j < group.factsLength(); j++) {
+      const fact = group.facts(j);
+      if (fact === null || !Number.isFinite(fact.number())) {
+        return null;
+      }
+      const text = fact.textArray();
+      facts.push({
+        item: decoder.decode(fact.itemArray() ?? undefined),
+        key: fact.key() ?? '',
+        value: text === null || text.length === 0 ? fact.number() : decoder.decode(text),
+        unit: fact.unit(),
+        counter: fact.counter(),
+      });
+    }
+    groups.push({ name: group.name() ?? '', readNs: group.readNs(), facts });
+  }
+  return groups;
+}
+
 function readBody(message: Message): ServerMessage | null {
   switch (message.bodyType()) {
     case Body.Hello: {
@@ -236,7 +272,8 @@ function readBody(message: Message): ServerMessage | null {
       }
       const coverage = frame.fsCoverage(new FsCoverage());
       const mounts = readMounts(frame);
-      if (mounts === null) {
+      const facts = readFacts(frame);
+      if (mounts === null || facts === null) {
         return null;
       }
       return {
@@ -250,6 +287,7 @@ function readBody(message: Message): ServerMessage | null {
           unwatched: coverage.unwatched(),
         },
         mounts: mounts.length > 0 ? mounts : null,
+        facts,
       };
     }
     default:

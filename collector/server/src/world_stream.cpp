@@ -42,7 +42,7 @@ void WorldStream::subscribe(std::shared_ptr<Outbox> outbox) {
         publish();
         asio::post(outbox->executor(), [outbox, chunks = proto::encode_keyframe(
                                                     tick_, world_.entities(), world_.coverage(),
-                                                    world_.mounts())]() mutable {
+                                                    world_.mounts(), world_.facts())]() mutable {
             outbox->push_keyframe(std::move(chunks));
         });
         const bool known = std::ranges::any_of(

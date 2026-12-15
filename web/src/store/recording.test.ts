@@ -1,14 +1,17 @@
 import { expect, it } from 'vitest';
 
-import golden from '../../../tests/fixtures/small.txt?raw';
-import recording from '../../../tests/fixtures/small.ppr?inline';
+import factsGolden from '../../../tests/fixtures/facts.txt?raw';
+import factsRecording from '../../../tests/fixtures/facts.ppr?inline';
+import smallGolden from '../../../tests/fixtures/small.txt?raw';
+import smallRecording from '../../../tests/fixtures/small.ppr?inline';
 import { FrameFlags } from '../protocol/generated/procpolis/proto/frame-flags.js';
 import { readServerMessage, type Coverage, type ServerMessage } from '../protocol/reader';
 import { ChangeLog } from './changes';
+import { FactStore } from './facts';
 import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 
-// The C++ replay and this store read the same recording and must end in the same state (ADR 0014).
+// The C++ replay and these stores read the same recordings and must end in the same state (ADR 0014).
 // The expected text comes from procpolis-inspect --canonical; see tests/unit/golden_test.cpp.
 
 /** Splits a recording into messages. Each one is a copy, like what a WebSocket delivers. */
@@ -46,7 +49,7 @@ const asDecoded = (canonical: string) =>
 
 const whole = (value: number) => BigInt(value).toString();
 
-function seconds(value: number): string {
+function decimal(value: number): string {
   const size = Math.abs(value);
   const nanos = Math.floor((size - Math.floor(size)) * 1e9);
   return `${value < 0 ? '-' : ''}${whole(Math.floor(size))}.${String(nanos).padStart(9, '0')}`;
@@ -55,7 +58,12 @@ function seconds(value: number): string {
 const flag = (value: boolean) => (value ? '1' : '0');
 
 /** The same text as write_canonical() in collector/record/src/snapshot.cpp. */
-function canonical(store: FsStore, coverage: Coverage, mounts: readonly Mount[]): string {
+function canonical(
+  store: FsStore,
+  coverage: Coverage,
+  mounts: readonly Mount[],
+  known: FactStore,
+): string {
   const lines = [
     `coverage scanning=${flag(coverage.scanning)} unwatched=${String(coverage.unwatched)}`,
   ];
@@ -66,6 +74,17 @@ function canonical(store: FsStore, coverage: Coverage, mounts: readonly Mount[])
         `ro=${flag(m.readOnly)} fs_ro=${flag(m.fsReadOnly)} total=${whole(m.total)} ` +
         `free=${whole(m.free)} available=${whole(m.available)}`,
     );
+  }
+  for (const name of known.names) {
+    const { readNs = 0n, facts = [] } = known.group(name) ?? {};
+    lines.push(`facts ${quote(name)} read=${String(readNs)} count=${String(facts.length)}`);
+    for (const { item, key, value, unit, counter } of facts) {
+      const shown = typeof value === 'number' ? decimal(value) : quote(value);
+      lines.push(
+        `fact ${quote(name)} ${quote(item)} ${quote(key)} ${shown} ` +
+          `unit=${String(unit)} counter=${flag(counter)}`,
+      );
+    }
   }
   const ids = [...store.ids.subarray(0, store.rowCount)];
   const alive = ids.filter((id, row) => store.indexOf(id) === row).sort((a, b) => a - b);
@@ -79,7 +98,7 @@ function canonical(store: FsStore, coverage: Coverage, mounts: readonly Mount[])
         `mode=${value(store.modes).toString(8)} attrs=${String(value(store.attrs))} ` +
         `uid=${String(value(store.uids))} gid=${String(value(store.gids))} ` +
         `links=${String(value(store.links))} size=${whole(value(store.sizes))} ` +
-        `allocated=${whole(value(store.allocated))} mtime=${seconds(value(store.mtimes))} ` +
+        `allocated=${whole(value(store.allocated))} mtime=${decimal(value(store.mtimes))} ` +
         `inode=${whole(value(store.inodes))} ${quote(store.names[row] ?? '')}` +
         (target === undefined ? '' : ` -> ${quote(target)}`) +
         (caps === undefined
@@ -91,7 +110,10 @@ function canonical(store: FsStore, coverage: Coverage, mounts: readonly Mount[])
   return `${lines.join('\n')}\n`;
 }
 
-it('replays a recording to the same state as the C++ reader', async () => {
+it.each([
+  ['files', smallRecording, smallGolden],
+  ['facts', factsRecording, factsGolden],
+])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
   expect(hello?.kind).toBe('hello');
@@ -100,6 +122,7 @@ it('replays a recording to the same state as the C++ reader', async () => {
   const log = new ChangeLog(10);
   let coverage: Coverage = { scanning: true, unwatched: 0 };
   let mounts: readonly Mount[] = [];
+  const known = new FactStore();
   let inKeyframe = false;
   for (const frame of frames) {
     if (frame?.kind !== 'frame') {
@@ -109,14 +132,16 @@ it('replays a recording to the same state as the C++ reader', async () => {
     if (frame.flags & FrameFlags.Keyframe && !inKeyframe) {
       inKeyframe = true;
       store.clear();
+      known.clear();
     }
     log.apply(store, frame.fsCreates, frame.fsDeletes, 0);
     coverage = frame.coverage ?? coverage;
     mounts = frame.mounts ?? mounts;
+    known.apply(frame.facts);
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
     }
   }
-  expect(frames.length).toBeGreaterThan(7);
-  expect(canonical(store, coverage, mounts)).toBe(asDecoded(golden));
+  expect(frames.length).toBeGreaterThan(4);
+  expect(canonical(store, coverage, mounts, known)).toBe(asDecoded(golden));
 });

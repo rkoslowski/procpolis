@@ -237,7 +237,8 @@ int run(std::span<const std::string_view> args) {
         common::log_info("recording finished, state {:016x} (compare with procpolis-inspect)",
                          record::state_hash({.entities = world.entities(),
                                              .coverage = world.coverage(),
-                                             .mounts = world.mounts()}));
+                                             .mounts = world.mounts(),
+                                             .facts = world.facts()}));
     }
     return 0;
 }
