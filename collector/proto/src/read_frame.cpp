@@ -2,6 +2,7 @@
 
 #include <boost/unordered/unordered_flat_map.hpp>
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -15,9 +16,12 @@ namespace {
 // vectors relate to each other, so that is checked here. readFsColumns() in
 // web/src/protocol/reader.ts applies the same rules.
 
+/// Whether the column has `n` elements that can be read. The Verifier checks the alignment of a
+/// vector's length, but not of 8-byte elements after it: reading those would be undefined behavior.
 template <typename T>
-bool has_size(const flatbuffers::Vector<T>* column, std::size_t n) {
-    return column == nullptr || column->size() == n;
+bool is_valid(const flatbuffers::Vector<T>* column, std::size_t n) {
+    return column == nullptr ||
+           (column->size() == n && std::bit_cast<std::uintptr_t>(column->data()) % alignof(T) == 0);
 }
 
 /// A column that is missing holds zeros: the recording is older than the column.
@@ -73,10 +77,10 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
     const std::size_t n = fs.ids() == nullptr ? 0 : fs.ids()->size();
     const Pieces names{fs.name_offsets(), fs.names()};
     const Pieces targets{fs.target_offsets(), fs.targets()};
-    if (!has_size(fs.parents(), n) || !has_size(fs.kinds(), n) || !has_size(fs.sizes(), n) ||
-        !has_size(fs.modes(), n) || !has_size(fs.uids(), n) || !has_size(fs.gids(), n) ||
-        !has_size(fs.links(), n) || !has_size(fs.mtimes(), n) || !has_size(fs.allocated(), n) ||
-        !has_size(fs.inodes(), n) || !has_size(fs.attrs(), n) || !names.are_valid(n) ||
+    if (!is_valid(fs.parents(), n) || !is_valid(fs.kinds(), n) || !is_valid(fs.sizes(), n) ||
+        !is_valid(fs.modes(), n) || !is_valid(fs.uids(), n) || !is_valid(fs.gids(), n) ||
+        !is_valid(fs.links(), n) || !is_valid(fs.mtimes(), n) || !is_valid(fs.allocated(), n) ||
+        !is_valid(fs.inodes(), n) || !is_valid(fs.attrs(), n) || !names.are_valid(n) ||
         !targets.are_valid(n)) {
         return std::nullopt;
     }

@@ -379,6 +379,29 @@ TEST_CASE("read_frame rejects columns that don't fit together") {
     CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
 }
 
+TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets through") {
+    // Passes integers off as a column with one double: its length, then the two halves of 0.0.
+    // Vectors are built back to front, so a fourth integer moves the double by 4 bytes.
+    const auto is_accepted = [](const std::vector<std::uint32_t>& integers) {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto disguised = fbb.CreateVector(integers);
+        const flatbuffers::Offset<flatbuffers::Vector<double>> sizes{
+            disguised.o - static_cast<flatbuffers::uoffset_t>(sizeof(std::uint32_t))};
+        const auto ids = fbb.CreateVector(std::vector<std::uint32_t>{1});
+        proto::FsCreatesBuilder creates{fbb};
+        creates.add_ids(ids);
+        creates.add_sizes(sizes);
+        const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, creates.Finish());
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
+        const auto message = proto::decode(fbb.GetBufferSpan(), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    CHECK(is_accepted({1, 0, 0}));
+    CHECK_FALSE(is_accepted({1, 0, 0, 0}));
+}
+
 TEST_CASE("decode rejects hostile input") {
     const auto good = proto::encode_auth("token");
 
