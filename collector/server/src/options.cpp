@@ -1,0 +1,67 @@
+#include <procpolis/server/http_policy.hpp>
+#include <procpolis/server/options.hpp>
+
+#include <procpolis/common/parse.hpp>
+
+#include <format>
+
+namespace procpolis::server {
+
+namespace {
+
+std::expected<std::uint16_t, std::string> parse_port(std::string_view text) {
+    const auto port = common::parse_decimal<std::uint16_t>(text);
+    if (!port) {
+        return std::unexpected{std::format("invalid port: {}", text)};
+    }
+    return *port;
+}
+
+} // namespace
+
+std::expected<Options, std::string> parse_options(std::span<const std::string_view> args) {
+    Options options;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
+        if (arg == "--help" || arg == "-h") {
+            options.help = true;
+            continue;
+        }
+        if (arg != "--port" && arg != "--web-root" && arg != "--allow-origin") {
+            return std::unexpected{std::format("unknown option: {}", arg)};
+        }
+        if (i + 1 == args.size()) {
+            return std::unexpected{std::format("{} needs a value", arg)};
+        }
+        const std::string_view value = args[++i];
+        if (arg == "--port") {
+            auto port = parse_port(value);
+            if (!port) {
+                return std::unexpected{std::move(port.error())};
+            }
+            options.port = *port;
+        } else if (arg == "--web-root") {
+            options.web_root = std::filesystem::path{value};
+        } else {
+            if (!is_loopback_origin(value)) {
+                return std::unexpected{std::format(
+                    "--allow-origin takes a loopback origin such as http://127.0.0.1:5173, got: {}",
+                    value)};
+            }
+            options.allow_origins.emplace_back(value);
+        }
+    }
+    return options;
+}
+
+std::string_view usage() noexcept {
+    return "usage: procpolis-server [--port N] [--web-root DIR] [--allow-origin ORIGIN]...\n"
+           "\n"
+           "  --port N               listen on 127.0.0.1:N (default 7407, 0 = any free port)\n"
+           "  --web-root DIR         serve the built web app from DIR (e.g. web/dist)\n"
+           "  --allow-origin ORIGIN  also accept WebSocket clients from ORIGIN, for the Vite dev\n"
+           "                         server; loopback origins only (development only)\n"
+           "  -h, --help             show this help\n";
+}
+
+} // namespace procpolis::server

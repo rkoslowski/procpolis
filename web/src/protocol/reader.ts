@@ -1,0 +1,148 @@
+import { ByteBuffer, SIZE_PREFIX_LENGTH } from 'flatbuffers';
+
+import { Body } from './generated/procpolis/proto/body.js';
+import type { ErrorCode } from './generated/procpolis/proto/error-code.js';
+import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
+import { Frame } from './generated/procpolis/proto/frame.js';
+import { Hello } from './generated/procpolis/proto/hello.js';
+import { Message } from './generated/procpolis/proto/message.js';
+
+/** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
+export const PROTOCOL_VERSION = 1;
+
+const IDENTIFIER = 'PPOL';
+const HEADER_BYTES = 12; // size prefix + root offset + identifier
+/** Far above any real message: keyframes are split into chunks of at most 1 MB (ADR 0003). */
+const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+
+/** One batch of created filesystem entities, as parallel columns (struct of arrays). */
+export interface FsColumns {
+  readonly ids: Uint32Array;
+  readonly parents: Uint32Array;
+  readonly kinds: Uint8Array;
+  readonly sizes: Float64Array;
+  readonly modes: Uint32Array;
+  /** n + 1 entries: name i is names[nameOffsets[i] .. nameOffsets[i + 1]]. */
+  readonly nameOffsets: Uint32Array;
+  /** Raw name bytes. Linux names are bytes, not necessarily UTF-8. */
+  readonly names: Uint8Array;
+}
+
+export type ServerMessage =
+  | { readonly kind: 'hello'; readonly protocolVersion: number; readonly schemaHash: bigint }
+  | { readonly kind: 'error'; readonly code: ErrorCode; readonly text: string }
+  | {
+      readonly kind: 'frame';
+      readonly tick: bigint;
+      readonly flags: number;
+      readonly fsCreates: FsColumns | null;
+    };
+
+function hasIdentifier(bytes: Uint8Array): boolean {
+  for (let i = 0; i < IDENTIFIER.length; i++) {
+    if (bytes[SIZE_PREFIX_LENGTH + 4 + i] !== IDENTIFIER.charCodeAt(i)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Checks that the columns of a batch fit together: equal lengths, and name offsets that start at
+ * 0, never decrease and end exactly at the end of the name bytes. Without this, a bad batch could
+ * make the store read names out of range or mix up entities.
+ */
+function readFsColumns(fs: FsCreates): FsColumns | null {
+  const ids = fs.idsArray() ?? new Uint32Array(0);
+  const columns: FsColumns = {
+    ids,
+    parents: fs.parentsArray() ?? new Uint32Array(0),
+    kinds: fs.kindsArray() ?? new Uint8Array(0),
+    sizes: fs.sizesArray() ?? new Float64Array(0),
+    modes: fs.modesArray() ?? new Uint32Array(0),
+    nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array([0]),
+    names: fs.namesArray() ?? new Uint8Array(0),
+  };
+  const n = ids.length;
+  if (
+    columns.parents.length !== n ||
+    columns.kinds.length !== n ||
+    columns.sizes.length !== n ||
+    columns.modes.length !== n ||
+    columns.nameOffsets.length !== n + 1 ||
+    columns.nameOffsets[0] !== 0
+  ) {
+    return null;
+  }
+  let previous = 0;
+  for (let i = 1; i <= n; i++) {
+    const offset = columns.nameOffsets[i] ?? -1;
+    if (offset < previous || offset > columns.names.length) {
+      return null;
+    }
+    previous = offset;
+  }
+  return previous === columns.names.length ? columns : null;
+}
+
+function readBody(message: Message): ServerMessage | null {
+  switch (message.bodyType()) {
+    case Body.Hello: {
+      const hello = new Hello();
+      if (message.body(hello) === null) {
+        return null;
+      }
+      return {
+        kind: 'hello',
+        protocolVersion: hello.protocolVersion(),
+        schemaHash: hello.schemaHash(),
+      };
+    }
+    case Body.Error: {
+      const error = new ErrorTable();
+      if (message.body(error) === null) {
+        return null;
+      }
+      const text = error.message();
+      return { kind: 'error', code: error.code(), text: typeof text === 'string' ? text : '' };
+    }
+    case Body.Frame: {
+      const frame = new Frame();
+      if (message.body(frame) === null) {
+        return null;
+      }
+      const fs = frame.fsCreates();
+      const fsCreates = fs === null ? null : readFsColumns(fs);
+      if (fs !== null && fsCreates === null) {
+        return null;
+      }
+      return { kind: 'frame', tick: frame.tick(), flags: frame.flags(), fsCreates };
+    }
+    default:
+      // Auth (clients only) and message types from a newer server: ignored.
+      return null;
+  }
+}
+
+/**
+ * Reads one message from the server, or returns null if it is malformed.
+ *
+ * The TypeScript FlatBuffers runtime has no Verifier (ADR 0004), so this checks the size prefix
+ * and identifier itself, validates every column batch, and catches the RangeError a hostile
+ * offset can cause. That matters once the hosted demo plays recordings from untrusted sources.
+ */
+export function readServerMessage(bytes: Uint8Array): ServerMessage | null {
+  if (bytes.byteLength < HEADER_BYTES || bytes.byteLength > MAX_MESSAGE_BYTES) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== bytes.byteLength - SIZE_PREFIX_LENGTH || !hasIdentifier(bytes)) {
+    return null;
+  }
+  try {
+    return readBody(Message.getSizePrefixedRootAsMessage(new ByteBuffer(bytes)));
+  } catch {
+    return null;
+  }
+}

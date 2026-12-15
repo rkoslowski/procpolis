@@ -1,0 +1,94 @@
+// Procpolis wire protocol: the contract between collector, browser, recordings and tools.
+//
+// Evolution rules (schema/README.md): add fields only at the end of a table, never reorder,
+// rename or remove a field (mark it `(deprecated)` instead), add enum values only at the end,
+// add union members only at the end. Breaking one of these rules breaks old recordings.
+//
+// Every message on the wire and in recordings is a size-prefixed `Message` (ADR 0004).
+
+namespace procpolis.proto;
+
+file_identifier "PPOL";
+
+/// Kinds of entity in the world model (ADR 0003). Values are stable forever.
+enum EntityKind : ubyte {
+  Unknown = 0,
+  Dir = 1,
+  File = 2,
+}
+
+/// Bits in `Frame.flags`.
+enum FrameFlags : ubyte (bit_flags) {
+  /// This frame is part of a keyframe: the full state, sent as creates.
+  Keyframe,
+  /// Last part of a keyframe. Live frames follow.
+  KeyframeEnd,
+  /// This frame replaces several ticks for a client that fell behind.
+  Coalesced,
+}
+
+enum ErrorCode : ushort {
+  Unknown = 0,
+  BadMessage = 1,
+  Unauthorized = 2,
+}
+
+/// Client to server: the first message after the WebSocket upgrade.
+table Auth {
+  /// The access token, as the hex string from the URL fragment.
+  token: string;
+}
+
+/// Server to client: sent after successful authentication. Nothing is sent before it.
+table Hello {
+  protocol_version: ushort;
+  /// The first 64 bits of the SHA-256 of schema/procpolis.fbs. Client and server must agree.
+  schema_hash: ulong;
+}
+
+table Error {
+  code: ErrorCode;
+  message: string;
+}
+
+/// Filesystem entities created in a frame (or present, inside a keyframe), as columns.
+/// All vectors have the same length n, except `name_offsets` (n + 1) and `names`.
+table FsCreates {
+  ids: [uint];
+  /// ID of the parent directory; 0 for a root.
+  parents: [uint];
+  kinds: [EntityKind];
+  /// Apparent size in bytes, as float64: exact for every size below 2^53 bytes (8 PiB), and the
+  /// TypeScript runtime exposes [double] as a zero-copy Float64Array, but [ulong] only one BigInt
+  /// at a time.
+  sizes: [double];
+  /// st_mode: type and permission bits.
+  modes: [uint];
+  /// Name i is names[name_offsets[i] .. name_offsets[i + 1]]: raw bytes, not necessarily UTF-8.
+  name_offsets: [uint];
+  names: [ubyte];
+}
+
+/// One model tick (ADR 0003).
+table Frame {
+  tick: ulong;
+  /// CLOCK_MONOTONIC at the end of the tick, in nanoseconds.
+  mono_ns: ulong;
+  /// Wall clock (Unix time) at the end of the tick, in nanoseconds.
+  wall_ns: long;
+  flags: FrameFlags;
+  fs_creates: FsCreates;
+}
+
+union Body {
+  Auth,
+  Hello,
+  Error,
+  Frame,
+}
+
+table Message {
+  body: Body;
+}
+
+root_type Message;

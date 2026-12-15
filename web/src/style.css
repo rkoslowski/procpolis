@@ -1,0 +1,48 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1020;
+  color: #dfe7ff;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+
+#city {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+
+#status {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100vw - 48px);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgb(10 16 32 / 80%);
+}
+
+#status[data-level='ok'] {
+  color: #9affc8;
+}
+
+#status[data-level='error'] {
+  color: #ff9a9a;
+}
+
+#tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 75%);
+  font-family: ui-monospace, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
