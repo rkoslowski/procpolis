@@ -27,6 +27,17 @@ export interface FsColumns {
   readonly nameOffsets: Uint32Array;
   /** Raw name bytes. Linux names are bytes, not necessarily UTF-8. */
   readonly names: Uint8Array;
+  readonly uids: Uint32Array;
+  readonly gids: Uint32Array;
+  /** Number of hard links. */
+  readonly links: Uint32Array;
+  /** Seconds since the Unix epoch. */
+  readonly mtimes: Float64Array;
+  /** Bytes allocated on disk. */
+  readonly allocated: Float64Array;
+  readonly inodes: Float64Array;
+  /** FsAttrs bits. */
+  readonly attrs: Uint16Array;
 }
 
 export type ServerMessage =
@@ -63,13 +74,30 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     modes: fs.modesArray() ?? new Uint32Array(0),
     nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array([0]),
     names: fs.namesArray() ?? new Uint8Array(0),
+    uids: fs.uidsArray() ?? new Uint32Array(0),
+    gids: fs.gidsArray() ?? new Uint32Array(0),
+    links: fs.linksArray() ?? new Uint32Array(0),
+    mtimes: fs.mtimesArray() ?? new Float64Array(0),
+    allocated: fs.allocatedArray() ?? new Float64Array(0),
+    inodes: fs.inodesArray() ?? new Float64Array(0),
+    attrs: fs.attrsArray() ?? new Uint16Array(0),
   };
   const n = ids.length;
+  const perEntity = [
+    columns.parents,
+    columns.kinds,
+    columns.sizes,
+    columns.modes,
+    columns.uids,
+    columns.gids,
+    columns.links,
+    columns.mtimes,
+    columns.allocated,
+    columns.inodes,
+    columns.attrs,
+  ];
   if (
-    columns.parents.length !== n ||
-    columns.kinds.length !== n ||
-    columns.sizes.length !== n ||
-    columns.modes.length !== n ||
+    perEntity.some((column) => column.length !== n) ||
     columns.nameOffsets.length !== n + 1 ||
     columns.nameOffsets[0] !== 0
   ) {

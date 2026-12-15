@@ -1,0 +1,6 @@
+add_library(procpolis_sources src/fs_scanner.cpp)
+add_library(procpolis::sources ALIAS procpolis_sources)
+
+target_include_directories(procpolis_sources PUBLIC include)
+target_link_libraries(procpolis_sources
+    PUBLIC procpolis::options procpolis::model procpolis::common)

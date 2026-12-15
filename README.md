@@ -8,10 +8,9 @@ A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one 
 world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
-**Status: M0, walking skeleton.** The whole path works end to end: the C++ server encodes a
-hard-coded demo district as a FlatBuffers keyframe, checks Host, Origin and the token, streams it
-over the WebSocket, and the browser decodes it into a small city. The real filesystem arrives
-in M1. The roadmap and the place of every Linux feature are in [docs/scope.md](docs/scope.md).
+**Status: M1 in progress.** The server scans real directory trees (323,000 entries in about a
+second with a warm cache), streams them as a chunked FlatBuffers keyframe to authenticated clients, and the browser
+draws every file as a building at 60 fps. Next come nested districts and live updates. The roadmap and the place of every Linux feature are in [docs/scope.md](docs/scope.md).
 
 ## Architecture
 
@@ -56,7 +55,7 @@ hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
 
 | Path | Contents |
 | --- | --- |
-| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `server` (HTTP, WebSocket) |
+| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `model` (the world and its IDs), `sources` (reading the kernel), `server` (HTTP, WebSocket) |
 | `schema/` | `procpolis.fbs`, the protocol contract, and its evolution rules |
 | `web/` | The browser city: TypeScript, Vite, Three.js |
 | `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets |

@@ -14,6 +14,8 @@ namespace procpolis::server {
 struct Options {
     std::uint16_t port{7407};
     std::optional<std::filesystem::path> web_root;
+    /// Directory trees to show. At least one, unless `help` is set.
+    std::vector<std::filesystem::path> roots;
     std::vector<std::string> allow_origins;
     bool help{false};
 };

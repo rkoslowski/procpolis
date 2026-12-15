@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace procpolis::server {
 
@@ -40,13 +41,13 @@ struct SessionContext {
     ServerConfig config;
     std::uint16_t port{};
     StaticFiles files;
-    std::shared_ptr<const proto::Bytes> keyframe;
+    std::vector<proto::Bytes> keyframe;
     std::string csp;
 };
 
 struct ServerState {
     ServerState(asio::io_context& ioc, ServerConfig cfg, StaticFiles static_files,
-                std::shared_ptr<const proto::Bytes> initial_keyframe)
+                std::vector<proto::Bytes> initial_keyframe)
         : acceptor{ioc}, config{std::move(cfg)}, files{std::move(static_files)},
           keyframe{std::move(initial_keyframe)} {}
 
@@ -54,7 +55,7 @@ struct ServerState {
     // Moved into the SessionContext by start().
     ServerConfig config;
     StaticFiles files;
-    std::shared_ptr<const proto::Bytes> keyframe;
+    std::vector<proto::Bytes> keyframe;
 };
 
 } // namespace detail
@@ -220,11 +221,13 @@ asio::awaitable<void> run_websocket(beast::tcp_stream stream, Request req, Conte
     if (auto [ec, n] = co_await ws.async_write(asio::buffer(hello), kUseTuple); ec) {
         co_return;
     }
-    if (auto [ec, n] = co_await ws.async_write(asio::buffer(*ctx->keyframe), kUseTuple); ec) {
-        co_return;
+    for (const proto::Bytes& chunk : ctx->keyframe) {
+        if (auto [ec, n] = co_await ws.async_write(asio::buffer(chunk), kUseTuple); ec) {
+            co_return;
+        }
     }
 
-    // M0 clients send nothing after Auth, but anything they do send is still verified.
+    // Clients send nothing after Auth, but anything they do send is still verified.
     for (;;) {
         buffer.clear();
         if (auto [ec, n] = co_await ws.async_read(buffer, kUseTuple); ec) {
@@ -295,7 +298,7 @@ asio::awaitable<void> accept_loop(std::shared_ptr<detail::ServerState> state, Co
 } // namespace
 
 Server::Server(asio::io_context& ioc, ServerConfig config, StaticFiles files,
-               std::shared_ptr<const proto::Bytes> keyframe)
+               std::vector<proto::Bytes> keyframe)
     : state_{std::make_shared<detail::ServerState>(ioc, std::move(config), std::move(files),
                                                    std::move(keyframe))} {}
 
@@ -304,7 +307,7 @@ common::Result<std::uint16_t> Server::start() {
     if (acceptor.is_open()) {
         throw std::logic_error("procpolis: Server::start() called twice");
     }
-    if (state_->config.token.empty() || !state_->keyframe) {
+    if (state_->config.token.empty() || state_->keyframe.empty()) {
         throw std::logic_error("procpolis: Server needs a token and a keyframe");
     }
 

@@ -7,6 +7,7 @@ import { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
+import { FsAttrs } from './generated/procpolis/proto/fs-attrs.js';
 import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
@@ -21,6 +22,7 @@ interface Columns {
   modes: number[];
   nameOffsets: number[];
   names: number[];
+  uids: number[];
 }
 
 function finish(builder: Builder, body: Body, offset: number): Uint8Array {
@@ -40,6 +42,13 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
     FsCreates.createModesVector(b, columns.modes),
     FsCreates.createNameOffsetsVector(b, columns.nameOffsets),
     FsCreates.createNamesVector(b, columns.names),
+    FsCreates.createUidsVector(b, columns.uids),
+    FsCreates.createGidsVector(b, [10, 11]),
+    FsCreates.createLinksVector(b, [1, 1]),
+    FsCreates.createMtimesVector(b, [0.5, 1.5]),
+    FsCreates.createAllocatedVector(b, [0, 4096]),
+    FsCreates.createInodesVector(b, [100, 101]),
+    FsCreates.createAttrsVector(b, [FsAttrs.Unreadable, FsAttrs.MountPoint]),
   );
   Frame.startFrame(b);
   Frame.addTick(b, 7n);
@@ -60,6 +69,7 @@ const twoEntities: Columns = {
   modes: [0o40755, 0o100644],
   nameOffsets: [0, 4, 9],
   names: bytesOf('demofile1'),
+  uids: [0, 1000],
 };
 
 describe('readServerMessage', () => {
@@ -94,6 +104,9 @@ describe('readServerMessage', () => {
     expect(message.flags).toBe(FrameFlags.Keyframe | FrameFlags.KeyframeEnd);
     expect([...(message.fsCreates?.ids ?? [])]).toEqual([1, 2]);
     expect(message.fsCreates?.sizes[1]).toBe(2 ** 40);
+    expect(message.fsCreates?.uids[1]).toBe(1000);
+    expect(message.fsCreates?.mtimes[1]).toBe(1.5);
+    expect(message.fsCreates?.attrs[0]).toBe(FsAttrs.Unreadable);
   });
 
   it('ignores the client-only Auth message', () => {
@@ -114,6 +127,7 @@ describe('readServerMessage', () => {
   it('rejects column batches that do not fit together', () => {
     const cases: Partial<Columns>[] = [
       { parents: [0] }, // one parent short
+      { uids: [0, 1000, 1001] }, // one owner too many
       { nameOffsets: [0, 4] }, // one offset short
       { nameOffsets: [1, 4, 9] }, // does not start at 0
       { nameOffsets: [0, 9, 4] }, // decreasing

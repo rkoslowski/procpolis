@@ -7,6 +7,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 in_box := "tools/dev/in-box"
 server := "build/release/collector/server/procpolis-server"
 vite_origin := "http://127.0.0.1:5173"
+# What the city shows: the system image, the folder this repository is in, and shared memory.
+roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm"
 
 # List the recipes
 default:
@@ -52,11 +54,11 @@ web-dev: gen
 
 # Build everything (release) and run the server with the web app (host only)
 run *args: (build "release") web-build
-    {{ server }} --web-root web/dist {{ args }}
+    {{ server }} {{ roots }} --web-root web/dist {{ args }}
 
 # Run the server for `just web-dev`: admits the Vite origin (host only, development only)
 run-dev *args: (build "release")
-    {{ server }} --allow-origin {{ vite_origin }} {{ args }}
+    {{ server }} {{ roots }} --allow-origin {{ vite_origin }} {{ args }}
 
 # Format C++ and web sources in place
 fmt:

@@ -38,16 +38,19 @@ function run(token: string, status: StatusLine): void {
   city.start();
 
   canvas.addEventListener('pointermove', (event) => {
-    const index = city.pick(event.clientX, event.clientY);
+    // No picking while a button is down: that is a camera move.
+    const index = event.buttons === 0 ? city.pick(event.clientX, event.clientY) : null;
     const text =
       index === null
         ? null
-        : `${displayName(store.names[index] ?? '')}  ${formatSize(store.sizes[index] ?? 0)}`;
+        : `${displayName(store.names[index] ?? '')}  ${formatSize(store.sizes[index] ?? 0)}\n` +
+          displayName(store.pathOf(index), 200);
     tooltip.show(text, event.clientX, event.clientY);
   });
 
   const source = new WebSocketSource(webSocketUrl(window.location), token);
   let greeted = false;
+  let inKeyframe = false;
   let dropped = 0;
 
   const handle = (message: ServerMessage): void => {
@@ -68,15 +71,18 @@ function run(token: string, status: StatusLine): void {
         if (!greeted) {
           return; // Frames only count after a matching Hello.
         }
-        if (message.flags & FrameFlags.Keyframe) {
+        // A keyframe arrives in several chunks; only the first one starts from scratch.
+        if (message.flags & FrameFlags.Keyframe && !inKeyframe) {
+          inKeyframe = true;
           store.clear();
         }
         if (message.fsCreates !== null) {
           store.applyCreates(message.fsCreates);
         }
         if (message.flags & FrameFlags.KeyframeEnd) {
+          inKeyframe = false;
           city.show(layoutCity(store));
-          status.set('ok', `Live: ${String(store.count)} entities`);
+          status.set('ok', `${store.count.toLocaleString('en')} files and folders`);
         }
         return;
     }

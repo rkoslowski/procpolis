@@ -52,6 +52,26 @@ describe('layoutCity', () => {
     expect(buildingHeight(-5)).toBe(1);
   });
 
+  it('gives nested directories their own districts, without overlaps', () => {
+    const sub = { id: 5, parent: 1, kind: EntityKind.Dir, size: 0, name: 'sub' };
+    const inner = Array.from({ length: 7 }, (_, i) => ({
+      ...small,
+      id: 10 + i,
+      parent: 5,
+      name: `inner${String(i)}`,
+    }));
+    const { districts, buildings } = layoutCity(input([...demo, sub, ...inner]));
+    expect(districts).toHaveLength(2);
+    expect(buildings).toHaveLength(3 + 7);
+    const [a, b] = districts;
+    if (a === undefined || b === undefined) {
+      return;
+    }
+    const apartX = Math.abs(a.x - b.x) >= (a.width + b.width) / 2;
+    const apartZ = Math.abs(a.z - b.z) >= (a.depth + b.depth) / 2;
+    expect(apartX || apartZ).toBe(true);
+  });
+
   it('handles an empty store', () => {
     expect(layoutCity(input([]))).toEqual({ districts: [], buildings: [] });
   });

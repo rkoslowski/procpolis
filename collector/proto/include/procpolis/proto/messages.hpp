@@ -18,16 +18,34 @@ inline constexpr std::uint16_t kProtocolVersion = 1;
 /// The largest message a client may send (ADR 0006).
 inline constexpr std::size_t kMaxClientMessageBytes = std::size_t{4} * 1024;
 
+/// The largest part of a keyframe (ADR 0003).
+inline constexpr std::size_t kMaxKeyframeChunkBytes = std::size_t{1} << 20U;
+
 /// An encoded, size-prefixed message, ready for the wire or a recording.
 using Bytes = std::vector<std::uint8_t>;
+
+/// What statx reports about an inode, in the types the wire uses. The scanner fills it, the model
+/// stores it and the encoder reads it, so a new field is added once.
+struct FsMeta {
+    EntityKind kind{EntityKind::Unknown};
+    FsAttrs attrs{};
+    std::uint32_t mode{};
+    std::uint32_t uid{};
+    std::uint32_t gid{};
+    std::uint32_t links{};
+    double size{};
+    double allocated{};
+    double mtime{};
+    double inode{};
+
+    bool operator==(const FsMeta&) const = default;
+};
 
 /// One filesystem entity, as the encoder takes it.
 struct FsEntity {
     std::uint32_t id{};
     std::uint32_t parent{};
-    EntityKind kind{EntityKind::Unknown};
-    double size{};
-    std::uint32_t mode{};
+    FsMeta meta;
     /// Raw name bytes, no encoding assumed. string_view is used as a byte view here.
     std::string_view name;
 };
@@ -36,9 +54,10 @@ struct FsEntity {
 [[nodiscard]] Bytes encode_hello();
 [[nodiscard]] Bytes encode_error(ErrorCode code, std::string_view message);
 
-/// A complete keyframe in one frame (flags Keyframe | KeyframeEnd). Splitting large keyframes
-/// into chunks of at most 1 MB arrives with the real world model in M1.
-[[nodiscard]] Bytes encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities);
+/// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
+/// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
+[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick,
+                                                 std::span<const FsEntity> entities);
 
 enum class DecodeError : std::uint8_t {
     TooSmall,     ///< Shorter than a size prefix plus a root offset.

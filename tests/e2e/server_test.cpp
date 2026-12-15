@@ -1,10 +1,11 @@
 // End-to-end tests: the real server on an ephemeral loopback port, in its own thread, driven by
 // a plain synchronous Beast client, the way a browser (or an attacker's page) would talk to it.
 
+#include <procpolis/model/world.hpp>
 #include <procpolis/proto/messages.hpp>
-#include <procpolis/server/demo_world.hpp>
 #include <procpolis/server/server.hpp>
 #include <procpolis/server/static_files.hpp>
+#include <procpolis/sources/fs_scanner.hpp>
 
 #include "temp_dir.hpp"
 
@@ -16,15 +17,16 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -53,8 +55,15 @@ public:
         }
         auto files = procpolis::server::StaticFiles::load(web_.path());
         REQUIRE(files.has_value());
-        auto keyframe = std::make_shared<const proto::Bytes>(
-            proto::encode_keyframe(0, procpolis::server::demo_world()));
+        // The world is the web root's own tree: one directory with index.html in it.
+        const auto roots = procpolis::sources::open_roots(std::array{web_.path()});
+        REQUIRE(roots.has_value());
+        procpolis::model::World world;
+        world.add_root(roots->front().entry);
+        procpolis::sources::scan(roots->front(), [&](procpolis::model::Listing listing) {
+            world.apply(std::move(listing));
+        });
+        auto keyframe = proto::encode_keyframe(0, world.entities());
         procpolis::server::ServerConfig config;
         config.port = 0;
         config.token = kToken;
@@ -187,7 +196,8 @@ TEST_CASE("an authenticated client receives Hello and then the keyframe") {
     REQUIRE(frame != nullptr);
     CHECK(frame->flags() == (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
     REQUIRE(frame->fs_creates() != nullptr);
-    CHECK(frame->fs_creates()->ids()->size() == 4);
+    REQUIRE(frame->fs_creates()->ids()->size() == 2); // the directory and index.html
+    CHECK(frame->fs_creates()->sizes()->Get(1) == static_cast<double>(kIndex.size()));
 
     client.ws().close(websocket::close_code::normal);
 }

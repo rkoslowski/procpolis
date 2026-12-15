@@ -34,6 +34,55 @@ std::uint32_t checked_u32(std::size_t value) {
     return static_cast<std::uint32_t>(value);
 }
 
+/// What one entity adds to a frame besides its name: the sum of its column elements.
+constexpr std::size_t kFixedBytesPerEntity =
+    7 * sizeof(std::uint32_t) + 4 * sizeof(double) + sizeof(EntityKind) + sizeof(FsAttrs);
+/// Generous room for the tables, vector headers and padding around the columns.
+constexpr std::size_t kFrameOverhead = 1024;
+
+Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntity> entities) {
+    // Columns first (struct of arrays, ADR 0004), then one FlatBuffers vector per column.
+    const std::size_t n = entities.size();
+    const auto column = [&]<typename T>(T FsMeta::* field) {
+        std::vector<T> values;
+        values.reserve(n);
+        for (const FsEntity& entity : entities) {
+            values.push_back(entity.meta.*field);
+        }
+        return values;
+    };
+    std::vector<std::uint32_t> ids;
+    std::vector<std::uint32_t> parents;
+    std::vector<std::uint32_t> name_offsets{0};
+    std::vector<std::uint8_t> names;
+    ids.reserve(n);
+    parents.reserve(n);
+    name_offsets.reserve(n + 1);
+    for (const FsEntity& entity : entities) {
+        ids.push_back(entity.id);
+        parents.push_back(entity.parent);
+        names.insert(names.end(), entity.name.begin(), entity.name.end());
+        name_offsets.push_back(checked_u32(names.size()));
+    }
+    const auto kinds = column(&FsMeta::kind);
+    const auto sizes = column(&FsMeta::size);
+    const auto modes = column(&FsMeta::mode);
+    const auto uids = column(&FsMeta::uid);
+    const auto gids = column(&FsMeta::gid);
+    const auto links = column(&FsMeta::links);
+    const auto mtimes = column(&FsMeta::mtime);
+    const auto allocated = column(&FsMeta::allocated);
+    const auto inodes = column(&FsMeta::inode);
+    const auto attrs = column(&FsMeta::attrs);
+
+    flatbuffers::FlatBufferBuilder fbb{kFrameOverhead + names.size() + n * kFixedBytesPerEntity};
+    const auto creates =
+        CreateFsCreatesDirect(fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names,
+                              &uids, &gids, &links, &mtimes, &allocated, &inodes, &attrs);
+    const auto frame = CreateFrame(fbb, tick, mono_ns(), wall_ns(), flags, creates);
+    return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
+}
+
 } // namespace
 
 Bytes encode_auth(std::string_view token) {
@@ -54,42 +103,26 @@ Bytes encode_error(ErrorCode code, std::string_view message) {
     return finish(fbb, CreateMessage(fbb, Body::Error, error.Union()));
 }
 
-Bytes encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities) {
-    // Columns first (struct of arrays, ADR 0004), then one FlatBuffers vector per column.
-    std::vector<std::uint32_t> ids;
-    std::vector<std::uint32_t> parents;
-    std::vector<EntityKind> kinds;
-    std::vector<double> sizes;
-    std::vector<std::uint32_t> modes;
-    std::vector<std::uint32_t> name_offsets;
-    std::vector<std::uint8_t> names;
-
-    ids.reserve(entities.size());
-    parents.reserve(entities.size());
-    kinds.reserve(entities.size());
-    sizes.reserve(entities.size());
-    modes.reserve(entities.size());
-    name_offsets.reserve(entities.size() + 1);
-
-    name_offsets.push_back(0);
-    for (const FsEntity& entity : entities) {
-        ids.push_back(entity.id);
-        parents.push_back(entity.parent);
-        kinds.push_back(entity.kind);
-        sizes.push_back(entity.size);
-        modes.push_back(entity.mode);
-        for (const char c : entity.name) {
-            names.push_back(static_cast<std::uint8_t>(c));
+std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities) {
+    std::vector<Bytes> chunks;
+    do {
+        std::size_t count = 0;
+        std::size_t bytes = kFrameOverhead;
+        while (count < entities.size()) {
+            bytes += kFixedBytesPerEntity + entities[count].name.size();
+            // A single name is at most 255 bytes (a root path 4096), so one entity always fits.
+            if (bytes > kMaxKeyframeChunkBytes) {
+                break;
+            }
+            ++count;
         }
-        name_offsets.push_back(checked_u32(names.size()));
-    }
-
-    flatbuffers::FlatBufferBuilder fbb{1024 + names.size() + entities.size() * 32};
-    const auto creates =
-        CreateFsCreatesDirect(fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names);
-    const auto frame = CreateFrame(fbb, tick, mono_ns(), wall_ns(),
-                                   FrameFlags::Keyframe | FrameFlags::KeyframeEnd, creates);
-    return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
+        const bool last = count == entities.size();
+        chunks.push_back(encode_frame(
+            tick, last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe,
+            entities.first(count)));
+        entities = entities.subspan(count);
+    } while (!entities.empty());
+    return chunks;
 }
 
 std::string_view to_string(DecodeError error) noexcept {

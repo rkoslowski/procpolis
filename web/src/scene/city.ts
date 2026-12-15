@@ -30,6 +30,10 @@ export class City {
     color: 0x1d2a44,
     roughness: 0.9,
   });
+  private readonly ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshStandardMaterial({ color: 0x10172a, roughness: 1 }),
+  );
   private buildings: THREE.InstancedMesh | null = null;
   private districts: THREE.InstancedMesh | null = null;
   /** Instance number → store index. */
@@ -40,19 +44,14 @@ export class City {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.scene.background = new THREE.Color(BACKGROUND);
-    this.scene.fog = new THREE.Fog(BACKGROUND, 200, 900);
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.4));
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(80, 160, 60);
     this.scene.add(sun);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(4000, 4000),
-      new THREE.MeshStandardMaterial({ color: 0x10172a, roughness: 1 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.01;
-    this.scene.add(ground);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.1;
+    this.scene.add(this.ground);
 
     this.camera.position.set(60, 70, 90);
     this.controls = new MapControls(this.camera, canvas);
@@ -140,7 +139,13 @@ export class City {
     if (sphere === null || mesh.count === 0) {
       return;
     }
-    const distance = Math.max(40, sphere.radius * 2.2);
+    const distance = Math.max(40, sphere.radius * 1.4);
+    // The city may be 50 m or 10 km across, so the view range and the haze follow its size.
+    this.camera.near = distance / 2000;
+    this.camera.far = distance * 6;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog = new THREE.Fog(BACKGROUND, distance, distance * 4);
+    this.ground.scale.setScalar(distance / 200);
     this.controls.target.copy(sphere.center).setY(0);
     this.camera.position
       .copy(this.controls.target)

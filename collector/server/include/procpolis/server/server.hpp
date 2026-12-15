@@ -41,7 +41,7 @@ struct ServerState;
 class Server {
 public:
     Server(boost::asio::io_context& ioc, ServerConfig config, StaticFiles files,
-           std::shared_ptr<const proto::Bytes> keyframe);
+           std::vector<proto::Bytes> keyframe);
 
     /// Binds 127.0.0.1:port and starts accepting. Returns the bound port.
     [[nodiscard]] common::Result<std::uint16_t> start();

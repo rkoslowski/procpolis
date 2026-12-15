@@ -1,30 +1,33 @@
 // procpolis-server: serves the web app and streams the world model over a WebSocket.
 //
-// M0: the world is the hard-coded demo district. The access URL with the token is printed once to
-// stdout, which is the terminal of the person who started the server; logs go to stderr and
-// never contain the token.
+// The roots are scanned once at startup. The access URL with the token is printed once to stdout,
+// which is the terminal of the person who started the server; logs go to stderr and never contain
+// the token.
 
-#include <procpolis/server/demo_world.hpp>
 #include <procpolis/server/options.hpp>
 #include <procpolis/server/server.hpp>
 
 #include <procpolis/common/files.hpp>
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/token.hpp>
+#include <procpolis/model/world.hpp>
+#include <procpolis/sources/fs_scanner.hpp>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/signal_set.hpp>
 
+#include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <print>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -39,6 +42,32 @@ std::optional<std::filesystem::path> token_path() {
         return std::nullopt;
     }
     return std::filesystem::path{runtime_dir} / "procpolis" / "token";
+}
+
+std::int64_t elapsed_ms(std::chrono::steady_clock::time_point since) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                 since)
+        .count();
+}
+
+model::World scan_world(std::span<const sources::FsRoot> roots) {
+    const auto start = std::chrono::steady_clock::now();
+    model::World world;
+    sources::ScanStats total;
+    for (const sources::FsRoot& root : roots) {
+        world.add_root(root.entry);
+        const auto stats =
+            sources::scan(root, [&](model::Listing listing) { world.apply(std::move(listing)); });
+        total.directories += stats.directories;
+        total.unreadable += stats.unreadable;
+        total.failed += stats.failed;
+    }
+    // Counts only, no paths: they are personal data (CLAUDE.md).
+    common::log_info("scanned {} entries in {} directories in {} ms ({} without permission, {} "
+                     "failed)",
+                     world.size(), total.directories, elapsed_ms(start), total.unreadable,
+                     total.failed);
+    return world;
 }
 
 int run(std::span<const std::string_view> args) {
@@ -70,8 +99,16 @@ int run(std::span<const std::string_view> args) {
         common::log_info("no --web-root given: only the WebSocket is served");
     }
 
-    const auto world = server::demo_world();
-    auto keyframe = std::make_shared<const proto::Bytes>(proto::encode_keyframe(0, world));
+    const auto roots = sources::open_roots(options->roots);
+    if (!roots) {
+        std::println(stderr, "procpolis-server: --root {}", roots.error());
+        return 2;
+    }
+    const auto world = scan_world(*roots);
+    const auto encode_start = std::chrono::steady_clock::now();
+    auto keyframe = proto::encode_keyframe(0, world.entities());
+    common::log_info("encoded the keyframe in {} messages in {} ms", keyframe.size(),
+                     elapsed_ms(encode_start));
 
     boost::asio::io_context ioc{1};
     server::ServerConfig config;

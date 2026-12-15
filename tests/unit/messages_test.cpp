@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <random>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -44,28 +45,31 @@ TEST_CASE("Hello carries the protocol version and the schema hash") {
 TEST_CASE("A keyframe carries every entity as columns") {
     // Names are bytes: a newline and invalid UTF-8 must survive unchanged.
     constexpr std::string_view kOddName{"odd\n\xff\xfe"};
-    const std::array<proto::FsEntity, 3> entities{{
-        {.id = 1,
-         .parent = 0,
-         .kind = proto::EntityKind::Dir,
-         .size = 0,
-         .mode = 040755,
-         .name = "root"},
-        {.id = 2,
-         .parent = 1,
-         .kind = proto::EntityKind::File,
-         .size = 4096,
-         .mode = 0100644,
-         .name = ""},
-        {.id = 7,
-         .parent = 1,
-         .kind = proto::EntityKind::File,
-         .size = 1e12,
-         .mode = 0100600,
-         .name = kOddName},
-    }};
-    const auto encoded = proto::encode_keyframe(42, entities);
-    const auto message = proto::decode(bytes(encoded), kLarge);
+    std::array<proto::FsEntity, 3> entities{};
+    entities[0] = {.id = 1,
+                   .parent = 0,
+                   .meta = {.kind = proto::EntityKind::Dir, .mode = 040755},
+                   .name = "root"};
+    entities[1] = {.id = 2,
+                   .parent = 1,
+                   .meta = {.kind = proto::EntityKind::File, .mode = 0100644, .size = 4096},
+                   .name = ""};
+    entities[2] = {.id = 7,
+                   .parent = 1,
+                   .meta = {.kind = proto::EntityKind::File,
+                            .attrs = proto::FsAttrs::MountPoint,
+                            .mode = 0100600,
+                            .uid = 1001,
+                            .gid = 1002,
+                            .links = 3,
+                            .size = 1e12,
+                            .allocated = 512,
+                            .mtime = 1.5,
+                            .inode = 99},
+                   .name = kOddName};
+    const auto chunks = proto::encode_keyframe(42, entities);
+    REQUIRE(chunks.size() == 1);
+    const auto message = proto::decode(bytes(chunks[0]), kLarge);
     REQUIRE(message.has_value());
 
     const auto* frame = (*message)->body_as_Frame();
@@ -82,6 +86,13 @@ TEST_CASE("A keyframe carries every entity as columns") {
     CHECK(fs->kinds()->Get(0) == proto::EntityKind::Dir);
     CHECK(fs->sizes()->Get(2) == 1e12);
     CHECK(fs->modes()->Get(0) == 040755);
+    CHECK(fs->uids()->Get(2) == 1001);
+    CHECK(fs->gids()->Get(2) == 1002);
+    CHECK(fs->links()->Get(2) == 3);
+    CHECK(fs->allocated()->Get(2) == 512);
+    CHECK(fs->mtimes()->Get(2) == 1.5);
+    CHECK(fs->inodes()->Get(2) == 99);
+    CHECK(fs->attrs()->Get(2) == proto::FsAttrs::MountPoint);
 
     const auto name = [&](unsigned i) {
         const auto begin = fs->name_offsets()->Get(i);
@@ -92,6 +103,42 @@ TEST_CASE("A keyframe carries every entity as columns") {
     CHECK(name(0) == "root");
     CHECK(name(1).empty());
     CHECK(name(2) == kOddName);
+}
+
+TEST_CASE("A large keyframe is split into chunks that together hold every entity") {
+    const std::string name(255, 'n'); // the longest name Linux allows
+    std::vector<proto::FsEntity> entities(10'000);
+    for (std::uint32_t i = 0; i < entities.size(); ++i) {
+        entities[i].id = i + 1;
+        entities[i].name = name;
+    }
+    const auto chunks = proto::encode_keyframe(1, entities);
+    REQUIRE(chunks.size() > 1);
+
+    std::uint32_t next_id = 1;
+    for (const auto& chunk : chunks) {
+        CHECK(chunk.size() <= proto::kMaxKeyframeChunkBytes);
+        const auto message = proto::decode(bytes(chunk), proto::kMaxKeyframeChunkBytes);
+        REQUIRE(message.has_value());
+        const auto* frame = (*message)->body_as_Frame();
+        REQUIRE(frame != nullptr);
+        const bool last = &chunk == &chunks.back();
+        CHECK(frame->flags() == (last ? proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd
+                                      : proto::FrameFlags::Keyframe));
+        for (const auto id : *frame->fs_creates()->ids()) {
+            CHECK(id == next_id++);
+        }
+    }
+    CHECK(next_id == entities.size() + 1);
+}
+
+TEST_CASE("An empty world still gives a complete keyframe") {
+    const auto chunks = proto::encode_keyframe(0, {});
+    REQUIRE(chunks.size() == 1);
+    const auto message = proto::decode(bytes(chunks[0]), kLarge);
+    REQUIRE(message.has_value());
+    CHECK((*message)->body_as_Frame()->flags() ==
+          (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
 }
 
 TEST_CASE("decode rejects hostile input") {

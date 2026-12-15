@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
+import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import type { FsColumns } from '../protocol/reader';
 import { FsStore } from './fs-store';
 
@@ -21,6 +22,13 @@ function batch(
     modes: Uint32Array.from(entities.map(() => 0o100644)),
     nameOffsets: Uint32Array.from(nameOffsets),
     names: Uint8Array.from(names),
+    uids: Uint32Array.from(entities.map(() => 1000)),
+    gids: Uint32Array.from(entities.map(() => 1000)),
+    links: Uint32Array.from(entities.map(() => 1)),
+    mtimes: Float64Array.from(entities.map(() => 1.5)),
+    allocated: Float64Array.from(entities.map((e) => e.size)),
+    inodes: Float64Array.from(entities.map((e) => e.id)),
+    attrs: Uint16Array.from(entities.map(() => FsAttrs.MountPoint)),
   };
 }
 
@@ -42,6 +50,32 @@ describe('FsStore', () => {
     expect(store.count).toBe(1);
     expect(store.sizes[0]).toBe(20);
     expect(store.names[0]).toBe('new');
+  });
+
+  it('builds paths from the root down, even if parents form a loop', () => {
+    const store = new FsStore();
+    store.applyCreates(
+      batch([
+        { id: 1, parent: 0, size: 0, name: utf8('/usr') },
+        { id: 2, parent: 1, size: 0, name: utf8('bin') },
+        { id: 3, parent: 2, size: 0, name: utf8('ls') },
+        { id: 8, parent: 9, size: 0, name: utf8('x') },
+        { id: 9, parent: 8, size: 0, name: utf8('y') },
+      ]),
+    );
+    expect(store.pathOf(2)).toBe('/usr/bin/ls');
+    expect(store.pathOf(3)).toContain('x/y');
+  });
+
+  it('keeps the metadata columns', () => {
+    const store = new FsStore();
+    store.applyCreates(batch([{ id: 5, parent: 0, size: 10, name: utf8('a') }]));
+    expect([store.uids[0], store.links[0], store.mtimes[0], store.attrs[0]]).toEqual([
+      1000,
+      1,
+      1.5,
+      FsAttrs.MountPoint,
+    ]);
   });
 
   it('ignores id 0, which means "no entity"', () => {

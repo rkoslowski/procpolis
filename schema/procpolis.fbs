@@ -27,6 +27,14 @@ enum FrameFlags : ubyte (bit_flags) {
   Coalesced,
 }
 
+/// Facts about a filesystem entity that its st_mode does not show (FsCreates.attrs).
+enum FsAttrs : ushort (bit_flags) {
+  /// A directory the collector may not read. Its contents are unknown, not empty.
+  Unreadable,
+  /// Another filesystem is mounted here. The collector does not cross into it.
+  MountPoint,
+}
+
 enum ErrorCode : ushort {
   Unknown = 0,
   BadMessage = 1,
@@ -67,6 +75,17 @@ table FsCreates {
   /// Name i is names[name_offsets[i] .. name_offsets[i + 1]]: raw bytes, not necessarily UTF-8.
   name_offsets: [uint];
   names: [ubyte];
+  uids: [uint];
+  gids: [uint];
+  /// Number of names (hard links) the inode has.
+  links: [uint];
+  /// Last modification, in seconds since the Unix epoch.
+  mtimes: [double];
+  /// Bytes actually allocated on disk: less than `sizes` for a sparse or compressed file.
+  allocated: [double];
+  /// For display only: overlayfs uses the high bits, which a double can't hold exactly.
+  inodes: [double];
+  attrs: [FsAttrs];
 }
 
 /// One model tick (ADR 0003).

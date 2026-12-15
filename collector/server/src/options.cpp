@@ -27,7 +27,7 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.help = true;
             continue;
         }
-        if (arg != "--port" && arg != "--web-root" && arg != "--allow-origin") {
+        if (arg != "--port" && arg != "--root" && arg != "--web-root" && arg != "--allow-origin") {
             return std::unexpected{std::format("unknown option: {}", arg)};
         }
         if (i + 1 == args.size()) {
@@ -40,6 +40,8 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
                 return std::unexpected{std::move(port.error())};
             }
             options.port = *port;
+        } else if (arg == "--root") {
+            options.roots.emplace_back(value);
         } else if (arg == "--web-root") {
             options.web_root = std::filesystem::path{value};
         } else {
@@ -51,12 +53,17 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.allow_origins.emplace_back(value);
         }
     }
+    if (options.roots.empty() && !options.help) {
+        return std::unexpected{"give at least one --root, the directory tree to show"};
+    }
     return options;
 }
 
 std::string_view usage() noexcept {
-    return "usage: procpolis-server [--port N] [--web-root DIR] [--allow-origin ORIGIN]...\n"
+    return "usage: procpolis-server --root DIR... [--port N] [--web-root DIR]\n"
+           "                        [--allow-origin ORIGIN]...\n"
            "\n"
+           "  --root DIR             show this directory tree; repeat it for several trees\n"
            "  --port N               listen on 127.0.0.1:N (default 7407, 0 = any free port)\n"
            "  --web-root DIR         serve the built web app from DIR (e.g. web/dist)\n"
            "  --allow-origin ORIGIN  also accept WebSocket clients from ORIGIN, for the Vite dev\n"

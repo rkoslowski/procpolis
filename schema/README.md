@@ -20,15 +20,15 @@ Recordings must stay replayable, so the schema only ever grows:
 `Hello.schema_hash` carries the first 64 bits of the SHA-256 of `procpolis.fbs`, so a client
 can tell whether it was built from the same schema as the server.
 
-## Message flow (M0)
+## Message flow
 
 ```text
 client                                   server
   │ ── WebSocket upgrade (Origin, Host) ──► │  checks Origin and Host
   │ ── Message{Auth{token}} ──────────────► │  5 s deadline, constant-time compare
   │ ◄────────────── Message{Hello} ──────── │  only after successful auth
-  │ ◄── Message{Frame{flags=Keyframe|KeyframeEnd}} ── │
-  │ ◄────────────── live Frames (M1) ────── │
+  │ ◄── Message{Frame{flags=Keyframe}} ──── │  repeated, at most 1 MB each
+  │ ◄── Message{Frame{flags=Keyframe|KeyframeEnd}} ── │  last part of the full state
 ```
 
 Every message is a size-prefixed FlatBuffer with the file identifier `PPOL`.
