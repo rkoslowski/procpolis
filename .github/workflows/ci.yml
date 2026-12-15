@@ -1,0 +1,120 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The jobs already run inside the dev image, so `just` recipes call the tools directly.
+  PROCPOLIS_IN_BOX: '1'
+
+jobs:
+  image:
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+
+  checks:
+    name: format and repository checks
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the checkout (the container runs as root)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Privacy guard, recordings only as synthetic fixtures
+        run: |
+          leaked=$(git ls-files '*.ppr' | grep -v '^tests/fixtures/' || true)
+          if [ -n "$leaked" ]; then
+            echo "::error::Recordings outside tests/fixtures/ (CLAUDE.md): $leaked"
+            exit 1
+          fi
+      - run: just check-versions
+      - run: just web-install
+      - run: just fmt-check
+
+  build-test:
+    name: build and test (${{ matrix.preset }})
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [dev, dev-clang, tsan, release]
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # ThreadSanitizer re-executes itself without ASLR when the kernel's mmap randomization is
+      # too wide for its shadow memory; Docker's default seccomp profile blocks that.
+      options: ${{ matrix.preset == 'tsan' && '--security-opt seccomp=unconfined' || '' }}
+    env:
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cmake --preset "$PRESET" -DPROCPOLIS_WERROR=ON
+      - run: cmake --build --preset "$PRESET"
+      - run: ctest --preset "$PRESET"
+
+  tidy:
+    name: clang-tidy
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: just lint-cpp
+
+  web:
+    name: web app
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: just web-install
+      - run: just lint-web
+      - run: just web-test
+      - run: just web-build
