@@ -5,9 +5,21 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| v1 | 104 | In a milestone (M1 to M5), as a headline item or as a ride-along |
+| v1 | 104 | In a milestone (M1 to M5; M6 adds no rows), as a headline item or as a ride-along |
 | Later | 108 | In one of seven tracks after v1 (T1 to T7) |
 | Out | 18 | Skipped, with a reason |
+
+**Milestones, in order.** All data is collected before anything is published or polished (decided
+2026-12-15; the public replay was part of M2 before):
+
+| Milestone | Content |
+| --- | --- |
+| M1 | Live skyline: the filesystem, updated live, recordable |
+| M2 | Vitals and citadel: system health, kernel and security facts |
+| M3 | Inhabitants: processes, credentials, cgroups, namespaces; the privileged sensor |
+| M4 | Build storm: program starts and exits live through eBPF |
+| M5 | Traffic: interfaces, sockets, pipes |
+| M6 | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
 
 **Ride-alongs** are rows that reuse an interface a milestone already parses (`statx`,
 `/proc/PID/status`, sysfs files). Each costs about 15 to 30 minutes: a parser field, a schema
@@ -330,7 +342,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 - fanotify (`FAN_MARK_FILESYSTEM`) plus server-side aggregation for the full 2.1M-entry city.
 - An SELinux policy module for the sensor.
 
-## Visual pass (before the v1 video, not inventory rows)
+## Visual pass (M6, not inventory rows)
 
 Data comes first (ADR 0008, amendment). Collected here so nothing is lost: fog and bloom, night mode,
 materials and building shapes, smooth growth and movement, a better opening camera.

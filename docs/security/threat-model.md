@@ -32,7 +32,7 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | A crafted client message | Memory corruption or exhaustion in the server | 4 KiB limit; FlatBuffers Verifier; fuzzing | M0/M2 |
 | A crafted recording file | Crash or hang in tools or the browser | Verifier in C++ tools; bounds-checked frame reader in TS; fuzzing | M2 |
 | An attacker who compromised the server | Pivot to root | Server has no capabilities, NoNewPrivs, dumpable=0, Landlock, seccomp; the sensor accepts only a minimal verified message set from one uid | M3 |
-| Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M2/M4 |
+| Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M6 |
 
 ## Accepted risks
 
