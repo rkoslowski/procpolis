@@ -67,6 +67,11 @@ record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".p
 inspect *args: (build "release" "procpolis-inspect")
     build/release/tools/procpolis-inspect {{ args }}
 
+# After a change of the schema or the canonical text: write the expected state of the test recording again
+golden-update: (build "release" "procpolis-inspect")
+    build/release/tools/procpolis-inspect --canonical tests/fixtures/small.ppr > tests/fixtures/small.txt
+    git diff --stat tests/fixtures/small.txt
+
 # Format C++ and web sources in place
 fmt:
     {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format -i'
@@ -93,10 +98,11 @@ lint-web: gen
 web-test: gen
     {{ in_box }} pnpm --dir web test
 
-# Run a fuzz target for a while, e.g. `just fuzz client_message 60`
+# Run a fuzz target for a while, e.g. `just fuzz client_message 60`. The test recording is a starting
+# point: without a valid one, the fuzzer hardly gets past the first message.
 fuzz target="client_message" seconds="60": (build "fuzz" ("fuzz_" + target))
     mkdir -p build/fuzz/corpus/{{ target }}
-    {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=4096 build/fuzz/corpus/{{ target }}
+    {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=16384 build/fuzz/corpus/{{ target }} tests/fixtures
 
 # flatc and the flatbuffers npm runtime must share a major version (ADR 0004)
 check-versions:

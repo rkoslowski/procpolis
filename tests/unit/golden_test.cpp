@@ -1,0 +1,233 @@
+#include <procpolis/common/files.hpp>
+#include <procpolis/model/world.hpp>
+#include <procpolis/record/reader.hpp>
+#include <procpolis/record/replay.hpp>
+#include <procpolis/record/snapshot.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. The web
+// app reads the same two files (web/src/store/recording.test.ts), so both sides have to agree.
+//
+// When the schema grows, do NOT generate small.ppr again: it proves that older recordings stay
+// readable. Only small.txt changes then, through `just golden-update`.
+
+namespace model = procpolis::model;
+namespace proto = procpolis::proto;
+namespace record = procpolis::record;
+
+namespace {
+
+std::filesystem::path fixture(std::string_view name) {
+    return std::filesystem::path{PROCPOLIS_FIXTURES} / name;
+}
+
+/// Records a world by hand, so that the test decides where keyframes and gaps are.
+class Studio {
+public:
+    explicit Studio(const std::filesystem::path& path) : out_{path, std::ios::binary} {
+        write(proto::encode_hello());
+    }
+
+    model::World& world() { return world_; }
+
+    void keyframe() {
+        for (const auto& chunk :
+             proto::encode_keyframe(tick_, world_.entities(), world_.coverage(), world_.mounts())) {
+            write(chunk);
+        }
+    }
+    void live() { write(proto::encode_delta(++tick_, world_.take_delta())); }
+    /// A frame that the recorder missed.
+    void lose() {
+        ++tick_;
+        (void)world_.take_delta();
+    }
+
+private:
+    void write(const proto::Bytes& bytes) {
+        for (const auto byte : bytes) {
+            out_.put(static_cast<char>(byte));
+        }
+    }
+
+    std::ofstream out_;
+    model::World world_;
+    std::uint64_t tick_{0};
+};
+
+constexpr double kNoon = 1'765'800'000; // 2025-12-15 12:00 UTC
+
+model::FileKey key(std::uint64_t ino) {
+    return {.dev = 1, .ino = ino};
+}
+
+model::Entry entry(std::string name, std::uint64_t ino, proto::FsMeta meta) {
+    meta.inode = static_cast<double>(ino);
+    return {.name = std::move(name), .key = key(ino), .meta = std::move(meta)};
+}
+
+model::Entry dir(std::string name, std::uint64_t ino) {
+    return entry(std::move(name), ino,
+                 {.kind = proto::EntityKind::Dir,
+                  .mode = 040755,
+                  .uid = 1000,
+                  .gid = 1000,
+                  .links = 2,
+                  .size = 40,
+                  .mtime = kNoon});
+}
+
+model::Entry file(std::string name, std::uint64_t ino, double size, double mtime = kNoon) {
+    return entry(std::move(name), ino,
+                 {.kind = proto::EntityKind::File,
+                  .mode = 0100644,
+                  .uid = 1000,
+                  .gid = 1000,
+                  .links = 1,
+                  .size = size,
+                  .allocated = size,
+                  .mtime = mtime});
+}
+
+model::Sighting found(std::uint64_t in, model::Entry entry) {
+    return {.dir = key(in), .entry = std::move(entry)};
+}
+
+model::Sighting gone(std::uint64_t in, std::string name) {
+    return {
+        .dir = key(in), .entry = {.name = std::move(name), .key = {}, .meta = {}}, .gone = true};
+}
+
+proto::MountEntry mount(std::uint32_t id, std::string point, double free) {
+    return {.id = id,
+            .parent = 1,
+            .point = std::move(point),
+            .root = "/",
+            .fs_type = "btrfs",
+            .source = "/dev/demo",
+            .options = "rw,nosuid",
+            .read_only = false,
+            .total = 1e12,
+            .free = free,
+            .available = free / 2,
+            .fs_read_only = false};
+}
+
+void see(model::World& world, std::vector<model::Sighting> sightings) {
+    model::Batch batch;
+    batch.sightings = std::move(sightings);
+    world.apply(std::move(batch));
+}
+
+void record_small_world(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    model::Batch first;
+    first.roots = {dir("/demo", 1), dir("/demo-shm", 2)};
+    first.mounts = {mount(7, "/demo", 5e11), mount(8, "/demo-shm", 1e9)};
+    first.coverage = {.scanning = true, .unwatched = 0};
+    world.apply(std::move(first));
+    see(world,
+        {found(1, dir("src", 3)), found(1, dir("old", 4)), found(3, file("main.cpp", 10, 4096)),
+         found(4, file("gone.txt", 11, 1)), found(4, file("kept.txt", 12, 2))});
+    (void)world.take_delta();
+    studio.keyframe();
+
+    // Names that are no text. What a decoder makes of them differs easily between implementations.
+    see(world, {found(3, file("stra\xc3\x9f"
+                              "e \xe2\x98\x83 \xf0\x9f\x8f\x99",
+                              20, 1)),
+                found(3, file("\xff\xfe", 21, 1)), found(3, file("cut \xe2\x98", 22, 1)),
+                found(3, file("overlong \xc0\x80", 23, 1)),
+                found(3, file("surrogate \xed\xa0\x80", 24, 1)),
+                found(3, file("line\nbreak \"quoted\" back\\slash\x1b[31m", 25, 1)),
+                found(3, file("\xe2\x80\xaetxt.exe", 26, 1))}); // right-to-left override
+    studio.live();
+
+    // Numbers at the edge.
+    auto sparse = file("sparse", 30, 9007199254740991); // the largest exact integer in a double
+    sparse.meta.allocated = 0;
+    auto link = file("link", 33, 7);
+    link.meta.mode = 0120777;
+    link.meta.target = "../no\xffwhere";
+    link.meta.attrs = proto::FsAttrs::BrokenLink;
+    auto tool = file("tool", 34, 100);
+    tool.meta.mode = 0104755;
+    tool.meta.attrs = proto::FsAttrs::Immutable | proto::FsAttrs::AppendOnly;
+    tool.meta.capabilities = {.permitted = 1ULL << 40U | 1ULL << 13U,
+                              .inheritable = 1ULL << 63U,
+                              .root_uid = 100'000,
+                              .effective = true};
+    auto second_tool = tool;
+    second_tool.name = "tool 2";
+    second_tool.key = key(35);
+    see(world, {found(1, std::move(sparse)), found(1, file("before 1970", 31, 5, -86400.5)),
+                found(1, file("precise", 32, 5, kNoon + 0.123456789)), found(1, std::move(link)),
+                found(1, std::move(tool)), found(1, std::move(second_tool))});
+    studio.live();
+
+    // A move, and a folder that disappears with what is in it.
+    see(world, {gone(4, "kept.txt"), found(3, file("moved.txt", 12, 2)), gone(1, "old")});
+    studio.live();
+    studio.keyframe(); // due: it has to agree with everything above
+
+    // New entities, where the browser reuses the rows of deleted ones.
+    see(world, {found(3, file("reused 1", 40, 11)), found(3, file("reused 2", 41, 12)),
+                found(3, file("reused 3", 42, 13))});
+    model::Batch finished;
+    finished.coverage = {.scanning = false, .unwatched = 2};
+    finished.mounts = {mount(7, "/demo", 4e11)};
+    world.apply(std::move(finished));
+    studio.live();
+
+    // A gap: the recorder fell behind, so what happened here is only in the next keyframe.
+    see(world, {gone(3, "reused 1"), found(3, file("missed", 43, 14))});
+    studio.lose();
+    see(world, {found(3, file("main.cpp", 10, 8192, kNoon + 60))});
+    studio.lose();
+    studio.keyframe();
+
+    auto plain = file("tool", 34, 101); // the same inode without any of its special rights
+    see(world, {found(1, std::move(plain)), found(2, file("sem.demo", 50, 32))});
+    studio.live();
+}
+
+std::string read_text(const std::filesystem::path& path) {
+    std::ifstream in{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+}
+
+} // namespace
+
+TEST_CASE("The golden recording ends in the golden state") {
+    const auto file = procpolis::common::MappedFile::open(fixture("small.ppr"));
+    REQUIRE(file.has_value());
+    record::RecordingReader reader{file->bytes()};
+    record::Replay replay;
+    while (const auto message = reader.next()) {
+        REQUIRE(replay.apply(*message).has_value());
+    }
+    CHECK(reader.rest().empty());
+    CHECK(replay.summary().keyframes == 3);
+    CHECK(replay.summary().live_frames == 5);
+    CHECK(replay.summary().gaps == 1);
+    CHECK(replay.summary().contradictions == 0);
+    std::string text;
+    record::write_canonical(replay.snapshot(), [&](std::string_view line) { text += line; });
+    CHECK(text == read_text(fixture("small.txt")));
+}
+
+// Hidden: only runs when it is named. See the note at the top before you do.
+TEST_CASE("Record the golden recording again", "[.][record-golden]") {
+    record_small_world(fixture("small.ppr"));
+}

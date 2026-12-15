@@ -11,6 +11,7 @@ add_executable(procpolis_unit_tests
     unit/capabilities_test.cpp
     unit/files_test.cpp
     unit/fs_source_test.cpp
+    unit/golden_test.cpp
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
     unit/messages_test.cpp
@@ -27,6 +28,8 @@ add_executable(procpolis_unit_tests
 target_link_libraries(procpolis_unit_tests PRIVATE
     procpolis::server_lib procpolis::sources procpolis::record procpolis_test_support
     Catch2::Catch2WithMain)
+target_compile_definitions(procpolis_unit_tests PRIVATE
+    PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 # End-to-end: a real server on an ephemeral port, driven by a synchronous Beast client.
 add_executable(procpolis_e2e_tests e2e/server_test.cpp)
