@@ -19,5 +19,7 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0012](0012-dev-environment.md) | Dev environment: build in a Fedora 44 distrobox, run on the host | Accepted |
 | [0013](0013-live-filesystem-source.md) | Live filesystem source: one thread, events as hints | Accepted |
 | [0014](0014-recordings.md) | Recordings: the stream of a client, written to a file | Accepted |
+| [0015](0015-facts.md) | Facts: what isn't a file travels in groups | Accepted |
+| [0016](0016-every-fact-has-a-place.md) | Every fact has a place in the city | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
