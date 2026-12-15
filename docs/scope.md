@@ -34,7 +34,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Directory tree | M1 | | |
+| Directory tree | M1 | yes | |
 | File metadata | M1 | | |
 | File types | M1 | | |
 | Content type | T1 | | With ELF hardening |
@@ -329,3 +329,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 - fanotify (`FAN_MARK_FILESYSTEM`) plus server-side aggregation for the full 2.1M-entry city.
 - An SELinux policy module for the sensor.
+
+## Visual pass (before the v1 video, not inventory rows)
+
+Data comes first (ADR 0008, amendment). Collected here so nothing is lost: fog and bloom, night mode,
+materials and building shapes, smooth growth and movement, a better opening camera.

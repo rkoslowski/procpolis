@@ -37,6 +37,24 @@ later. It changes live, so buildings must not jump around when one file grows.
 - **WebGPU renderer**: attractive, but WebGL2 is the most robust choice on Linux browsers today;
   revisit later.
 
+## Amendment (2026-12-15, M1)
+
+- **Useful first, beautiful later.** Data collection comes first; the browser shows it plainly. Fog,
+  bloom, materials and animation are one later pass, before the v1 video.
+- **No Tweakpane and no troika-three-text.** Native HTML controls and labels do the job, with two
+  fewer dependencies. Directory names are HTML elements over the canvas, filled through
+  `textContent`. A directory is named once it is wide enough on screen, so zooming in reveals more.
+- **One `InstancedMesh` for everything**, instance n = store row n. A size change touches one instance.
+- **Hover picking descends the treemap** instead of testing every instance: 0.014 ms instead of
+  30 to 50 ms for 323,000 entries.
+- **Merging distant entities into one block is postponed until it is needed.** Measured on an
+  integrated Radeon 780M at 1600 x 1000: 8 to 11 ms of GPU time per frame for 323,000 entities, 13 to
+  14 ms for 1.17 million, with a budget of 16.7 ms. The full system (2.1 million) will need it. The
+  label search already finds the directories that are small on screen; drawing those as one block
+  is the planned solution.
+- The 1.17-million-entry test is a real home directory, so the synthetic recording is not needed.
+  Layout takes 0.09 s for 323,000 entries and 0.5 s for 1.17 million.
+
 ## Consequences
 
 - The protocol stays semantic (what exists), never positional (where it is drawn).

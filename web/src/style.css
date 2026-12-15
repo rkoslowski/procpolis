@@ -17,6 +17,29 @@ body {
   touch-action: none;
 }
 
+#labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#labels div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(10 16 32 / 65%);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre;
+}
+
+#labels div[hidden] {
+  display: none;
+}
+
 #status {
   position: fixed;
   top: 12px;

@@ -1,8 +1,9 @@
 import './style.css';
 
-import { layoutCity } from './layout/district';
+import { layoutCity, type CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
+import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { FrameFlags } from './protocol/generated/procpolis/proto/frame-flags.js';
 import { SCHEMA_HASH } from './protocol/generated/schema-hash';
 import { PROTOCOL_VERSION, readServerMessage, type ServerMessage } from './protocol/reader';
@@ -30,21 +31,28 @@ function formatSize(bytes: number): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit] ?? ''}`;
 }
 
+/** Two lines for the tooltip: what it is, then where it is. */
+function describe(store: FsStore, layout: CityLayout | null, row: number): string {
+  const detail =
+    store.kinds[row] === EntityKind.Dir
+      ? `${(layout?.entries[row] ?? 0).toLocaleString('en')} files and folders`
+      : formatSize(store.sizes[row] ?? 0);
+  const name = displayName(store.names[row] ?? '');
+  return `${name}  ${detail}\n${displayName(store.pathOf(row), 200)}`;
+}
+
 function run(token: string, status: StatusLine): void {
   const canvas = element('city', HTMLCanvasElement);
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
-  const city = new City(canvas);
+  const city = new City(canvas, element('labels', HTMLDivElement));
+  let layout: CityLayout | null = null;
   city.start();
 
   canvas.addEventListener('pointermove', (event) => {
     // No picking while a button is down: that is a camera move.
     const index = event.buttons === 0 ? city.pick(event.clientX, event.clientY) : null;
-    const text =
-      index === null
-        ? null
-        : `${displayName(store.names[index] ?? '')}  ${formatSize(store.sizes[index] ?? 0)}\n` +
-          displayName(store.pathOf(index), 200);
+    const text = index === null ? null : describe(store, layout, index);
     tooltip.show(text, event.clientX, event.clientY);
   });
 
@@ -81,7 +89,14 @@ function run(token: string, status: StatusLine): void {
         }
         if (message.flags & FrameFlags.KeyframeEnd) {
           inKeyframe = false;
-          city.show(layoutCity(store));
+          const start = performance.now();
+          layout = layoutCity(store);
+          const planned = performance.now();
+          city.show(layout, store);
+          console.info(
+            `procpolis: layout ${(planned - start).toFixed(0)} ms, ` +
+              `scene ${(performance.now() - planned).toFixed(0)} ms`,
+          );
           status.set('ok', `${store.count.toLocaleString('en')} files and folders`);
         }
         return;

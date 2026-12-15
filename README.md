@@ -9,8 +9,10 @@ world model and streams it over a token-protected localhost WebSocket to a Three
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
 **Status: M1 in progress.** The server scans real directory trees (323,000 entries in about a
-second with a warm cache), streams them as a chunked FlatBuffers keyframe to authenticated clients, and the browser
-draws every file as a building at 60 fps. Next come nested districts and live updates. The roadmap and the place of every Linux feature are in [docs/scope.md](docs/scope.md).
+second with a warm cache) and streams them as a chunked FlatBuffers keyframe to authenticated
+clients. The browser draws every file as a building inside nested districts, with names that appear
+as you zoom in. Next come live updates. The roadmap and the place of every Linux feature are in
+[docs/scope.md](docs/scope.md).
 
 ## Architecture
 
