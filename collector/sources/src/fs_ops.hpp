@@ -1,0 +1,36 @@
+#pragma once
+
+// The system calls behind the filesystem source, as functions that return std::expected.
+
+#include <procpolis/common/result.hpp>
+#include <procpolis/common/unique_fd.hpp>
+#include <procpolis/model/observation.hpp>
+
+#include <cstdint>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace procpolis::sources {
+
+struct Stat {
+    model::FileKey key;
+    proto::FsMeta meta;
+    std::uint64_t mount_id{};
+};
+
+/// Opens the directory `path` below `base` ("" is `base` itself) without leaving `base`.
+[[nodiscard]] common::Result<common::UniqueFd> open_directory(int base, const std::string& path);
+
+/// The names in an open directory, without "." and "..".
+[[nodiscard]] common::Result<std::vector<std::string>> read_names(int fd);
+
+/// Metadata of `name` in the directory `dir_fd`, or of `dir_fd` itself if `name` is empty.
+[[nodiscard]] common::Result<Stat> read_stat(int dir_fd, const std::string& name);
+
+[[nodiscard]] bool is_permission_error(const std::error_code& error);
+
+/// The name is gone, or stands for something else by now. Normal on a live system.
+[[nodiscard]] bool is_gone(const std::error_code& error);
+
+} // namespace procpolis::sources

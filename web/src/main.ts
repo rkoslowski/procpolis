@@ -1,12 +1,17 @@
 import './style.css';
 
-import { layoutCity, type CityLayout } from './layout/treemap';
+import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
 import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { FrameFlags } from './protocol/generated/procpolis/proto/frame-flags.js';
 import { SCHEMA_HASH } from './protocol/generated/schema-hash';
-import { PROTOCOL_VERSION, readServerMessage, type ServerMessage } from './protocol/reader';
+import {
+  PROTOCOL_VERSION,
+  readServerMessage,
+  type Coverage,
+  type ServerMessage,
+} from './protocol/reader';
 import { displayName } from './sanitize/name';
 import { City } from './scene/city';
 import { FsStore } from './store/fs-store';
@@ -31,11 +36,24 @@ function formatSize(bytes: number): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit] ?? ''}`;
 }
 
+/** At most this share of the time goes into updating the city, so it stays smooth to look at. */
+const UPDATE_SHARE = 0.25;
+const STATUS_INTERVAL_MS = 500;
+
+function describeCoverage({ scanning, unwatched }: Coverage): string {
+  if (scanning) {
+    return 'scanning…';
+  }
+  return unwatched === 0
+    ? 'live'
+    : `live, except for ${unwatched.toLocaleString('en')} folders (system limit reached)`;
+}
+
 /** Two lines for the tooltip: what it is, then where it is. */
-function describe(store: FsStore, layout: CityLayout | null, row: number): string {
+function describe(store: FsStore, layout: CityLayout, row: number): string {
   const detail =
     store.kinds[row] === EntityKind.Dir
-      ? `${(layout?.entries[row] ?? 0).toLocaleString('en')} files and folders`
+      ? `${(layout.entries[row] ?? 0).toLocaleString('en')} files and folders`
       : formatSize(store.sizes[row] ?? 0);
   const name = displayName(store.names[row] ?? '');
   return `${name}  ${detail}\n${displayName(store.pathOf(row), 200)}`;
@@ -46,19 +64,53 @@ function run(token: string, status: StatusLine): void {
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
   const city = new City(canvas, element('labels', HTMLDivElement));
-  let layout: CityLayout | null = null;
-  city.start();
+  let layout = new CityLayout();
+  let coverage: Coverage = { scanning: true, unwatched: 0 };
+  let inKeyframe = true; // nothing to show before the first one is complete
+  let connected = false;
+  let updateDue = 0;
+  let statusDue = 0;
+
+  city.start((now) => {
+    if (inKeyframe) {
+      return;
+    }
+    if (now >= updateDue) {
+      const touched = store.takeTouched();
+      if (touched.length > 0) {
+        const start = performance.now();
+        const first = layout.side === 0;
+        city.update(layout, store, layout.update(store, touched));
+        if (!first && !coverage.scanning) {
+          // Directories change with everything inside them; lighting them up would say nothing.
+          const files = touched.filter((row) => store.kinds[row] === EntityKind.File);
+          city.highlight(files, now);
+        }
+        const took = performance.now() - start;
+        updateDue = now + took / UPDATE_SHARE;
+        if (first) {
+          console.info(`procpolis: the first layout took ${took.toFixed(0)} ms`);
+        }
+      }
+    }
+    if (connected && now >= statusDue) {
+      const size = store.size.toLocaleString('en');
+      status.set('ok', `${size} files and folders · ${describeCoverage(coverage)}`);
+      statusDue = now + STATUS_INTERVAL_MS;
+    }
+  });
 
   canvas.addEventListener('pointermove', (event) => {
     // No picking while a button is down: that is a camera move.
-    const index = event.buttons === 0 ? city.pick(event.clientX, event.clientY) : null;
+    const index =
+      event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
     const text = index === null ? null : describe(store, layout, index);
     tooltip.show(text, event.clientX, event.clientY);
   });
 
   const source = new WebSocketSource(webSocketUrl(window.location), token);
   let greeted = false;
-  let inKeyframe = false;
+  let keyframeStarted = false;
   let dropped = 0;
 
   const handle = (message: ServerMessage): void => {
@@ -80,24 +132,25 @@ function run(token: string, status: StatusLine): void {
           return; // Frames only count after a matching Hello.
         }
         // A keyframe arrives in several chunks; only the first one starts from scratch.
-        if (message.flags & FrameFlags.Keyframe && !inKeyframe) {
+        if (message.flags & FrameFlags.Keyframe && !keyframeStarted) {
+          keyframeStarted = true;
           inKeyframe = true;
           store.clear();
+          layout = new CityLayout();
+        }
+        if (message.fsDeletes !== null) {
+          store.applyDeletes(message.fsDeletes); // first, so that new entities reuse the rows
         }
         if (message.fsCreates !== null) {
           store.applyCreates(message.fsCreates);
         }
+        if (message.coverage !== null) {
+          coverage = message.coverage;
+        }
         if (message.flags & FrameFlags.KeyframeEnd) {
+          keyframeStarted = false;
           inKeyframe = false;
-          const start = performance.now();
-          layout = layoutCity(store);
-          const planned = performance.now();
-          city.show(layout, store);
-          console.info(
-            `procpolis: layout ${(planned - start).toFixed(0)} ms, ` +
-              `scene ${(performance.now() - planned).toFixed(0)} ms`,
-          );
-          status.set('ok', `${store.count.toLocaleString('en')} files and folders`);
+          connected = true;
         }
         return;
     }
@@ -117,6 +170,7 @@ function run(token: string, status: StatusLine): void {
       handle(message);
     },
     onClose: (reason) => {
+      connected = false;
       status.set('error', `Disconnected: ${reason}`);
     },
   });

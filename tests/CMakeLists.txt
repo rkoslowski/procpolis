@@ -9,10 +9,12 @@ target_compile_options(procpolis_test_support INTERFACE
 
 add_executable(procpolis_unit_tests
     unit/files_test.cpp
-    unit/fs_scanner_test.cpp
+    unit/fs_source_test.cpp
     unit/http_policy_test.cpp
+    unit/inotify_test.cpp
     unit/messages_test.cpp
     unit/options_test.cpp
+    unit/outbox_test.cpp
     unit/parse_test.cpp
     unit/static_files_test.cpp
     unit/token_test.cpp
@@ -33,8 +35,12 @@ catch_discover_tests(procpolis_e2e_tests DISCOVERY_MODE PRE_TEST TEST_PREFIX "e2
 
 # Fuzz targets (libFuzzer, Clang only): `cmake --preset fuzz`. Run them with `just fuzz`.
 if(PROCPOLIS_FUZZ)
-    add_executable(fuzz_client_message fuzz/client_message.cpp)
-    target_link_libraries(fuzz_client_message PRIVATE procpolis::proto)
-    target_compile_options(fuzz_client_message PRIVATE -fsanitize=fuzzer)
-    target_link_options(fuzz_client_message PRIVATE -fsanitize=fuzzer)
+    function(procpolis_fuzz_target name library)
+        add_executable(fuzz_${name} fuzz/${name}.cpp)
+        target_link_libraries(fuzz_${name} PRIVATE ${library})
+        target_compile_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+        target_link_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+    endfunction()
+    procpolis_fuzz_target(client_message procpolis::proto)
+    procpolis_fuzz_target(inotify_events procpolis::sources)
 endif()

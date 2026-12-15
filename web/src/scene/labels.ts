@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import type { CityLayout } from '../layout/treemap';
+import { GROUND } from '../store/fs-store';
 
 const MAX_LABELS = 60;
 /** A directory gets a name once it is about this wide on screen, in pixels. */
@@ -47,10 +48,9 @@ export class Labels {
     // Pixels per world unit at distance 1.
     const focal = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const candidates: { row: number; size: number }[] = [];
-    const open = [layout.count];
+    const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
-      for (let i = layout.childStart[dir] ?? 0; i < (layout.childStart[dir + 1] ?? 0); i++) {
-        const row = layout.childRows[i] ?? 0;
+      for (const row of layout.children(dir)) {
         if (kinds[row] !== EntityKind.Dir) {
           continue;
         }
@@ -116,7 +116,7 @@ export class Labels {
     });
   }
 
-  /** Screen position of the middle of a directory's far edge, or null behind the camera. */
+  /** Screen position of the middle of a directory's far edge, or null if it can't be seen. */
   private project(
     layout: CityLayout,
     row: number,
@@ -131,7 +131,8 @@ export class Labels {
         layout.z[row] ?? 0,
       )
       .project(camera);
-    if (this.point.z > 1) {
+    // Behind the camera, or deleted since the names were chosen.
+    if (this.point.z > 1 || layout.width[row] === 0) {
       return null;
     }
     return { x: ((this.point.x + 1) / 2) * width, y: ((1 - this.point.y) / 2) * height };

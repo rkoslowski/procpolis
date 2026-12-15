@@ -59,7 +59,8 @@ table Error {
   message: string;
 }
 
-/// Filesystem entities created in a frame (or present, inside a keyframe), as columns.
+/// Filesystem entities that appeared or changed in a frame (or are present, inside a keyframe), as
+/// columns. An ID the client knows already is replaced: a change carries the complete entity.
 /// All vectors have the same length n, except `name_offsets` (n + 1) and `names`.
 table FsCreates {
   ids: [uint];
@@ -88,6 +89,15 @@ table FsCreates {
   attrs: [FsAttrs];
 }
 
+/// How much of the filesystem is followed live.
+table FsCoverage {
+  /// The first scan is still running, so the city is incomplete.
+  scanning: bool;
+  /// Directories that are not followed, because the kernel ran out of inotify watches or the
+  /// process out of file descriptors. Read-only filesystems don't count: they can't change.
+  unwatched: uint;
+}
+
 /// One model tick (ADR 0003).
 table Frame {
   tick: ulong;
@@ -95,8 +105,14 @@ table Frame {
   mono_ns: ulong;
   /// Wall clock (Unix time) at the end of the tick, in nanoseconds.
   wall_ns: long;
-  flags: FrameFlags;
+  /// FrameFlags bits. A plain integer on purpose: 0 is not sent, and for a bit_flags type flatc's
+  /// TypeScript code then returns the first flag instead of 0.
+  flags: ubyte;
   fs_creates: FsCreates;
+  /// IDs that are gone. They are never used again. Includes everything inside a deleted directory.
+  fs_deletes: [uint];
+  /// Present in keyframes and when it changed.
+  fs_coverage: FsCoverage;
 }
 
 union Body {

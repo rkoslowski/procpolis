@@ -2,13 +2,15 @@
 add_library(procpolis_server_lib
     src/http_policy.cpp
     src/options.cpp
+    src/outbox.cpp
     src/server.cpp
-    src/static_files.cpp)
+    src/static_files.cpp
+    src/world_stream.cpp)
 add_library(procpolis::server_lib ALIAS procpolis_server_lib)
 
 target_include_directories(procpolis_server_lib PUBLIC include)
 target_link_libraries(procpolis_server_lib
-    PUBLIC procpolis::options procpolis::proto procpolis::common Boost::headers Threads::Threads)
+    PUBLIC procpolis::options procpolis::model procpolis::proto procpolis::common Boost::headers Threads::Threads)
 # Fail the build if we use an Asio API that is on its way out.
 target_compile_definitions(procpolis_server_lib PUBLIC BOOST_ASIO_NO_DEPRECATED)
 

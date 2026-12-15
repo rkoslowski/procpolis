@@ -40,7 +40,9 @@ constexpr std::size_t kFixedBytesPerEntity =
 /// Generous room for the tables, vector headers and padding around the columns.
 constexpr std::size_t kFrameOverhead = 1024;
 
-Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntity> entities) {
+Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntity> entities,
+                   std::span<const std::uint32_t> deleted,
+                   const std::optional<Coverage>& coverage) {
     // Columns first (struct of arrays, ADR 0004), then one FlatBuffers vector per column.
     const std::size_t n = entities.size();
     const auto column = [&]<typename T>(T FsMeta::* field) {
@@ -79,7 +81,11 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntit
     const auto creates =
         CreateFsCreatesDirect(fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names,
                               &uids, &gids, &links, &mtimes, &allocated, &inodes, &attrs);
-    const auto frame = CreateFrame(fbb, tick, mono_ns(), wall_ns(), flags, creates);
+    const auto deletes = deleted.empty() ? 0 : fbb.CreateVector(deleted.data(), deleted.size());
+    const auto covered =
+        coverage ? CreateFsCoverage(fbb, coverage->scanning, coverage->unwatched) : 0;
+    const auto frame = CreateFrame(fbb, tick, mono_ns(), wall_ns(),
+                                   static_cast<std::uint8_t>(flags), creates, deletes, covered);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
@@ -103,7 +109,8 @@ Bytes encode_error(ErrorCode code, std::string_view message) {
     return finish(fbb, CreateMessage(fbb, Body::Error, error.Union()));
 }
 
-std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities) {
+std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities,
+                                   Coverage coverage) {
     std::vector<Bytes> chunks;
     do {
         std::size_t count = 0;
@@ -119,10 +126,14 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity>
         const bool last = count == entities.size();
         chunks.push_back(encode_frame(
             tick, last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe,
-            entities.first(count)));
+            entities.first(count), {}, coverage));
         entities = entities.subspan(count);
     } while (!entities.empty());
     return chunks;
+}
+
+Bytes encode_delta(std::uint64_t tick, const FsDelta& delta) {
+    return encode_frame(tick, {}, delta.changed, delta.deleted, delta.coverage);
 }
 
 std::string_view to_string(DecodeError error) noexcept {

@@ -1,12 +1,13 @@
 #pragma once
 
 #include <procpolis/common/result.hpp>
-#include <procpolis/proto/messages.hpp>
 #include <procpolis/server/static_files.hpp>
+#include <procpolis/server/world_stream.hpp>
 
 #include <boost/asio/io_context.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -27,6 +28,8 @@ struct ServerConfig {
     std::chrono::milliseconds auth_timeout{std::chrono::seconds{5}};
     /// Budget for reading one HTTP request and writing its response.
     std::chrono::milliseconds http_timeout{std::chrono::seconds{10}};
+    /// Live frames queued for one client before it gets a fresh keyframe instead.
+    std::size_t max_queued_bytes = std::size_t{8} << 20U;
 };
 
 namespace detail {
@@ -37,11 +40,11 @@ struct ServerState;
 ///
 /// Every connection is one C++20 coroutine on the io_context (ADR 0005). The flow of a session
 /// reads top to bottom: read request → check Host → upgrade → check Origin → read Auth → stream.
-/// The io_context must outlive the Server.
+/// The io_context and the stream must outlive the Server and its sessions.
 class Server {
 public:
     Server(boost::asio::io_context& ioc, ServerConfig config, StaticFiles files,
-           std::vector<proto::Bytes> keyframe);
+           WorldStream& stream);
 
     /// Binds 127.0.0.1:port and starts accepting. Returns the bound port.
     [[nodiscard]] common::Result<std::uint16_t> start();

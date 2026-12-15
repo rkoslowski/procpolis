@@ -8,6 +8,7 @@ import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
 import { FsAttrs } from './generated/procpolis/proto/fs-attrs.js';
+import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
@@ -53,7 +54,6 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
   Frame.startFrame(b);
   Frame.addTick(b, 7n);
   // FrameFlags is a bit-flag enum: combinations such as Keyframe | KeyframeEnd are plain numbers.
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
   Frame.addFlags(b, flags);
   Frame.addFsCreates(b, fs);
   return finish(b, Body.Frame, Frame.endFrame(b));
@@ -107,6 +107,26 @@ describe('readServerMessage', () => {
     expect(message.fsCreates?.uids[1]).toBe(1000);
     expect(message.fsCreates?.mtimes[1]).toBe(1.5);
     expect(message.fsCreates?.attrs[0]).toBe(FsAttrs.Unreadable);
+  });
+
+  it('reads deletes and coverage, and reports them as null when absent', () => {
+    const b = new Builder(64);
+    const deletes = Frame.createFsDeletesVector(b, [7, 9]);
+    const coverage = FsCoverage.createFsCoverage(b, true, 3);
+    Frame.startFrame(b);
+    Frame.addFsDeletes(b, deletes);
+    Frame.addFsCoverage(b, coverage);
+    const message = readServerMessage(finish(b, Body.Frame, Frame.endFrame(b)));
+    expect(message).toMatchObject({
+      flags: 0, // omitted, as in every live frame
+      fsCreates: null,
+      fsDeletes: Uint32Array.of(7, 9),
+      coverage: { scanning: true, unwatched: 3 },
+    });
+    expect(readServerMessage(frameWith(twoEntities))).toMatchObject({
+      fsDeletes: null,
+      coverage: null,
+    });
   });
 
   it('ignores the client-only Auth message', () => {

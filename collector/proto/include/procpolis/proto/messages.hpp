@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -50,14 +51,36 @@ struct FsEntity {
     std::string_view name;
 };
 
+/// How much of the filesystem is followed live (schema: FsCoverage).
+struct Coverage {
+    bool scanning{};
+    std::uint32_t unwatched{};
+
+    bool operator==(const Coverage&) const = default;
+};
+
+/// Everything that changed in one tick.
+struct FsDelta {
+    std::vector<FsEntity> changed;
+    std::vector<std::uint32_t> deleted;
+    std::optional<Coverage> coverage;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return changed.empty() && deleted.empty() && !coverage;
+    }
+};
+
 [[nodiscard]] Bytes encode_auth(std::string_view token);
 [[nodiscard]] Bytes encode_hello();
 [[nodiscard]] Bytes encode_error(ErrorCode code, std::string_view message);
 
 /// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
 /// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
-[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick,
-                                                 std::span<const FsEntity> entities);
+[[nodiscard]] std::vector<Bytes>
+encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities, Coverage coverage = {});
+
+/// One live frame.
+[[nodiscard]] Bytes encode_delta(std::uint64_t tick, const FsDelta& delta);
 
 enum class DecodeError : std::uint8_t {
     TooSmall,     ///< Shorter than a size prefix plus a root offset.

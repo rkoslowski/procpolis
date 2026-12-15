@@ -5,7 +5,9 @@ export class StatusLine {
   constructor(private readonly element: HTMLElement) {}
 
   set(level: StatusLevel, text: string): void {
-    this.element.textContent = text;
+    if (this.element.textContent !== text) {
+      this.element.textContent = text; // only then, or a screen reader repeats it
+    }
     this.element.dataset.level = level;
   }
 }

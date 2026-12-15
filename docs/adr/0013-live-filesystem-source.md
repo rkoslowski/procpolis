@@ -21,7 +21,11 @@ table of watched directories.
 - **Sources speak in natural keys, the model hands out IDs.** The key of a file is device, inode and
   birth time. The birth time tells a new file from a deleted one whose inode number was reused.
 - **A directory is watched first and read second**, so a change during the scan is seen twice
-  rather than missed.
+  rather than missed. Its own metadata is read once more after that, because its parent looked at it
+  before the watch existed.
+- **Every watched directory keeps one open descriptor.** It stands for the directory itself, so a
+  rename anywhere above it can't make a lookup land in the wrong place. The server raises its own
+  descriptor limit to the maximum it may have.
 - **Events are hints, `statx` is the truth.** An event only means "look at this name again". Names
   are collected for one tick and each is checked once.
 - **A listing is the complete truth about one directory.** Names missing from it are gone. Startup,
@@ -42,6 +46,8 @@ table of watched directories.
 - **Applying inotify events one by one** (create, then modify, then move): the kernel merges and
   drops events, so the model would drift from the disk.
 - **fanotify on the whole filesystem**: no watch per directory, but it needs CAP_SYS_ADMIN. After v1.
+- **Watching paths instead of descriptors**: no descriptor per directory, but after a rename every
+  path below it has to be corrected before the next lookup, and a lookup in between is wrong.
 - **`std::filesystem::recursive_directory_iterator`**: much shorter, but it resolves full paths, one
   race after the other, and reports neither birth time nor mount.
 
@@ -49,4 +55,9 @@ table of watched directories.
 
 - inotify does not report writes through `mmap`. Such a file updates with its next other event.
 - The scan of a cold, slow disk is limited to one request at a time.
-- If the kernel runs out of inotify watches, part of the city is not live. The page says so.
+- If inotify watches or descriptors run out, part of the city is not live. The page says so.
+- Two fields can lag, because no event reports them: the space btrfs allocates after a file was
+  written, and the link count of a file's other names when one of them is added or removed.
+- A filesystem with a watched root can't be unmounted while the server runs ("target is busy").
+- If another program renames directories while the source looks, the model can hold two directories
+  inside each other for one tick. The events of those renames are already queued and correct it.

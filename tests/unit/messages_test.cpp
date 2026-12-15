@@ -75,7 +75,8 @@ TEST_CASE("A keyframe carries every entity as columns") {
     const auto* frame = (*message)->body_as_Frame();
     REQUIRE(frame != nullptr);
     CHECK(frame->tick() == 42);
-    CHECK(frame->flags() == (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
+    CHECK(proto::FrameFlags{frame->flags()} ==
+          (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
 
     const auto* fs = frame->fs_creates();
     REQUIRE(fs != nullptr);
@@ -123,8 +124,9 @@ TEST_CASE("A large keyframe is split into chunks that together hold every entity
         const auto* frame = (*message)->body_as_Frame();
         REQUIRE(frame != nullptr);
         const bool last = &chunk == &chunks.back();
-        CHECK(frame->flags() == (last ? proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd
-                                      : proto::FrameFlags::Keyframe));
+        CHECK(proto::FrameFlags{frame->flags()} ==
+              (last ? proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd
+                    : proto::FrameFlags::Keyframe));
         for (const auto id : *frame->fs_creates()->ids()) {
             CHECK(id == next_id++);
         }
@@ -137,8 +139,35 @@ TEST_CASE("An empty world still gives a complete keyframe") {
     REQUIRE(chunks.size() == 1);
     const auto message = proto::decode(bytes(chunks[0]), kLarge);
     REQUIRE(message.has_value());
-    CHECK((*message)->body_as_Frame()->flags() ==
+    CHECK(proto::FrameFlags{(*message)->body_as_Frame()->flags()} ==
           (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
+}
+
+TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe flag") {
+    proto::FsDelta delta;
+    delta.deleted = {3, 4};
+    auto encoded = proto::encode_delta(9, delta);
+    auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    const auto* frame = (*message)->body_as_Frame();
+    REQUIRE(frame != nullptr);
+    CHECK(frame->tick() == 9);
+    CHECK(frame->flags() == 0);
+    REQUIRE(frame->fs_deletes() != nullptr);
+    CHECK(frame->fs_deletes()->size() == 2);
+    CHECK(frame->fs_deletes()->Get(1) == 4);
+    CHECK(frame->fs_coverage() == nullptr); // unchanged
+
+    delta.changed.push_back({.id = 5, .parent = 1, .meta = {}, .name = "new"});
+    delta.coverage = proto::Coverage{.scanning = false, .unwatched = 12};
+    encoded = proto::encode_delta(10, delta);
+    message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    frame = (*message)->body_as_Frame();
+    REQUIRE(frame->fs_creates() != nullptr);
+    CHECK(frame->fs_creates()->ids()->Get(0) == 5);
+    REQUIRE(frame->fs_coverage() != nullptr);
+    CHECK(frame->fs_coverage()->unwatched() == 12);
 }
 
 TEST_CASE("decode rejects hostile input") {

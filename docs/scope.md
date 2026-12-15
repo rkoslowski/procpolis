@@ -67,7 +67,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | btrfs subvolumes and snapshots | T7 | | |
 | ostree / composefs deployments | M2 | | |
 | Page cache residency | T5 | | "Lit windows" |
-| File change events | M1 | | inotify; fanotify after v1 |
+| File change events | M1 | yes | inotify; fanotify after v1 |
 | Live file I/O | T4 | | |
 | File locks | M3 ride | | |
 | Swap | M2 ride | | City vitals |

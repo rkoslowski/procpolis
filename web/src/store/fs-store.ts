@@ -1,15 +1,21 @@
+import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import type { FsColumns } from '../protocol/reader';
 
 const INITIAL_CAPACITY = 1024;
 
+/** Row 0 stands for the ground below the roots, like ID 0 does in the protocol. */
+export const GROUND = 0;
+
 /**
  * The filesystem part of the world model in the browser, as struct-of-arrays typed arrays that
- * mirror the wire columns (ADR 0008). Rows are addressed by index; ids map to indices.
+ * mirror the wire columns (ADR 0008). Rows are addressed by index; ids map to indices. The row of
+ * a deleted entity has kind Unknown until a new entity takes it over.
  *
  * No DOM and no Three.js here, so the store can move into a Web Worker later.
  */
 export class FsStore {
-  count = 0;
+  /** Rows handed out so far, the ground and free ones included. */
+  rowCount = 1;
   ids = new Uint32Array(INITIAL_CAPACITY);
   parents = new Uint32Array(INITIAL_CAPACITY);
   kinds = new Uint8Array(INITIAL_CAPACITY);
@@ -23,16 +29,36 @@ export class FsStore {
   inodes = new Float64Array(INITIAL_CAPACITY);
   attrs = new Uint16Array(INITIAL_CAPACITY);
   /** Decoded names. Invalid UTF-8 becomes U+FFFD; display them only through sanitize/. */
-  names: string[] = [];
+  names: string[] = [''];
 
   private readonly indexById = new Map<number, number>();
+  private freeRows: number[] = [];
+  private touched: number[] = [];
+  private isTouched = new Uint8Array(INITIAL_CAPACITY);
   // fatal: false never throws on invalid UTF-8; Linux names are bytes, not text.
   private readonly decoder = new TextDecoder('utf-8', { fatal: false });
 
+  /** Number of files and directories. */
+  get size(): number {
+    return this.indexById.size;
+  }
+
   clear(): void {
-    this.count = 0;
-    this.names = [];
+    this.rowCount = 1;
+    this.names = [''];
     this.indexById.clear();
+    this.freeRows = [];
+    this.takeTouched();
+  }
+
+  /** The rows that were added, changed or freed since the last call, each once. */
+  takeTouched(): number[] {
+    const rows = this.touched;
+    for (const row of rows) {
+      this.isTouched[row] = 0;
+    }
+    this.touched = [];
+    return rows;
   }
 
   indexOf(id: number): number | undefined {
@@ -52,9 +78,9 @@ export class FsStore {
     return parts.reverse().join('/');
   }
 
-  /** Applies a batch of creates. An id that already exists is overwritten: the last value wins. */
+  /** Applies new and changed entities. An id that exists is overwritten: the last value wins. */
   applyCreates(batch: FsColumns): void {
-    this.reserve(this.count + batch.ids.length);
+    this.reserve(this.rowCount + batch.ids.length);
     for (let i = 0; i < batch.ids.length; i++) {
       const id = batch.ids[i] ?? 0;
       if (id === 0) {
@@ -62,7 +88,7 @@ export class FsStore {
       }
       let index = this.indexById.get(id);
       if (index === undefined) {
-        index = this.count++;
+        index = this.freeRows.pop() ?? this.rowCount++;
         this.indexById.set(id, index);
       }
       this.ids[index] = id;
@@ -80,6 +106,29 @@ export class FsStore {
       const start = batch.nameOffsets[i] ?? 0;
       const end = batch.nameOffsets[i + 1] ?? start;
       this.names[index] = this.decoder.decode(batch.names.subarray(start, end));
+      this.touch(index);
+    }
+  }
+
+  /** Frees the rows of deleted entities. Unknown ids are ignored. */
+  applyDeletes(ids: Uint32Array): void {
+    for (const id of ids) {
+      const index = this.indexById.get(id);
+      if (index === undefined) {
+        continue;
+      }
+      this.indexById.delete(id);
+      this.kinds[index] = EntityKind.Unknown;
+      this.names[index] = '';
+      this.freeRows.push(index);
+      this.touch(index);
+    }
+  }
+
+  private touch(row: number): void {
+    if (this.isTouched[row] === 0) {
+      this.isTouched[row] = 1;
+      this.touched.push(row);
     }
   }
 
@@ -103,6 +152,7 @@ export class FsStore {
     this.allocated = grow(this.allocated, new Float64Array(capacity));
     this.inodes = grow(this.inodes, new Float64Array(capacity));
     this.attrs = grow(this.attrs, new Uint16Array(capacity));
+    this.isTouched = grow(this.isTouched, new Uint8Array(capacity));
   }
 }
 

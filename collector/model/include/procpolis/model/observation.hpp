@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,12 +41,31 @@ struct Entry {
     proto::FsMeta meta;
 };
 
-/// Everything found in one directory.
+/// The result of looking up one name in a known directory.
+struct Sighting {
+    FileKey dir;
+    Entry entry;
+    /// The name no longer exists. `entry` then carries nothing but the name.
+    bool gone{false};
+};
+
+/// Everything found in one directory. Names the model knows but the listing lacks are gone.
 struct Listing {
     FileKey dir;
+    /// The directory's own metadata, if it was read again after the watch was in place.
+    std::optional<proto::FsMeta> meta;
     /// Permission was denied, so `entries` is empty or incomplete.
     bool unreadable{false};
     std::vector<Entry> entries;
+};
+
+/// Observations that belong together. The model shows all of them or none, so a rename (one name
+/// gone, another one found) is never visible half done.
+struct Batch {
+    std::vector<Entry> roots;
+    std::vector<Sighting> sightings;
+    std::vector<Listing> listings;
+    std::optional<proto::Coverage> coverage;
 };
 
 } // namespace procpolis::model

@@ -3,6 +3,7 @@ import { ByteBuffer, SIZE_PREFIX_LENGTH } from 'flatbuffers';
 import { Body } from './generated/procpolis/proto/body.js';
 import type { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
@@ -16,7 +17,7 @@ const HEADER_BYTES = 12; // size prefix + root offset + identifier
 /** Far above any real message: keyframes are split into chunks of at most 1 MB (ADR 0003). */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 
-/** One batch of created filesystem entities, as parallel columns (struct of arrays). */
+/** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
   readonly ids: Uint32Array;
   readonly parents: Uint32Array;
@@ -40,6 +41,14 @@ export interface FsColumns {
   readonly attrs: Uint16Array;
 }
 
+/** How much of the filesystem is followed live. */
+export interface Coverage {
+  /** The first scan is still running. */
+  readonly scanning: boolean;
+  /** Directories that can't be followed. */
+  readonly unwatched: number;
+}
+
 export type ServerMessage =
   | { readonly kind: 'hello'; readonly protocolVersion: number; readonly schemaHash: bigint }
   | { readonly kind: 'error'; readonly code: ErrorCode; readonly text: string }
@@ -48,6 +57,10 @@ export type ServerMessage =
       readonly tick: bigint;
       readonly flags: number;
       readonly fsCreates: FsColumns | null;
+      /** IDs of entities that are gone. */
+      readonly fsDeletes: Uint32Array | null;
+      /** Null if it hasn't changed. */
+      readonly coverage: Coverage | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -145,7 +158,18 @@ function readBody(message: Message): ServerMessage | null {
       if (fs !== null && fsCreates === null) {
         return null;
       }
-      return { kind: 'frame', tick: frame.tick(), flags: frame.flags(), fsCreates };
+      const coverage = frame.fsCoverage(new FsCoverage());
+      return {
+        kind: 'frame',
+        tick: frame.tick(),
+        flags: frame.flags(),
+        fsCreates,
+        fsDeletes: frame.fsDeletesArray(),
+        coverage: coverage && {
+          scanning: coverage.scanning(),
+          unwatched: coverage.unwatched(),
+        },
+      };
     }
     default:
       // Auth (clients only) and message types from a newer server: ignored.

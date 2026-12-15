@@ -1,6 +1,8 @@
 ---
 # Disabled with a reason:
 #   EnumCastOutOfRange: flags FlatBuffers bit-flag enums (Keyframe | KeyframeEnd == 3).
+#   core.CallAndMessage, core.NullDereference: false alarms inside Asio's coroutine headers, where no
+#     comment can silence them. ASan and UBSan find both kinds of error at run time.
 #   easily-swappable-parameters, use-trailing-return-type, use-nodiscard: style noise.
 # Selected, not everything: each family below catches real bugs or enforces a CLAUDE.md rule.
 Checks: >
@@ -9,6 +11,8 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   clang-analyzer-*,
   -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-core.CallAndMessage,
+  -clang-analyzer-core.NullDereference,
   concurrency-*,
   cppcoreguidelines-avoid-capturing-lambda-coroutines,
   cppcoreguidelines-avoid-reference-coroutine-parameters,

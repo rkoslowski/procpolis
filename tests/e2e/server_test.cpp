@@ -1,14 +1,17 @@
 // End-to-end tests: the real server on an ephemeral loopback port, in its own thread, driven by
 // a plain synchronous Beast client, the way a browser (or an attacker's page) would talk to it.
 
-#include <procpolis/model/world.hpp>
 #include <procpolis/proto/messages.hpp>
 #include <procpolis/server/server.hpp>
 #include <procpolis/server/static_files.hpp>
-#include <procpolis/sources/fs_scanner.hpp>
+#include <procpolis/server/world_stream.hpp>
+#include <procpolis/sources/fs_source.hpp>
 
 #include "temp_dir.hpp"
 
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/detached.hpp>
+#include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
@@ -17,16 +20,21 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace asio = boost::asio;
 namespace beast = boost::beast;
@@ -42,42 +50,46 @@ constexpr std::string_view kToken =
     "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 constexpr std::string_view kIndex = "<!doctype html><title>procpolis</title>";
 
+void write(const std::filesystem::path& path, std::string_view content) {
+    std::ofstream out{path, std::ios::binary};
+    out << content;
+}
+
 class TestServer {
 public:
-    explicit TestServer(std::chrono::milliseconds auth_timeout = 5s) {
-        {
-            std::ofstream out{web_ / "index.html", std::ios::binary};
-            out << kIndex;
-        }
-        {
-            std::ofstream out{outside_ / "secret.txt", std::ios::binary};
-            out << "secret";
-        }
+    explicit TestServer(std::chrono::milliseconds auth_timeout = 5s,
+                        std::size_t max_queued_bytes = std::size_t{8} << 20U) {
+        write(web_ / "index.html", kIndex);
+        write(outside_ / "secret.txt", "secret");
         auto files = procpolis::server::StaticFiles::load(web_.path());
         REQUIRE(files.has_value());
         // The world is the web root's own tree: one directory with index.html in it.
-        const auto roots = procpolis::sources::open_roots(std::array{web_.path()});
+        auto roots = procpolis::sources::open_roots(std::array{web_.path()});
         REQUIRE(roots.has_value());
-        procpolis::model::World world;
-        world.add_root(roots->front().entry);
-        procpolis::sources::scan(roots->front(), [&](procpolis::model::Listing listing) {
-            world.apply(std::move(listing));
-        });
-        auto keyframe = proto::encode_keyframe(0, world.entities());
+        source_.emplace(std::move(*roots),
+                        [this](procpolis::model::Batch batch) { stream_.post(std::move(batch)); });
+        source_->scan({});
+        asio::co_spawn(fs_loop_, source_->follow(), asio::detached);
+
         procpolis::server::ServerConfig config;
         config.port = 0;
         config.token = kToken;
         config.auth_timeout = auth_timeout;
-        server_.emplace(ioc_, std::move(config), std::move(*files), std::move(keyframe));
+        config.max_queued_bytes = max_queued_bytes;
+        server_.emplace(ioc_, std::move(config), std::move(*files), stream_);
         const auto port = server_->start();
         REQUIRE(port.has_value());
         port_ = *port;
-        thread_ = std::jthread{[this] { ioc_.run(); }};
+        threads_.emplace_back([this] { ioc_.run(); });
+        threads_.emplace_back([this] { model_loop_.run(); });
+        threads_.emplace_back([this] { fs_loop_.run(); });
     }
 
     ~TestServer() {
-        ioc_.stop();
-        thread_.join();
+        for (auto* loop : {&ioc_, &model_loop_, &fs_loop_}) {
+            loop->stop();
+        }
+        threads_.clear(); // joins
     }
 
     TestServer(const TestServer&) = delete;
@@ -85,6 +97,8 @@ public:
     TestServer(TestServer&&) = delete;
     TestServer& operator=(TestServer&&) = delete;
 
+    /// The directory the city shows.
+    [[nodiscard]] const std::filesystem::path& root() const { return web_.path(); }
     [[nodiscard]] std::uint16_t port() const { return port_; }
     [[nodiscard]] std::string host() const { return "127.0.0.1:" + std::to_string(port_); }
     [[nodiscard]] std::string origin() const { return "http://" + host(); }
@@ -93,9 +107,15 @@ private:
     procpolis::test::TempDir outside_;
     procpolis::test::TempDir web_;
     asio::io_context ioc_{1};
+    asio::io_context model_loop_{1};
+    asio::io_context fs_loop_{1};
+    asio::executor_work_guard<asio::io_context::executor_type> keep_running_{
+        model_loop_.get_executor()};
+    procpolis::server::WorldStream stream_{model_loop_};
+    std::optional<procpolis::sources::FsSource> source_;
     std::optional<procpolis::server::Server> server_;
     std::uint16_t port_{};
-    std::jthread thread_;
+    std::vector<std::jthread> threads_;
 };
 
 std::span<const std::uint8_t> bytes_of(const beast::flat_buffer& buffer) {
@@ -194,12 +214,102 @@ TEST_CASE("an authenticated client receives Hello and then the keyframe") {
     REQUIRE_FALSE(client.read(buffer));
     const auto* frame = decode_or_fail(buffer)->body_as_Frame();
     REQUIRE(frame != nullptr);
-    CHECK(frame->flags() == (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
+    CHECK(proto::FrameFlags{frame->flags()} ==
+          (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
     REQUIRE(frame->fs_creates() != nullptr);
-    REQUIRE(frame->fs_creates()->ids()->size() == 2); // the directory and index.html
-    CHECK(frame->fs_creates()->sizes()->Get(1) == static_cast<double>(kIndex.size()));
+    CHECK(frame->fs_creates()->ids()->size() == 2); // the directory and index.html
+    REQUIRE(frame->fs_coverage() != nullptr);
+    CHECK_FALSE(frame->fs_coverage()->scanning());
+    CHECK(frame->fs_coverage()->unwatched() == 0);
 
     client.ws().close(websocket::close_code::normal);
+}
+
+namespace {
+
+/// Follows the stream like the browser does.
+class CityClient {
+public:
+    explicit CityClient(const TestServer& server) : client_{server} {
+        REQUIRE_FALSE(client_.handshake_error());
+        client_.send(proto::encode_auth(kToken));
+        beast::flat_buffer buffer;
+        REQUIRE_FALSE(client_.read(buffer)); // Hello
+    }
+
+    /// Reads and applies one frame.
+    void read_frame() {
+        beast::flat_buffer buffer;
+        REQUIRE_FALSE(client_.read(buffer));
+        const auto* frame = decode_or_fail(buffer)->body_as_Frame();
+        REQUIRE(frame != nullptr);
+        const bool keyframe = (proto::FrameFlags{frame->flags()} & proto::FrameFlags::Keyframe) !=
+                              proto::FrameFlags{};
+        if (keyframe && !in_keyframe_) {
+            names_.clear();
+            ++keyframes_;
+        }
+        in_keyframe_ = keyframe && (proto::FrameFlags{frame->flags()} &
+                                    proto::FrameFlags::KeyframeEnd) == proto::FrameFlags{};
+        if (const auto* fs = frame->fs_creates(); fs != nullptr) {
+            for (flatbuffers::uoffset_t i = 0; i < fs->ids()->size(); ++i) {
+                const auto begin = fs->name_offsets()->Get(i);
+                const auto end = fs->name_offsets()->Get(i + 1);
+                names_[fs->ids()->Get(i)] =
+                    std::string(fs->names()->begin() + begin, fs->names()->begin() + end);
+            }
+        }
+        if (const auto* deletes = frame->fs_deletes(); deletes != nullptr) {
+            for (const auto id : *deletes) {
+                names_.erase(id);
+            }
+        }
+    }
+
+    [[nodiscard]] bool knows(std::string_view name) const {
+        return std::ranges::any_of(names_, [&](const auto& item) { return item.second == name; });
+    }
+    [[nodiscard]] int keyframes() const { return keyframes_; }
+
+private:
+    WsClient client_;
+    std::map<std::uint32_t, std::string> names_;
+    int keyframes_{0};
+    bool in_keyframe_{false};
+};
+
+} // namespace
+
+TEST_CASE("a file created on disk reaches a connected client, and so does its end") {
+    const TestServer server;
+    CityClient client{server};
+    client.read_frame();
+    CHECK(client.knows("index.html"));
+    CHECK_FALSE(client.knows("new.txt"));
+
+    write(server.root() / "new.txt", "hello");
+    while (!client.knows("new.txt")) {
+        client.read_frame();
+    }
+    std::filesystem::remove(server.root() / "new.txt");
+    while (client.knows("new.txt")) {
+        client.read_frame();
+    }
+    CHECK(client.keyframes() == 1);
+}
+
+TEST_CASE("a client that falls behind recovers through a new keyframe") {
+    // No room for even one live frame: the client is behind after every change.
+    const TestServer server{5s, 1};
+    CityClient client{server};
+    client.read_frame();
+    for (const auto* name : {"one", "two", "three"}) {
+        write(server.root() / name, "");
+        while (!client.knows(name)) {
+            client.read_frame();
+        }
+    }
+    CHECK(client.keyframes() >= 4);
 }
 
 TEST_CASE("a wrong token is refused with Unauthorized") {
