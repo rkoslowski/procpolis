@@ -27,7 +27,8 @@ just web-install
   box; on the host they enter the box themselves.
 - `just run` builds the release server and the web app, starts the server on the host and
   prints a URL with an access token. Open it in your browser. Ctrl+C stops it.
-  It shows `/usr`, the folder this repository is in, and `/dev/shm`. For other trees, start
+  It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
+  other trees, start
   `build/release/collector/server/procpolis-server --web-root web/dist --root DIR` yourself.
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts the server and admits the Vite origin (`--allow-origin`, development only).

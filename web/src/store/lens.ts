@@ -1,4 +1,5 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
+import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
@@ -17,6 +18,19 @@ export interface Lens {
 export const NONE = -1;
 
 const isDir = (store: FsStore, row: number) => store.kinds[row] === EntityKind.Dir;
+
+const hasAttr = (store: FsStore, row: number, attr: FsAttrs) =>
+  ((store.attrs[row] ?? 0) & attr) !== 0;
+
+/**
+ * Whether a file takes less space than its size promises. Reading the missing parts gives zeros.
+ * shortcut: on a filesystem that reports compressed sizes (ZFS, f2fs) this also finds compressed
+ * files; asking for the holes themselves (SEEK_HOLE) needs an open file, so it isn't free.
+ */
+export function isSparse(store: FsStore, row: number): boolean {
+  const regular = fileType(store.modes[row] ?? 0) === FileType.Regular;
+  return regular && (store.allocated[row] ?? 0) < (store.sizes[row] ?? 0);
+}
 
 const FILE_TYPES = [
   FileType.Symlink,
@@ -69,40 +83,131 @@ export const LENSES: readonly Lens[] = [
     categories: ['file with several names'],
     classify: (store, row) => (!isDir(store, row) && (store.links[row] ?? 0) > 1 ? 0 : NONE),
   },
+  {
+    label: 'Symbolic links',
+    categories: ['link', 'broken link'],
+    classify: (store, row) =>
+      fileType(store.modes[row] ?? 0) !== FileType.Symlink
+        ? NONE
+        : hasAttr(store, row, FsAttrs.BrokenLink)
+          ? 1
+          : 0,
+  },
+  {
+    label: 'File capabilities',
+    categories: ['program with extra rights', 'only inside a container'],
+    classify: (store, row) => {
+      const granted = store.capabilities.get(row);
+      return granted === undefined ? NONE : granted.rootUid === 0 ? 0 : 1;
+    },
+  },
+  {
+    label: 'Sparse files',
+    categories: ['file with holes'],
+    classify: (store, row) => (isSparse(store, row) ? 0 : NONE),
+  },
+  {
+    label: 'Hidden files',
+    categories: ['hidden file', 'hidden folder'],
+    // Only the name makes it hidden, so this doesn't include what is inside a hidden folder.
+    classify: (store, row) =>
+      (store.names[row] ?? '').startsWith('.') ? (isDir(store, row) ? 1 : 0) : NONE,
+  },
 ];
 
+/** A lens that needs the mount table, and so has to be made again when that changes. */
+export interface MountLens {
+  readonly label: string;
+  readonly create: (store: FsStore, mounts: readonly Mount[]) => Lens;
+}
+
 /**
- * Colors every root by the type of its filesystem. The collector never crosses into another
- * mount, so everything below a root is on the same one.
+ * The row of the root that `row` stands in. The collector never crosses into another mount, so
+ * everything below a root is on the same filesystem.
  */
-export function filesystemLens(store: FsStore, mounts: readonly Mount[]): Lens {
-  const typeByRoot = new Map<number, string>();
+function rootOf(store: FsStore, row: number): number {
+  let root = row;
+  // The limit ends the walk even if a broken stream made directories contain each other.
+  for (let steps = 0; steps < 4096; steps++) {
+    const parent = store.indexOf(store.parents[root] ?? 0) ?? GROUND;
+    if (parent === GROUND) {
+      return root;
+    }
+    root = parent;
+  }
+  return GROUND;
+}
+
+/** The mount of every root. */
+function mountsByRoot(store: FsStore, mounts: readonly Mount[]): Map<number, Mount> {
+  const result = new Map<number, Mount>();
   for (let row = 1; row < store.rowCount; row++) {
     if (store.parents[row] === 0 && isDir(store, row)) {
-      const type = mountAt(mounts, store.names[row] ?? '')?.fsType;
-      if (type !== undefined) {
-        typeByRoot.set(row, type);
+      const mount = mountAt(mounts, store.names[row] ?? '');
+      if (mount !== undefined) {
+        result.set(row, mount);
       }
     }
   }
-  const categories = [...new Set(typeByRoot.values())].sort();
-  return {
-    label: 'Filesystem',
-    categories,
-    classify: (current, row) => {
-      let root = row;
-      // The limit ends the walk even if a broken stream made directories contain each other.
-      for (let steps = 0; steps < 4096; steps++) {
-        const parent = current.indexOf(current.parents[root] ?? 0) ?? GROUND;
-        if (parent === GROUND) {
-          return categories.indexOf(typeByRoot.get(root) ?? '');
-        }
-        root = parent;
-      }
-      return NONE;
-    },
-  };
+  return result;
 }
+
+/** Filesystems that live in memory and are gone after a restart. */
+const VOLATILE = ['tmpfs', 'devtmpfs', 'ramfs'];
+
+export const MOUNT_LENSES: readonly MountLens[] = [
+  {
+    label: 'Filesystem',
+    create: (store, mounts) => {
+      const byRoot = mountsByRoot(store, mounts);
+      const categories = [...new Set([...byRoot.values()].map(({ fsType }) => fsType))].sort();
+      return {
+        label: 'Filesystem',
+        categories,
+        classify: (current, row) =>
+          categories.indexOf(byRoot.get(rootOf(current, row))?.fsType ?? ''),
+      };
+    },
+  },
+  {
+    label: 'Immutable, append-only',
+    create: (store, mounts) => {
+      const byRoot = mountsByRoot(store, mounts);
+      return {
+        label: 'Immutable, append-only',
+        // Image filesystems call every file immutable. Kept apart, so that they don't bury the
+        // few files that someone has locked.
+        categories: ['immutable', 'append-only', 'in a read-only filesystem'],
+        classify: (current, row) => {
+          if (hasAttr(current, row, FsAttrs.Immutable)) {
+            return byRoot.get(rootOf(current, row))?.fsReadOnly === true ? 2 : 0;
+          }
+          return hasAttr(current, row, FsAttrs.AppendOnly) ? 1 : NONE;
+        },
+      };
+    },
+  },
+  {
+    label: 'In memory only',
+    create: (store, mounts) => {
+      const byRoot = mountsByRoot(store, mounts);
+      return {
+        label: 'In memory only',
+        categories: ['shared memory', 'semaphore', 'other file or folder'],
+        classify: (current, row) => {
+          const mount = byRoot.get(rootOf(current, row));
+          if (mount === undefined || !VOLATILE.includes(mount.fsType)) {
+            return NONE;
+          }
+          // POSIX shared memory is nothing but files in this place: shm_open("/x") opens
+          // /dev/shm/x, and sem_open("/x") opens /dev/shm/sem.x (shm_overview(7)).
+          const shared = mount.point === '/dev/shm' && !isDir(current, row);
+          return !shared ? 2 : (current.names[row] ?? '').startsWith('sem.') ? 1 : 0;
+        },
+      };
+    },
+  },
+];
 
 /** A lens applied to a store: the category of every row, and how many there are of each. */
 export class LensView {

@@ -39,6 +39,11 @@ table of watched directories.
 - **The mount table comes from `/proc/self/mountinfo`** and is sent as a whole when it changed. It is
   small, changes rarely, and the kernel only says *that* it changed (`POLLERR` on the open file), not
   what. So a mount is not an entity with an ID of its own, as ADR 0003 had planned.
+- **Free space is read every 10 s** with `statvfs`, because no event reports it. This is the only
+  timer that runs while nothing happens. Only local filesystems are asked: a network or FUSE
+  filesystem whose other end is gone would block the thread.
+- **Facts that need a system call of their own are read only where they can exist**: the target of
+  symlinks, and the capabilities (`security.capability`) of files that have an x bit.
 - **The model stores an array of structs.** Every operation reads or writes most fields of one
   entity. Only the wire format uses columns (ADR 0004).
 
@@ -61,8 +66,11 @@ table of watched directories.
 - inotify does not report writes through `mmap`. Such a file updates with its next other event.
 - The scan of a cold, slow disk is limited to one request at a time.
 - If inotify watches or descriptors run out, part of the city is not live. The page says so.
-- Two fields can lag, because no event reports them: the space btrfs allocates after a file was
-  written, and the link count of a file's other names when one of them is added or removed.
+- Three facts can lag, because no event reports them: the space btrfs allocates after a file was
+  written, the link count of a file's other names when one of them is added or removed, and whether
+  the target of a symlink still exists.
+- To find broken links, the source asks whether their targets exist, also outside the roots. It never
+  opens or lists them. A target on a dead network mount blocks the scan until that mount times out.
 - A filesystem with a watched root can't be unmounted while the server runs ("target is busy").
 - If another program renames directories while the source looks, the model can hold two directories
   inside each other for one tick. The events of those renames are already queued and correct it.

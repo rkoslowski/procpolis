@@ -1,4 +1,5 @@
 add_library(procpolis_sources
+    src/capabilities.cpp
     src/fs_ops.cpp
     src/fs_source.cpp
     src/inotify.cpp

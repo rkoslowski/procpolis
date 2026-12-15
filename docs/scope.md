@@ -52,17 +52,17 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Content type | T1 | | With ELF hardening |
 | ELF hardening | T1 | | |
 | Hard links | M1 | yes | Identity is the inode; extra names are rendered after v1 |
-| Symlinks | M1 ride | | Target and broken-link flag |
+| Symlinks | M1 ride | yes | Target and broken-link flag, as of the last look at the link |
 | setuid / setgid / sticky | M1 | yes | |
 | World-writable files and dirs | M1 | yes | |
-| File capabilities | M1 ride | | Executables only |
+| File capabilities | M1 ride | yes | Executables only; without the x bit they have no effect |
 | ACLs | T1 | | |
 | Extended attributes | T1 | | |
-| Immutable / append-only flags | M1 ride | | Free from `statx` attributes |
-| Sparse files | M1 ride | | Allocated blocks vs size, free from `statx` |
+| Immutable / append-only flags | M1 ride | yes | From `statx`. Image filesystems flag every file, so those are kept apart |
+| Sparse files | M1 ride | yes | Allocated blocks vs size, from `statx`; where the holes are is not shown |
 | Mount tree | M1 | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | yes | |
-| Disk usage | M1 ride | | `statvfs` per mount |
+| Disk usage | M1 ride | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang |
 | Block devices | T7 | | |
 | btrfs subvolumes and snapshots | T7 | | |
 | ostree / composefs deployments | M2 | | |
@@ -71,8 +71,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Live file I/O | T4 | | |
 | File locks | M3 ride | | |
 | Swap | M2 ride | | City vitals |
-| Volatile dirs | M1 ride | | tmpfs from mountinfo |
-| Hidden files and dirs | M1 ride | | A lens, no collector work |
+| Volatile dirs | M1 ride | yes | tmpfs from mountinfo |
+| Hidden files and dirs | M1 ride | yes | A lens, no collector work |
 
 ## Processes, threads and scheduling (v1 20, later 5, out 1)
 
@@ -246,13 +246,13 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | Anonymous pipes | M5 | | Roads between inhabitants |
-| Named pipes (FIFOs) | M1 ride | | File type from `statx` |
+| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with M3 |
 | Unix domain sockets | M5 | | sock_diag peers |
 | D-Bus system bus | T3 | | |
 | D-Bus session bus | T3 | | |
 | D-Bus messages live | T3 | | |
 | System V IPC | T6 | | |
-| POSIX shared memory | M1 ride | | Files in `/dev/shm` |
+| POSIX shared memory | M1 ride | yes | Files in `/dev/shm`; who maps them comes after v1 |
 | POSIX message queues | Out | | Practically unused on a desktop |
 | memfd sharing | M3 ride | | |
 | Event fds | M3 ride | | |

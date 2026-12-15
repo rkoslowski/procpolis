@@ -8,7 +8,7 @@ in_box := "tools/dev/in-box"
 server := "build/release/collector/server/procpolis-server"
 vite_origin := "http://127.0.0.1:5173"
 # What the city shows: the system image, the folder this repository is in, and shared memory.
-roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm"
+roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
 
 # List the recipes
 default:

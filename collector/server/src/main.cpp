@@ -72,6 +72,7 @@ void run_sources(sources::MountSource& mounts, sources::FsSource& source,
                  boost::asio::io_context& loop, const std::stop_token& stop) {
     mounts.read();
     boost::asio::co_spawn(loop, mounts.follow(), rethrow);
+    boost::asio::co_spawn(loop, mounts.refresh(), rethrow);
 
     const auto start = std::chrono::steady_clock::now();
     const auto stats = source.scan(stop);

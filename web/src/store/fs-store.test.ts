@@ -99,4 +99,21 @@ describe('FsStore', () => {
     expect(store.indexOf(1)).toBeUndefined();
     expect(store.rowCount).toBe(1);
   });
+
+  it('forgets link targets and capabilities that are gone', () => {
+    const store = new FsStore();
+    const capabilities = { permitted: 1n, inheritable: 0n, effective: true, rootUid: 0 };
+    const link = { ...file(1, 0), target: '../x' };
+    const tool = { ...file(2, 0), capabilities };
+    store.applyCreates(columns([link, tool, file(3, 0)]));
+    expect([...store.targets]).toEqual([[1, '../x']]);
+    expect([...store.capabilities]).toEqual([[2, capabilities]]);
+
+    store.applyCreates(columns([file(1, 0), file(2, 0)])); // the same inodes, without either
+    expect(store.targets.size + store.capabilities.size).toBe(0);
+
+    store.applyCreates(columns([link, tool]));
+    store.applyDeletes(Uint32Array.of(1, 2));
+    expect(store.targets.size + store.capabilities.size).toBe(0); // their rows get new owners
+  });
 });

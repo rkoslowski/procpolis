@@ -9,6 +9,17 @@ export function formatSize(bytes: number): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit] ?? ''}`;
 }
 
+/** How full a filesystem is, with the same percentage as df. Null if it has no size. */
+export function formatUsage(total: number, free: number, available: number): string | null {
+  if (total <= 0) {
+    return null;
+  }
+  // Of what users can fill: the part that is reserved for root counts as neither used nor free.
+  const used = total - free;
+  const percent = Math.ceil((used / Math.max(used + available, 1)) * 100);
+  return `${formatSize(available)} free of ${formatSize(total)} (${String(percent)}% used)`;
+}
+
 export function formatCount(count: number): string {
   return count.toLocaleString('en');
 }

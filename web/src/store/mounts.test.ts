@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { mountAt, mountTree, type Mount } from './mounts';
+import { mountAt, mountTree, samePlaces } from './mounts';
+import { mount } from './testing';
 
-const mount = (id: number, parent: number, point: string): Mount => ({
-  id,
-  parent,
-  point,
-  root: '/',
-  fsType: 'x',
-  source: '',
-  options: 'rw',
-  readOnly: false,
+describe('samePlaces', () => {
+  const table = [mount(1, 0, '/'), mount(2, 1, '/var')];
+
+  it('ignores free space, but no other mount', () => {
+    expect(samePlaces(table, [mount(1, 0, '/'), { ...mount(2, 1, '/var'), free: 5 }])).toBe(true);
+    expect(samePlaces(table, [mount(1, 0, '/')])).toBe(false);
+    expect(samePlaces(table, [...table, mount(3, 1, '/tmp')])).toBe(false);
+    expect(samePlaces(table, [mount(1, 0, '/'), mount(2, 1, '/tmp')])).toBe(false);
+    expect(
+      samePlaces(table, [mount(1, 0, '/'), { ...mount(2, 1, '/var'), fsReadOnly: true }]),
+    ).toBe(false);
+    expect(samePlaces(table, [mount(1, 0, '/'), mount(2, 1, '/var', 'tmpfs')])).toBe(false);
+  });
 });
 
 describe('mountAt', () => {

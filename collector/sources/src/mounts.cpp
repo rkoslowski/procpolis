@@ -1,18 +1,23 @@
 #include <procpolis/sources/mounts.hpp>
 
+#include "fs_ops.hpp"
+
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/parse.hpp>
 #include <procpolis/common/result.hpp>
 
 #include <boost/asio/posix/stream_descriptor.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/this_coro.hpp>
 #include <boost/asio/use_awaitable.hpp>
 
 #include <fcntl.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -26,6 +31,9 @@ namespace asio = boost::asio;
 namespace {
 
 constexpr const char* kMountInfo = "/proc/self/mountinfo";
+
+/// How often free space is read again. The kernel doesn't report when it changes.
+constexpr std::chrono::seconds kUsageInterval{10};
 
 constexpr bool is_octal(char c) {
     return c >= '0' && c <= '7';
@@ -79,9 +87,39 @@ std::optional<proto::MountEntry> parse_line(std::string_view line) {
     }
     mount.id = *id;
     mount.parent = *parent;
-    // Either the mount or the filesystem behind it can be read-only.
-    mount.read_only = is_read_only(mount.options) || is_read_only(line);
+    // What is left of the line are the options of the filesystem. Either can be read-only.
+    mount.fs_read_only = is_read_only(line);
+    mount.read_only = is_read_only(mount.options) || mount.fs_read_only;
     return mount;
+}
+
+/// Whether statvfs is sure to answer. A network or FUSE filesystem asks a server or a program, and
+/// the call hangs for as long as that doesn't reply. So this names the safe kinds, not the others:
+/// a type that is missing here costs a number, not the whole source.
+bool answers_at_once(const proto::MountEntry& mount) {
+    return mount.fs_type == "tmpfs" || mount.fs_type == "devtmpfs" || mount.fs_type == "overlay" ||
+           (mount.source.starts_with("/dev/") && !mount.fs_type.starts_with("fuse"));
+}
+
+void add_usage(proto::MountEntry& mount) {
+    if (!answers_at_once(mount)) {
+        return;
+    }
+    // O_PATH only names the place: it needs no read permission and triggers no automount.
+    const common::UniqueFd fd{::open(mount.point.c_str(), O_PATH | O_CLOEXEC)};
+    if (!fd) {
+        return;
+    }
+    // Another mount can cover this one, and then the path leads there.
+    const auto stat = read_stat(fd.get(), "");
+    struct statvfs usage{};
+    if (!stat || stat->mount_id != mount.id || ::fstatvfs(fd.get(), &usage) != 0) {
+        return;
+    }
+    const auto unit = static_cast<double>(usage.f_frsize);
+    mount.total = static_cast<double>(usage.f_blocks) * unit;
+    mount.free = static_cast<double>(usage.f_bfree) * unit;
+    mount.available = static_cast<double>(usage.f_bavail) * unit;
 }
 
 common::Result<std::string> read_all(const char* path) {
@@ -132,6 +170,7 @@ void MountSource::read() {
     }
     model::Batch batch;
     batch.mounts = parse_mountinfo(*text);
+    std::ranges::for_each(*batch.mounts, add_usage);
     sink_(std::move(batch));
 }
 
@@ -142,6 +181,15 @@ asio::awaitable<void> MountSource::follow() {
         // The kernel signals a changed mount table as an error condition (POLLERR | POLLPRI), not
         // as data to read. That is why this waits for wait_error.
         co_await stream.async_wait(asio::posix::stream_descriptor::wait_error, asio::use_awaitable);
+        read();
+    }
+}
+
+asio::awaitable<void> MountSource::refresh() {
+    asio::steady_timer timer{co_await asio::this_coro::executor};
+    for (;;) {
+        timer.expires_after(kUsageInterval);
+        co_await timer.async_wait(asio::use_awaitable);
         read();
     }
 }

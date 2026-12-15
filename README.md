@@ -11,8 +11,9 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 **Status: M1 in progress.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
-deleted files show up within a tenth of a second. Lenses color the city by setuid bits, write access,
-file type or filesystem, and a click shows everything known about a file. Next: recordings.
+deleted files show up within a tenth of a second. Eleven lenses color the city, for example by setuid
+bits, file capabilities, broken links or filesystem, and a click shows everything known about a file.
+Next: recordings.
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
 

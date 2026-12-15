@@ -8,6 +8,7 @@ import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import type { Capabilities } from '../store/capabilities';
 import type { Mount } from '../store/mounts';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
@@ -44,6 +45,12 @@ export interface FsColumns {
   readonly inodes: Float64Array;
   /** FsAttrs bits. */
   readonly attrs: Uint16Array;
+  /** Like nameOffsets, for where symlinks point. */
+  readonly targetOffsets: Uint32Array;
+  /** Raw bytes. */
+  readonly targets: Uint8Array;
+  /** By entity ID. Only for the few that have any. */
+  readonly capabilities: ReadonlyMap<number, Capabilities>;
 }
 
 /** How much of the filesystem is followed live. */
@@ -79,13 +86,42 @@ function hasIdentifier(bytes: Uint8Array): boolean {
   return true;
 }
 
+/** Whether `offsets` cut `bytes` bytes into `n` pieces: from 0, never decreasing, to the end. */
+function areOffsets(offsets: Uint32Array, n: number, bytes: number): boolean {
+  if (offsets.length !== n + 1 || offsets[0] !== 0 || offsets[n] !== bytes) {
+    return false;
+  }
+  for (let i = 1; i <= n; i++) {
+    if ((offsets[i] ?? 0) < (offsets[i - 1] ?? 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Checks that the columns of a batch fit together: equal lengths, and name offsets that start at
- * 0, never decrease and end exactly at the end of the name bytes. Without this, a bad batch could
- * make the store read names out of range or mix up entities.
+ * Checks that the columns of a batch fit together: equal lengths, and offsets that cover exactly
+ * the bytes they point into. Without this, a bad batch could make the store read names out of range
+ * or mix up entities.
  */
 function readFsColumns(fs: FsCreates): FsColumns | null {
   const ids = fs.idsArray() ?? new Uint32Array(0);
+  const n = ids.length;
+  if (fs.capabilitiesLength() > n) {
+    return null; // checked first, for the same reason as the number of mounts
+  }
+  const capabilities = new Map<number, Capabilities>();
+  for (let i = 0; i < fs.capabilitiesLength(); i++) {
+    const granted = fs.capabilities(i);
+    if (granted !== null) {
+      capabilities.set(granted.id(), {
+        permitted: granted.permitted(),
+        inheritable: granted.inheritable(),
+        effective: granted.effective(),
+        rootUid: granted.rootUid(),
+      });
+    }
+  }
   const columns: FsColumns = {
     ids,
     parents: fs.parentsArray() ?? new Uint32Array(0),
@@ -101,8 +137,10 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     allocated: fs.allocatedArray() ?? new Float64Array(0),
     inodes: fs.inodesArray() ?? new Float64Array(0),
     attrs: fs.attrsArray() ?? new Uint16Array(0),
+    targetOffsets: fs.targetOffsetsArray() ?? new Uint32Array([0]),
+    targets: fs.targetsArray() ?? new Uint8Array(0),
+    capabilities,
   };
-  const n = ids.length;
   const perEntity = [
     columns.parents,
     columns.kinds,
@@ -116,22 +154,11 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     columns.inodes,
     columns.attrs,
   ];
-  if (
-    perEntity.some((column) => column.length !== n) ||
-    columns.nameOffsets.length !== n + 1 ||
-    columns.nameOffsets[0] !== 0
-  ) {
-    return null;
-  }
-  let previous = 0;
-  for (let i = 1; i <= n; i++) {
-    const offset = columns.nameOffsets[i] ?? -1;
-    if (offset < previous || offset > columns.names.length) {
-      return null;
-    }
-    previous = offset;
-  }
-  return previous === columns.names.length ? columns : null;
+  const fits =
+    perEntity.every((column) => column.length === n) &&
+    areOffsets(columns.nameOffsets, n, columns.names.length) &&
+    areOffsets(columns.targetOffsets, n, columns.targets.length);
+  return fits ? columns : null;
 }
 
 /** Returns null if the table is malformed, and an empty one if the frame has none. */
@@ -157,7 +184,6 @@ function readMounts(frame: Frame): Mount[] | null {
     const [point = '', root = '', fsType = '', source = '', options = ''] = texts.map((bytes) =>
       decoder.decode(bytes),
     );
-    const readOnly = mount.readOnly();
     mounts.push({
       id: mount.id(),
       parent: mount.parent(),
@@ -166,7 +192,11 @@ function readMounts(frame: Frame): Mount[] | null {
       fsType,
       source,
       options,
-      readOnly,
+      readOnly: mount.readOnly(),
+      total: mount.total(),
+      free: mount.free(),
+      available: mount.available(),
+      fsReadOnly: mount.fsReadOnly(),
     });
   }
   return mounts;

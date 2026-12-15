@@ -26,8 +26,18 @@ inline constexpr std::size_t kMaxKeyframeChunkBytes = std::size_t{1} << 20U;
 /// An encoded, size-prefixed message, ready for the wire or a recording.
 using Bytes = std::vector<std::uint8_t>;
 
-/// What statx reports about an inode, in the types the wire uses. The scanner fills it, the model
-/// stores it and the encoder reads it, so a new field is added once.
+/// Privileges an executable grants (schema: FileCapabilities). All zero if it has none.
+struct Capabilities {
+    std::uint64_t permitted{};
+    std::uint64_t inheritable{};
+    std::uint32_t root_uid{};
+    bool effective{};
+
+    bool operator==(const Capabilities&) const = default;
+};
+
+/// What the kernel reports about an inode, in the types the wire uses. The scanner fills it, the
+/// model stores it and the encoder reads it, so a new field is added once.
 struct FsMeta {
     EntityKind kind{EntityKind::Unknown};
     FsAttrs attrs{};
@@ -39,6 +49,12 @@ struct FsMeta {
     double allocated{};
     double mtime{};
     double inode{};
+    // With {}, because GCC otherwise warns about every initializer that leaves these two out.
+    // NOLINTBEGIN(readability-redundant-member-init)
+    /// Where a symlink points. Raw bytes.
+    std::string target{};
+    Capabilities capabilities{};
+    // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const FsMeta&) const = default;
 };
@@ -70,6 +86,10 @@ struct MountEntry {
     std::string source;
     std::string options;
     bool read_only{};
+    double total{};
+    double free{};
+    double available{};
+    bool fs_read_only{};
 
     bool operator==(const MountEntry&) const = default;
 };

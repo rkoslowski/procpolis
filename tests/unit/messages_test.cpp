@@ -58,7 +58,7 @@ TEST_CASE("A keyframe carries every entity as columns") {
     entities[2] = {.id = 7,
                    .parent = 1,
                    .meta = {.kind = proto::EntityKind::File,
-                            .attrs = proto::FsAttrs::MountPoint,
+                            .attrs = proto::FsAttrs::MountPoint | proto::FsAttrs::Immutable,
                             .mode = 0100600,
                             .uid = 1001,
                             .gid = 1002,
@@ -66,7 +66,12 @@ TEST_CASE("A keyframe carries every entity as columns") {
                             .size = 1e12,
                             .allocated = 512,
                             .mtime = 1.5,
-                            .inode = 99},
+                            .inode = 99,
+                            .target = "../\xff",
+                            .capabilities = {.permitted = 1ULL << 40U,
+                                             .inheritable = 2,
+                                             .root_uid = 1000,
+                                             .effective = true}},
                    .name = kOddName};
     const auto chunks = proto::encode_keyframe(42, entities);
     REQUIRE(chunks.size() == 1);
@@ -94,7 +99,16 @@ TEST_CASE("A keyframe carries every entity as columns") {
     CHECK(fs->allocated()->Get(2) == 512);
     CHECK(fs->mtimes()->Get(2) == 1.5);
     CHECK(fs->inodes()->Get(2) == 99);
-    CHECK(fs->attrs()->Get(2) == proto::FsAttrs::MountPoint);
+    CHECK(fs->attrs()->Get(2) == (proto::FsAttrs::MountPoint | proto::FsAttrs::Immutable));
+    CHECK(std::ranges::equal(*fs->target_offsets(), std::array{0, 0, 0, 4}));
+    CHECK(std::ranges::equal(*fs->targets(), std::array{'.' + 0, '.' + 0, '/' + 0, 0xff}));
+    REQUIRE(fs->capabilities() != nullptr);
+    REQUIRE(fs->capabilities()->size() == 1); // only where there are any
+    CHECK(fs->capabilities()->Get(0)->id() == 7);
+    CHECK(fs->capabilities()->Get(0)->permitted() == 1ULL << 40U);
+    CHECK(fs->capabilities()->Get(0)->inheritable() == 2);
+    CHECK(fs->capabilities()->Get(0)->root_uid() == 1000);
+    CHECK(fs->capabilities()->Get(0)->effective());
 
     const auto name = [&](unsigned i) {
         const auto begin = fs->name_offsets()->Get(i);
@@ -113,6 +127,9 @@ TEST_CASE("A large keyframe is split into chunks that together hold every entity
     for (std::uint32_t i = 0; i < entities.size(); ++i) {
         entities[i].id = i + 1;
         entities[i].name = name;
+        // Everything that counts towards the size of a chunk besides the fixed columns.
+        entities[i].meta.target = std::string(i % 500, 't');
+        entities[i].meta.capabilities.permitted = i % 2;
     }
     const auto chunks = proto::encode_keyframe(1, entities);
     REQUIRE(chunks.size() > 1);
@@ -181,7 +198,11 @@ TEST_CASE("The mount table travels in keyframes and deltas") {
                                                  .fs_type = "btrfs",
                                                  .source = "",
                                                  .options = "rw,nosuid",
-                                                 .read_only = true}};
+                                                 .read_only = true,
+                                                 .total = 1e12,
+                                                 .free = 2e11,
+                                                 .available = 1e11,
+                                                 .fs_read_only = true}};
     proto::FsDelta delta;
     delta.mounts = mounts;
     const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
@@ -198,6 +219,10 @@ TEST_CASE("The mount table travels in keyframes and deltas") {
                                  [](char c) { return static_cast<std::uint8_t>(c); }));
         CHECK(mount->source()->empty());
         CHECK(mount->read_only());
+        CHECK(mount->total() == 1e12);
+        CHECK(mount->free() == 2e11);
+        CHECK(mount->available() == 1e11);
+        CHECK(mount->fs_read_only());
     }
 }
 

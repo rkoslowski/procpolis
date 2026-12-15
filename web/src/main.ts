@@ -16,8 +16,8 @@ import { displayName } from './sanitize/name';
 import { City, LENS_COLORS } from './scene/city';
 import { ChangeLog } from './store/changes';
 import { FsStore } from './store/fs-store';
-import { filesystemLens, LENSES, LensView } from './store/lens';
-import type { Mount } from './store/mounts';
+import { LENSES, LensView, MOUNT_LENSES } from './store/lens';
+import { samePlaces, type Mount } from './store/mounts';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
@@ -41,8 +41,6 @@ const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
-/** The lens that needs the mount table. */
-const FILESYSTEM_LENS = 'Filesystem';
 
 function describeCoverage({ scanning, unwatched }: Coverage): string {
   if (scanning) {
@@ -137,16 +135,16 @@ function run(token: string, status: StatusLine): void {
   const openLens = (): void => {
     const { value } = lensChoice;
     const chosen =
-      value === FILESYSTEM_LENS
-        ? filesystemLens(store, mounts)
-        : LENSES.find(({ label }) => label === value);
+      MOUNT_LENSES.find(({ label }) => label === value)?.create(store, mounts) ??
+      LENSES.find(({ label }) => label === value);
     lens = chosen === undefined ? null : new LensView(chosen, store);
     city.setLens(lens);
     legend.open(lens);
     showMatches();
   };
-  for (const label of ['File size', ...LENSES.map((l) => l.label), FILESYSTEM_LENS]) {
-    lensChoice.add(new Option(label, label));
+  lensChoice.add(new Option('File size'));
+  for (const { label } of [...LENSES, ...MOUNT_LENSES]) {
+    lensChoice.add(new Option(label));
   }
   lensChoice.addEventListener('change', openLens);
 
@@ -276,9 +274,10 @@ function run(token: string, status: StatusLine): void {
           coverage = message.coverage;
         }
         if (message.mounts !== null) {
+          const moved = !samePlaces(mounts, message.mounts);
           mounts = message.mounts;
           showMounts(element('mounts-title', HTMLElement), element('mounts', HTMLElement), mounts);
-          if (lensChoice.value === FILESYSTEM_LENS && !inKeyframe) {
+          if (moved && !inKeyframe && MOUNT_LENSES.some((l) => l.label === lensChoice.value)) {
             openLens();
           }
         }

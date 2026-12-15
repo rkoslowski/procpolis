@@ -9,7 +9,22 @@ export interface Mount {
   readonly fsType: string;
   readonly source: string;
   readonly options: string;
+  /** This view of the filesystem, or all of it, is read-only. */
   readonly readOnly: boolean;
+  /** The filesystem itself is, as an image is. */
+  readonly fsReadOnly: boolean;
+  /** Size in bytes. 0 if it has none, or if it is unknown. */
+  readonly total: number;
+  readonly free: number;
+  /** What is left for users: `free` without the part that is reserved for root. */
+  readonly available: number;
+}
+
+/** Whether both tables have the same filesystems in the same places. Free space may differ. */
+export function samePlaces(a: readonly Mount[], b: readonly Mount[]): boolean {
+  const place = (mount: Mount) =>
+    JSON.stringify([mount.id, mount.point, mount.fsType, mount.fsReadOnly]);
+  return a.length === b.length && a.every((mount, i) => place(mount) === place(b[i] ?? mount));
 }
 
 /** The mount that the absolute path `path` lies on. */

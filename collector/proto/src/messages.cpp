@@ -35,11 +35,18 @@ std::uint32_t checked_u32(std::size_t value) {
     return static_cast<std::uint32_t>(value);
 }
 
-/// What one entity adds to a frame besides its name: the sum of its column elements.
+/// What one entity adds to every frame: the sum of its column elements.
 constexpr std::size_t kFixedBytesPerEntity =
-    7 * sizeof(std::uint32_t) + 4 * sizeof(double) + sizeof(EntityKind) + sizeof(FsAttrs);
+    8 * sizeof(std::uint32_t) + 4 * sizeof(double) + sizeof(EntityKind) + sizeof(FsAttrs);
+/// One FileCapabilities table with its offsets and padding, rounded up.
+constexpr std::size_t kCapabilitiesBytes = 64;
 /// Generous room for the tables, vector headers and padding around the columns.
 constexpr std::size_t kFrameOverhead = 1024;
+
+std::size_t encoded_size(const FsEntity& entity) {
+    return kFixedBytesPerEntity + entity.name.size() + entity.meta.target.size() +
+           (entity.meta.capabilities == Capabilities{} ? 0 : kCapabilitiesBytes);
+}
 
 /// CreateVector wants bytes, and names are kept in strings.
 flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>>
@@ -67,14 +74,21 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntit
     std::vector<std::uint32_t> parents;
     std::vector<std::uint32_t> name_offsets{0};
     std::vector<std::uint8_t> names;
+    std::vector<std::uint32_t> target_offsets{0};
+    std::vector<std::uint8_t> targets;
+    std::size_t bytes = kFrameOverhead;
     ids.reserve(n);
     parents.reserve(n);
     name_offsets.reserve(n + 1);
+    target_offsets.reserve(n + 1);
     for (const FsEntity& entity : entities) {
         ids.push_back(entity.id);
         parents.push_back(entity.parent);
         names.insert(names.end(), entity.name.begin(), entity.name.end());
         name_offsets.push_back(checked_u32(names.size()));
+        targets.insert(targets.end(), entity.meta.target.begin(), entity.meta.target.end());
+        target_offsets.push_back(checked_u32(targets.size()));
+        bytes += encoded_size(entity);
     }
     const auto kinds = column(&FsMeta::kind);
     const auto sizes = column(&FsMeta::size);
@@ -87,14 +101,25 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntit
     const auto inodes = column(&FsMeta::inode);
     const auto attrs = column(&FsMeta::attrs);
 
-    flatbuffers::FlatBufferBuilder fbb{kFrameOverhead + names.size() + n * kFixedBytesPerEntity};
+    flatbuffers::FlatBufferBuilder fbb{bytes};
+    // Tables, because hardly any file has capabilities: a column would be almost all zeros.
+    std::vector<flatbuffers::Offset<FileCapabilities>> capabilities;
+    for (const FsEntity& entity : entities) {
+        const Capabilities& granted = entity.meta.capabilities;
+        if (granted != Capabilities{}) {
+            capabilities.push_back(CreateFileCapabilities(fbb, entity.id, granted.permitted,
+                                                          granted.inheritable, granted.effective,
+                                                          granted.root_uid));
+        }
+    }
     // Left out if empty: FlatBuffers doesn't align an empty vector of doubles, and JavaScript then
     // refuses to open it as a Float64Array.
     flatbuffers::Offset<FsCreates> creates;
     if (n > 0) {
         creates = CreateFsCreatesDirect(fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets,
                                         &names, &uids, &gids, &links, &mtimes, &allocated, &inodes,
-                                        &attrs);
+                                        &attrs, &target_offsets, &targets,
+                                        capabilities.empty() ? nullptr : &capabilities);
     }
     const auto deletes = deleted.empty() ? 0 : fbb.CreateVector(deleted.data(), deleted.size());
     const auto covered =
@@ -105,7 +130,8 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, std::span<const FsEntit
         mount_offsets.push_back(CreateMount(
             fbb, mount.id, mount.parent, create_bytes(fbb, mount.point),
             create_bytes(fbb, mount.root), create_bytes(fbb, mount.fs_type),
-            create_bytes(fbb, mount.source), create_bytes(fbb, mount.options), mount.read_only));
+            create_bytes(fbb, mount.source), create_bytes(fbb, mount.options), mount.read_only,
+            mount.total, mount.free, mount.available, mount.fs_read_only));
     }
     const auto mounted = mount_offsets.empty() ? 0 : fbb.CreateVector(mount_offsets);
     const auto frame =
@@ -145,8 +171,8 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity>
         std::size_t count = 0;
         std::size_t bytes = kFrameOverhead;
         while (count < entities.size()) {
-            bytes += kFixedBytesPerEntity + entities[count].name.size();
-            // A single name is at most 255 bytes (a root path 4096), so one entity always fits.
+            bytes += encoded_size(entities[count]);
+            // Names have at most 255 bytes, root paths and link targets 4096, so one always fits.
             if (bytes > kMaxKeyframeChunkBytes) {
                 break;
             }

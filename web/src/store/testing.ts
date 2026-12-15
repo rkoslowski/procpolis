@@ -1,6 +1,8 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import type { FsColumns } from '../protocol/reader';
+import type { Capabilities } from './capabilities';
+import type { Mount } from './mounts';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
 
@@ -13,6 +15,11 @@ export interface Item {
   readonly name: string | readonly number[];
   readonly mode?: number;
   readonly links?: number;
+  readonly allocated?: number;
+  readonly attrs?: FsAttrs;
+  /** Makes it a symlink. */
+  readonly target?: string;
+  readonly capabilities?: Capabilities;
 }
 
 export const dir = (id: number, parent: number, name: Item['name'] = `d${String(id)}`): Item => ({
@@ -30,29 +37,56 @@ export const file = (
   name: Item['name'] = `f${String(id)}`,
 ): Item => ({ id, parent, kind: EntityKind.File, size, name });
 
+export const mount = (id: number, parent: number, point: string, fsType = 'x'): Mount => ({
+  id,
+  parent,
+  point,
+  root: '/',
+  fsType,
+  source: '',
+  options: 'rw',
+  readOnly: false,
+  fsReadOnly: false,
+  total: 0,
+  free: 0,
+  available: 0,
+});
+
 export function columns(items: readonly Item[]): FsColumns {
   const nameOffsets = [0];
   const names: number[] = [];
-  for (const { name } of items) {
+  const targetOffsets = [0];
+  const targets: number[] = [];
+  const capabilities = new Map<number, Capabilities>();
+  for (const item of items) {
+    const { name } = item;
     names.push(...(typeof name === 'string' ? new TextEncoder().encode(name) : name));
     nameOffsets.push(names.length);
+    targets.push(...new TextEncoder().encode(item.target ?? ''));
+    targetOffsets.push(targets.length);
+    if (item.capabilities !== undefined) {
+      capabilities.set(item.id, item.capabilities);
+    }
   }
+  const defaultMode = (item: Item) =>
+    item.kind === EntityKind.Dir ? 0o040755 : item.target === undefined ? 0o100644 : 0o120777;
   return {
     ids: Uint32Array.from(items.map((e) => e.id)),
     parents: Uint32Array.from(items.map((e) => e.parent)),
     kinds: Uint8Array.from(items.map((e) => e.kind)),
     sizes: Float64Array.from(items.map((e) => e.size)),
-    modes: Uint32Array.from(
-      items.map((e) => e.mode ?? (e.kind === EntityKind.Dir ? 0o040755 : 0o100644)),
-    ),
+    modes: Uint32Array.from(items.map((e) => e.mode ?? defaultMode(e))),
     nameOffsets: Uint32Array.from(nameOffsets),
     names: Uint8Array.from(names),
     uids: Uint32Array.from(items.map(() => 1000)),
     gids: Uint32Array.from(items.map(() => 1000)),
     links: Uint32Array.from(items.map((e) => e.links ?? 1)),
     mtimes: Float64Array.from(items.map(() => 1.5)),
-    allocated: Float64Array.from(items.map((e) => e.size)),
+    allocated: Float64Array.from(items.map((e) => e.allocated ?? e.size)),
     inodes: Float64Array.from(items.map((e) => e.id)),
-    attrs: Uint16Array.from(items.map(() => FsAttrs.MountPoint)),
+    attrs: Uint16Array.from(items.map((e) => e.attrs ?? FsAttrs.MountPoint)),
+    targetOffsets: Uint32Array.from(targetOffsets),
+    targets: Uint8Array.from(targets),
+    capabilities,
   };
 }

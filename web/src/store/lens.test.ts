@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { FsStore } from './fs-store';
-import { filesystemLens, LENSES, LensView, NONE } from './lens';
+import { LENSES, LensView, MOUNT_LENSES, NONE } from './lens';
 import type { Mount } from './mounts';
-import { columns, dir, file, type Item } from './testing';
+import { columns, dir, file, mount, type Item } from './testing';
 
 function storeWith(...items: Item[]): FsStore {
   const store = new FsStore();
@@ -11,13 +12,16 @@ function storeWith(...items: Item[]): FsStore {
   return store;
 }
 
-const lensNamed = (label: string) => {
-  const lens = LENSES.find((l) => l.label === label);
+function named<T extends { label: string }>(lenses: readonly T[], label: string): T {
+  const lens = lenses.find((l) => l.label === label);
   if (lens === undefined) {
     throw new Error(`no lens ${label}`);
   }
   return lens;
-};
+}
+const lensNamed = (label: string) => named(LENSES, label);
+const mountLens = (label: string, store: FsStore, mounts: readonly Mount[]) =>
+  new LensView(named(MOUNT_LENSES, label).create(store, mounts), store);
 
 /** The category each item falls into. */
 function classify(label: string, ...items: Item[]): (string | undefined)[] {
@@ -57,23 +61,87 @@ describe('lenses', () => {
     ).toEqual(['file with several names', undefined, undefined]);
   });
 
+  it('tells working links from broken ones', () => {
+    const working = { ...file(1, 0), target: 'x' };
+    const broken = { ...file(2, 0), target: 'x', attrs: FsAttrs.BrokenLink };
+    expect(classify('Symbolic links', working, broken, file(3, 0))).toEqual([
+      'link',
+      'broken link',
+      undefined,
+    ]);
+  });
+
+  it('finds programs with capabilities', () => {
+    const granted = { permitted: 1n, inheritable: 0n, effective: true, rootUid: 0 };
+    expect(
+      classify(
+        'File capabilities',
+        { ...file(1, 0), capabilities: granted },
+        { ...file(2, 0), capabilities: { ...granted, rootUid: 1000 } },
+        file(3, 0),
+      ),
+    ).toEqual(['program with extra rights', 'only inside a container', undefined]);
+  });
+
+  it('finds what chattr protects', () => {
+    const store = storeWith(
+      dir(1, 0, '/usr'),
+      { ...file(2, 1), attrs: FsAttrs.Immutable },
+      { ...dir(3, 0, '/srv'), attrs: FsAttrs.Immutable | FsAttrs.MountPoint },
+      { ...file(4, 3), attrs: FsAttrs.AppendOnly },
+      file(5, 3),
+    );
+    const mounts = [
+      { ...mount(1, 0, '/'), readOnly: true }, // only a view, so someone did lock /srv
+      { ...mount(2, 1, '/usr'), readOnly: true, fsReadOnly: true },
+    ];
+    const view = mountLens('Immutable, append-only', store, mounts);
+    expect([1, 2, 3, 4, 5].map((row) => view.category(row))).toEqual([NONE, 2, 0, 1, NONE]);
+  });
+
+  it('calls only regular files sparse', () => {
+    expect(
+      classify(
+        'Sparse files',
+        { ...file(1, 0, 4096), allocated: 0 },
+        { ...file(2, 0, 100), allocated: 4096 },
+        { ...file(3, 0, 5), allocated: 0, target: 'where' }, // a link is stored in the inode
+        { ...dir(4, 0), size: 40, allocated: 0 },
+      ),
+    ).toEqual(['file with holes', undefined, undefined, undefined]);
+  });
+
+  it('finds hidden files and folders by name', () => {
+    expect(
+      classify('Hidden files', file(1, 0, 1, '.bashrc'), dir(2, 0, '.git'), file(3, 2, 1, 'a.b')),
+    ).toEqual(['hidden file', 'hidden folder', undefined]);
+  });
+
   it('knows the filesystem from the root an entity is in', () => {
-    const mount = (id: number, point: string, fsType: string): Mount => ({
-      id,
-      parent: 0,
-      point,
-      root: '/',
-      fsType,
-      source: '',
-      options: '',
-      readOnly: false,
-    });
     const store = storeWith(dir(1, 0, '/usr'), dir(2, 1), file(3, 2), dir(4, 0, '/dev/shm'));
-    const mounts = [mount(1, '/', 'overlay'), mount(2, '/dev/shm', 'tmpfs')];
-    const view = new LensView(filesystemLens(store, mounts), store);
+    const mounts = [mount(1, 0, '/', 'overlay'), mount(2, 1, '/dev/shm', 'tmpfs')];
+    const view = mountLens('Filesystem', store, mounts);
     expect(view.lens.categories).toEqual(['overlay', 'tmpfs']);
     expect([1, 2, 3, 4].map((row) => view.category(row))).toEqual([0, 0, 0, 1]);
     expect(view.counts).toEqual([3, 1]);
+  });
+
+  it('finds what is only in memory, and shared memory in it', () => {
+    const store = storeWith(
+      dir(1, 0, '/usr'),
+      dir(2, 0, '/dev/shm'),
+      file(3, 2, 1, 'sem.lock'),
+      file(4, 2, 1, 'pulse'),
+      dir(5, 0, '/run'),
+      file(6, 5, 1, 'sem.other'),
+    );
+    const mounts = [
+      mount(1, 0, '/', 'overlay'),
+      mount(2, 1, '/dev/shm', 'tmpfs'),
+      mount(3, 1, '/run', 'tmpfs'),
+    ];
+    const view = mountLens('In memory only', store, mounts);
+    expect([1, 2, 3, 4, 5, 6].map((row) => view.category(row))).toEqual([NONE, 2, 1, 0, 2, 2]);
   });
 });
 

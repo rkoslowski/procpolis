@@ -11,7 +11,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <linux/xattr.h>
+#include <sched.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <array>
@@ -111,6 +115,77 @@ TEST_CASE("scan reports symlinks without following them") {
         CHECK(S_ISLNK(result.at(name).meta.mode));
         CHECK(result.at(name).meta.kind == proto::EntityKind::File);
     }
+    CHECK(result.at("out").meta.target == outside.path().string());
+    CHECK(result.at("loop").meta.target == ".");
+    CHECK(result.at("broken").meta.target == "nowhere");
+    CHECK(result.at("out").meta.attrs == proto::FsAttrs{});
+    CHECK(result.at("loop").meta.attrs == proto::FsAttrs{});
+    CHECK(result.at("broken").meta.attrs == proto::FsAttrs::BrokenLink);
+}
+
+TEST_CASE("scan calls a link broken only if its target is certainly missing") {
+    if (::geteuid() == 0) {
+        SKIP("root ignores permission bits");
+    }
+    const procpolis::test::TempDir dir;
+    fs::create_directory(dir / "closed");
+    write(dir / "plain");
+    fs::create_symlink("closed/unknown", dir / "hidden");
+    fs::create_symlink("plain/below", dir / "not-a-directory");
+    fs::create_symlink("circle", dir / "circle");
+    fs::create_symlink(std::string(4095, 'x'), dir / "longest");
+    fs::permissions(dir / "closed", fs::perms::none);
+    const auto result = scan(dir.path());
+    fs::permissions(dir / "closed", fs::perms::owner_all); // so TempDir can clean up
+
+    CHECK(result.at("hidden").meta.attrs == proto::FsAttrs{});
+    CHECK(result.at("not-a-directory").meta.attrs == proto::FsAttrs::BrokenLink);
+    CHECK(result.at("circle").meta.attrs == proto::FsAttrs::BrokenLink);
+    CHECK(result.at("longest").meta.target.size() == 4095);
+}
+
+namespace {
+
+/// Writes security.capability from a new user namespace, where everyone has the right to. The
+/// kernel notes whose namespace it was. Returns false if this system doesn't allow that.
+bool grant_capability(const fs::path& path, std::string_view value) {
+    const auto uid_map = std::format("0 {} 1", ::getuid());
+    const auto gid_map = std::format("0 {} 1", ::getgid());
+    const pid_t child = ::fork();
+    if (child == 0) {
+        if (::unshare(CLONE_NEWUSER) != 0) {
+            ::_exit(1);
+        }
+        // The kernel demands that both the owner and the group of the file exist in there.
+        write("/proc/self/setgroups", "deny");
+        write("/proc/self/uid_map", uid_map);
+        write("/proc/self/gid_map", gid_map);
+        ::_exit(::setxattr(path.c_str(), XATTR_NAME_CAPS, value.data(), value.size(), 0));
+    }
+    int status = 0;
+    return child > 0 && ::waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+           WEXITSTATUS(status) == 0;
+}
+
+} // namespace
+
+TEST_CASE("scan reads the capabilities of executables") {
+    const procpolis::test::TempDir dir;
+    write(dir / "tool");
+    write(dir / "data");
+    fs::permissions(dir / "tool", fs::perms{0755});
+    // Version 2, effective, permitted = CAP_NET_RAW (bit 13).
+    constexpr std::string_view kNetRaw{"\x01\0\0\x02\0\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 20};
+    if (!grant_capability(dir / "tool", kNetRaw) || !grant_capability(dir / "data", kNetRaw)) {
+        SKIP("this system doesn't let users create namespaces");
+    }
+    const auto result = scan(dir.path());
+    const auto& granted = result.at("tool").meta.capabilities;
+    CHECK(granted.permitted == 1U << 13U);
+    CHECK(granted.effective);
+    CHECK(granted.root_uid == ::getuid());
+    // Without an x bit nobody can start it, so nobody looks.
+    CHECK(result.at("data").meta.capabilities == proto::Capabilities{});
 }
 
 TEST_CASE("scan gives all hard links of a file the same key") {
@@ -244,15 +319,16 @@ std::map<std::string, proto::FsMeta> truth(const fs::path& path) {
 
 constexpr std::string_view kInSync = "in sync";
 
-/// Describes the first difference, or returns kInSync. Two fields are left out,
-/// because they change without an inotify event: the space a filesystem allocates later, and the
-/// link count of names that were not touched themselves.
+/// Describes the first difference, or returns kInSync. Three facts are left out, because they
+/// change without an inotify event: the space a filesystem allocates later, the link count of names
+/// that were not touched themselves, and whether the target of a symlink exists.
 std::string difference(std::map<std::string, proto::FsMeta> live,
                        std::map<std::string, proto::FsMeta> truth) {
     for (auto* state : {&live, &truth}) {
         for (auto& [path, meta] : *state) {
             meta.allocated = 0;
             meta.links = 0;
+            meta.attrs &= ~proto::FsAttrs::BrokenLink;
         }
     }
     for (const auto& [path, meta] : truth) {
@@ -262,9 +338,10 @@ std::string difference(std::map<std::string, proto::FsMeta> live,
         }
         if (found->second != meta) {
             const auto& old = found->second;
-            return std::format("stale: {} (inode {}/{}, size {}/{}, mode {:o}/{:o}, mtime {}/{})",
+            return std::format("stale: {} (inode {}/{}, size {}/{}, mode {:o}/{:o}, mtime {}/{}, "
+                               "target {}/{})",
                                path, old.inode, meta.inode, old.size, meta.size, old.mode,
-                               meta.mode, old.mtime, meta.mtime);
+                               meta.mode, old.mtime, meta.mtime, old.target, meta.target);
         }
     }
     for (const auto& [path, meta] : live) {
@@ -374,13 +451,13 @@ public:
         const auto target = random_path(true) / ("n" + std::to_string(pick(30)));
         const auto victim = random_path(false);
         std::error_code ignored; // many random operations are impossible, and that is fine
-        switch (pick(8)) {
+        switch (pick(9)) {
         case 0:
             fs::create_directory(target, ignored);
             break;
         case 1:
         case 2:
-            if (!fs::is_directory(target)) {
+            if (!fs::is_directory(target, ignored)) {
                 write(target, std::string(pick(100), 'x'));
             }
             break;
@@ -389,6 +466,9 @@ public:
             break;
         case 4:
             fs::permissions(victim, fs::perms{pick(2) == 0 ? 0700U : 0750U}, ignored);
+            break;
+        case 5:
+            fs::create_symlink("n" + std::to_string(pick(30)), target, ignored);
             break;
         default:
             fs::rename(victim, target, ignored);
@@ -402,7 +482,7 @@ private:
             candidates.push_back(root_);
         }
         for (const auto& item : fs::recursive_directory_iterator{root_}) {
-            if (!want_dir || item.is_directory()) {
+            if (!want_dir || item.symlink_status().type() == fs::file_type::directory) {
                 candidates.push_back(item.path());
             }
         }

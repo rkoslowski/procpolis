@@ -33,6 +33,13 @@ enum FsAttrs : ushort (bit_flags) {
   Unreadable,
   /// Another filesystem is mounted here. The collector does not cross into it.
   MountPoint,
+  /// Nobody can change, rename or delete it, not even root. Either someone set the flag with
+  /// chattr +i, or the filesystem is an image that can't change at all, such as EROFS below /usr.
+  Immutable,
+  /// chattr +a: it can only grow.
+  AppendOnly,
+  /// A symlink whose target did not exist when the collector looked at the link.
+  BrokenLink,
 }
 
 enum ErrorCode : ushort {
@@ -59,9 +66,24 @@ table Error {
   message: string;
 }
 
+/// Privileges an executable file grants to whoever starts it (the xattr security.capability).
+/// Capability n is bit n of a mask, numbered as in linux/capability.h.
+table FileCapabilities {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  permitted: ulong;
+  /// Granted only if the starting process has them in its own inheritable set too.
+  inheritable: ulong;
+  /// The program has them from the start, instead of having to switch them on.
+  effective: bool;
+  /// Not 0: they count only in user namespaces (containers) whose root is this user.
+  root_uid: uint;
+}
+
 /// Filesystem entities that appeared or changed in a frame (or are present, inside a keyframe), as
 /// columns. An ID the client knows already is replaced: a change carries the complete entity.
-/// All vectors have the same length n, except `name_offsets` (n + 1) and `names`.
+/// All vectors have the same length n, except the offsets (n + 1), the bytes they point into, and
+/// `capabilities`.
 table FsCreates {
   ids: [uint];
   /// ID of the parent directory; 0 for a root.
@@ -87,6 +109,12 @@ table FsCreates {
   /// For display only: overlayfs uses the high bits, which a double can't hold exactly.
   inodes: [double];
   attrs: [FsAttrs];
+  /// Where symlink i points is targets[target_offsets[i] .. target_offsets[i + 1]]: raw bytes, as the
+  /// link stores them. Empty for everything else.
+  target_offsets: [uint];
+  targets: [ubyte];
+  /// Only for the few entities that have any.
+  capabilities: [FileCapabilities];
 }
 
 /// How much of the filesystem is followed live.
@@ -116,6 +144,15 @@ table Mount {
   options: [ubyte];
   /// The mount or its filesystem is read-only.
   read_only: bool;
+  /// Size of the filesystem in bytes. 0 if it has none (such as proc), or if the collector did not
+  /// ask, because a network or FUSE filesystem may never answer.
+  total: double;
+  free: double;
+  /// What is left for users: `free` without the part that is reserved for root.
+  available: double;
+  /// The filesystem itself is read-only, as an image is. If only `read_only` is set, this is a
+  /// read-only view of a filesystem that can change in other places.
+  fs_read_only: bool;
 }
 
 /// One model tick (ADR 0003).

@@ -143,7 +143,7 @@ void World::set_meta(Row row, proto::FsMeta meta) {
     // Only a listing can tell whether a directory is readable, so this stays as it was.
     meta.attrs |= current.attrs & proto::FsAttrs::Unreadable;
     if (current != meta) {
-        current = meta;
+        current = std::move(meta);
         mark_dirty(row);
     }
 }

@@ -1,20 +1,71 @@
 #include "fs_ops.hpp"
 
+#include <procpolis/sources/capabilities.hpp>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/openat2.h>
+#include <linux/xattr.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/xattr.h>
+#include <unistd.h>
 
 #include <array>
+#include <climits>
 #include <cstddef>
 #include <cstring>
+#include <format>
 #include <string_view>
 
 namespace procpolis::sources {
 
 using common::Result;
 using common::UniqueFd;
+
+namespace {
+
+proto::FsAttrs attributes(std::uint64_t flags) {
+    proto::FsAttrs attrs{};
+    if ((flags & STATX_ATTR_IMMUTABLE) != 0) {
+        attrs |= proto::FsAttrs::Immutable;
+    }
+    if ((flags & STATX_ATTR_APPEND) != 0) {
+        attrs |= proto::FsAttrs::AppendOnly;
+    }
+    return attrs;
+}
+
+/// Where the symlink points, as it is written in the link. Empty if the link is gone by now.
+std::string read_target(int dir_fd, const std::string& name) {
+    std::array<char, PATH_MAX> buffer{};
+    const ssize_t length = ::readlinkat(dir_fd, name.c_str(), buffer.data(), buffer.size());
+    return {buffer.data(), static_cast<std::size_t>(length < 0 ? 0 : length)};
+}
+
+/// Only whether the target exists: the collector never enters it. A target that may not be looked
+/// at doesn't count as missing. shortcut: a target on a dead network mount blocks the scan until
+/// that mount times out; when someone has one, look only at targets on local filesystems.
+bool is_broken(int dir_fd, const std::string& name) {
+    struct stat target{};
+    return ::fstatat(dir_fd, name.c_str(), &target, AT_NO_AUTOMOUNT) != 0 &&
+           is_gone(common::last_os_error());
+}
+
+// Through our own descriptor, like the inotify watches: there is no fgetxattr for a name in a
+// directory, except for getxattrat, which needs Linux 6.13.
+proto::Capabilities read_capabilities(int dir_fd, const std::string& name) {
+    const auto path = std::format("/proc/self/fd/{}/{}", dir_fd, name);
+    std::array<char, 64> buffer{}; // more than any version of the attribute needs
+    const ssize_t length = ::lgetxattr(path.c_str(), XATTR_NAME_CAPS, buffer.data(), buffer.size());
+    if (length <= 0) {
+        return {}; // almost always ENODATA: the file has none
+    }
+    return parse_capabilities({buffer.data(), static_cast<std::size_t>(length)})
+        .value_or(proto::Capabilities{});
+}
+
+} // namespace
 
 Result<UniqueFd> open_directory(int base, const std::string& path) {
     // The kernel enforces, for every path component, that the lookup stays below `base`, follows
@@ -58,7 +109,8 @@ Result<std::vector<std::string>> read_names(int fd) {
     }
 }
 
-// Why statx and not fstatat: it also reports the birth time and the mount, in the same call.
+// Why statx and not fstatat: it also reports the birth time, the mount and the chattr flags, in the
+// same call. Without it, the flags take an open() and an ioctl for every file.
 Result<Stat> read_stat(int dir_fd, const std::string& name) {
     struct statx stx{};
     // Look at symlinks themselves, and don't trigger an automount just by looking.
@@ -76,7 +128,7 @@ Result<Stat> read_stat(int dir_fd, const std::string& name) {
                                   ? stx.stx_btime.tv_sec * kNanosPerSecond + stx.stx_btime.tv_nsec
                                   : 0};
     result.meta = {.kind = S_ISDIR(stx.stx_mode) ? proto::EntityKind::Dir : proto::EntityKind::File,
-                   .attrs = {},
+                   .attrs = attributes(stx.stx_attributes),
                    .mode = stx.stx_mode,
                    .uid = stx.stx_uid,
                    .gid = stx.stx_gid,
@@ -87,6 +139,16 @@ Result<Stat> read_stat(int dir_fd, const std::string& name) {
                             static_cast<double>(stx.stx_mtime.tv_nsec) / 1e9,
                    .inode = static_cast<double>(stx.stx_ino)};
     result.mount_id = stx.stx_mnt_id;
+    constexpr unsigned kAnyExecute = S_IXUSR | S_IXGRP | S_IXOTH;
+    if (S_ISLNK(stx.stx_mode)) {
+        result.meta.target = read_target(dir_fd, name);
+        if (is_broken(dir_fd, name)) {
+            result.meta.attrs |= proto::FsAttrs::BrokenLink;
+        }
+    } else if (S_ISREG(stx.stx_mode) && (stx.stx_mode & kAnyExecute) != 0) {
+        // Only for what can be executed, where capabilities mean something.
+        result.meta.capabilities = read_capabilities(dir_fd, name);
+    }
     return result;
 }
 

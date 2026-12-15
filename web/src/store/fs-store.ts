@@ -1,5 +1,6 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import type { FsColumns } from '../protocol/reader';
+import type { Capabilities } from './capabilities';
 
 const INITIAL_CAPACITY = 1024;
 
@@ -30,6 +31,10 @@ export class FsStore {
   attrs = new Uint16Array(INITIAL_CAPACITY);
   /** Decoded names. Invalid UTF-8 becomes U+FFFD; display them only through sanitize/. */
   names: string[] = [''];
+  // By row, and only for rows that have one: most don't.
+  /** Where symlinks point. Decoded like names. */
+  readonly targets = new Map<number, string>();
+  readonly capabilities = new Map<number, Capabilities>();
 
   private readonly indexById = new Map<number, number>();
   private freeRows: number[] = [];
@@ -46,6 +51,8 @@ export class FsStore {
   clear(): void {
     this.rowCount = 1;
     this.names = [''];
+    this.targets.clear();
+    this.capabilities.clear();
     this.indexById.clear();
     this.freeRows = [];
     this.takeTouched();
@@ -103,9 +110,9 @@ export class FsStore {
       this.allocated[index] = batch.allocated[i] ?? 0;
       this.inodes[index] = batch.inodes[i] ?? 0;
       this.attrs[index] = batch.attrs[i] ?? 0;
-      const start = batch.nameOffsets[i] ?? 0;
-      const end = batch.nameOffsets[i + 1] ?? start;
-      this.names[index] = this.decoder.decode(batch.names.subarray(start, end));
+      this.names[index] = this.textAt(batch.names, batch.nameOffsets, i);
+      setOrDelete(this.targets, index, this.textAt(batch.targets, batch.targetOffsets, i));
+      setOrDelete(this.capabilities, index, batch.capabilities.get(id));
       this.touch(index);
     }
   }
@@ -120,9 +127,17 @@ export class FsStore {
       this.indexById.delete(id);
       this.kinds[index] = EntityKind.Unknown;
       this.names[index] = '';
+      this.targets.delete(index);
+      this.capabilities.delete(index);
       this.freeRows.push(index);
       this.touch(index);
     }
+  }
+
+  private textAt(bytes: Uint8Array, offsets: Uint32Array, i: number): string {
+    const start = offsets[i] ?? 0;
+    const end = offsets[i + 1] ?? start;
+    return start === end ? '' : this.decoder.decode(bytes.subarray(start, end));
   }
 
   private touch(row: number): void {
@@ -153,6 +168,14 @@ export class FsStore {
     this.inodes = grow(this.inodes, new Float64Array(capacity));
     this.attrs = grow(this.attrs, new Uint16Array(capacity));
     this.isTouched = grow(this.isTouched, new Uint8Array(capacity));
+  }
+}
+
+function setOrDelete<T>(map: Map<number, T>, row: number, value: T | undefined): void {
+  if (value === undefined || value === '') {
+    map.delete(row);
+  } else {
+    map.set(row, value);
   }
 }
 
