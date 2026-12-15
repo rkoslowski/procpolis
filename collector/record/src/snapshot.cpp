@@ -1,0 +1,95 @@
+#include <procpolis/record/snapshot.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <string>
+#include <utility>
+
+namespace procpolis::record {
+
+namespace {
+
+/// In quotes, with everything but printable ASCII as \xNN. So the text survives a terminal and an
+/// editor, whatever bytes a file name contains.
+std::string quote(std::string_view bytes) {
+    std::string result{'"'};
+    for (const char c : bytes) {
+        if (c >= ' ' && c <= '~' && c != '"' && c != '\\') {
+            result += c;
+        } else {
+            std::format_to(std::back_inserter(result), "\\x{:02x}", static_cast<unsigned char>(c));
+        }
+    }
+    return result += '"';
+}
+
+// Doubles are written as integers here, not in the shortest form that identifies them: C++ and
+// JavaScript agree on the value of that form, but not on when to use an exponent.
+
+/// A size or an inode number: a double that holds a whole number.
+std::string whole(double value) {
+    return std::format("{:.0f}", value);
+}
+
+/// Seconds with nine decimals, cut off, not rounded.
+std::string seconds(double value) {
+    const double size = std::abs(value);
+    const double whole_part = std::floor(size);
+    return std::format("{}{:.0f}.{:09.0f}", value < 0 ? "-" : "", whole_part,
+                       std::floor((size - whole_part) * 1e9));
+}
+
+std::string line(const proto::MountEntry& mount) {
+    return std::format("mount {} parent={} {} root={} type={} source={} options={} ro={:d} "
+                       "fs_ro={:d} total={} free={} available={}\n",
+                       mount.id, mount.parent, quote(mount.point), quote(mount.root),
+                       quote(mount.fs_type), quote(mount.source), quote(mount.options),
+                       mount.read_only, mount.fs_read_only, whole(mount.total), whole(mount.free),
+                       whole(mount.available));
+}
+
+std::string line(const proto::FsEntity& entity) {
+    const proto::FsMeta& meta = entity.meta;
+    std::string result = std::format(
+        "{} parent={} kind={} mode={:o} attrs={} uid={} gid={} links={} size={} allocated={} "
+        "mtime={} inode={} {}",
+        entity.id, entity.parent, std::to_underlying(meta.kind), meta.mode,
+        std::to_underlying(meta.attrs), meta.uid, meta.gid, meta.links, whole(meta.size),
+        whole(meta.allocated), seconds(meta.mtime), whole(meta.inode), quote(entity.name));
+    if (!meta.target.empty()) {
+        result += " -> " + quote(meta.target);
+    }
+    if (const proto::Capabilities& granted = meta.capabilities; granted != proto::Capabilities{}) {
+        std::format_to(std::back_inserter(result), " caps={:x}/{:x}/{:d}/{}", granted.permitted,
+                       granted.inheritable, granted.effective, granted.root_uid);
+    }
+    return result += '\n';
+}
+
+} // namespace
+
+void write_canonical(Snapshot snapshot, const std::function<void(std::string_view)>& sink) {
+    sink(std::format("coverage scanning={:d} unwatched={}\n", snapshot.coverage.scanning,
+                     snapshot.coverage.unwatched));
+    for (const proto::MountEntry& mount : snapshot.mounts) {
+        sink(line(mount));
+    }
+    std::ranges::sort(snapshot.entities, {}, &proto::FsEntity::id);
+    for (const proto::FsEntity& entity : snapshot.entities) {
+        sink(line(entity));
+    }
+}
+
+std::uint64_t state_hash(Snapshot snapshot) {
+    std::uint64_t hash = 0xcbf29ce484222325;
+    write_canonical(std::move(snapshot), [&](std::string_view text) {
+        for (const char c : text) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3;
+        }
+    });
+    return hash;
+}
+
+} // namespace procpolis::record

@@ -18,12 +18,14 @@ add_executable(procpolis_unit_tests
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
+    unit/replay_test.cpp
     unit/static_files_test.cpp
     unit/token_test.cpp
     unit/unique_fd_test.cpp
     unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
+    procpolis::server_lib procpolis::sources procpolis::record procpolis_test_support
+    Catch2::Catch2WithMain)
 
 # End-to-end: a real server on an ephemeral port, driven by a synchronous Beast client.
 add_executable(procpolis_e2e_tests e2e/server_test.cpp)
@@ -47,4 +49,5 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(inotify_events procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
+    procpolis_fuzz_target(recording procpolis::record)
 endif()
