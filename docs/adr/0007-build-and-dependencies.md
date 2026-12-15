@@ -18,7 +18,8 @@ happens on an image-based Fedora host; CI runs on GitHub Actions.
   `-Werror` in CI. Hardening: `-D_FORTIFY_SOURCE=3 -D_GLIBCXX_ASSERTIONS -fstack-protector-strong
   -fstack-clash-protection -fcf-protection`, PIE, full RELRO.
 - Binaries meant to run on the host link `-static-libstdc++ -static-libgcc`, so a newer libstdc++
-  in the box can never break them on the host.
+  in the box can never break them on the host. The tests don't: they use Catch2 as a shared library,
+  and two C++ runtimes in one process can't catch each other's exceptions.
 - **All dependencies are Fedora 44 packages**, installed into one image built from
   `containers/dev.Containerfile`. The same image is the local distrobox (ADR 0012) and the CI
   container. Nothing is vendored except a pinned `bpf/vmlinux.h`.

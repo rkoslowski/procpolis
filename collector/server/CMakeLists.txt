@@ -17,4 +17,4 @@ target_compile_definitions(procpolis_server_lib PUBLIC BOOST_ASIO_NO_DEPRECATED)
 
 add_executable(procpolis-server src/main.cpp)
 target_link_libraries(procpolis-server PRIVATE
-    procpolis::server_lib procpolis::sources procpolis::record)
+    procpolis::server_lib procpolis::sources procpolis::record procpolis::host_program)
