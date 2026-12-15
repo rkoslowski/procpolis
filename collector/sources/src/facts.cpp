@@ -1,0 +1,305 @@
+#include <procpolis/sources/facts.hpp>
+
+#include "kernel_facts.hpp"
+
+#include <unistd.h>
+
+#include <array>
+#include <condition_variable>
+#include <cstdint>
+#include <format>
+#include <map>
+#include <mutex>
+#include <string>
+#include <utility>
+
+namespace procpolis::sources {
+
+namespace {
+
+using proto::FactUnit;
+
+// Dividing by these gives the closest double there is. Multiplying by 0.001 doesn't.
+constexpr double kMilli = 1e3;
+constexpr double kMicro = 1e6;
+constexpr double kHertzPerKilohertz = 1e3;
+
+/// The content of a file that holds one number, divided by `parts` (per unit). Nothing if there is
+/// no such file or the device behind it doesn't answer.
+std::optional<double> read_number(const SystemRoot& root, const std::string& path,
+                                  double parts = 1) {
+    const auto number = parse_real(root.read_word(path));
+    return number ? std::optional{*number / parts} : std::nullopt;
+}
+
+/// The directories of the processors: cpu0, cpu1, … but not cpufreq and cpuidle.
+std::vector<std::string> processors(const SystemRoot& root) {
+    auto names = root.list("sys/devices/system/cpu");
+    std::erase_if(names, [](const std::string& name) {
+        return name.size() < 4 || !name.starts_with("cpu") ||
+               name.find_first_not_of("0123456789", 3) != std::string::npos;
+    });
+    return names;
+}
+
+void read_cpu(const SystemRoot& root, FactList& facts) {
+    static const auto ticks_per_second = static_cast<double>(::sysconf(_SC_CLK_TCK));
+    parse_stat(root.read("proc/stat").value_or(""), ticks_per_second, facts);
+    for (const auto& cpu : processors(root)) {
+        const auto path = std::format("sys/devices/system/cpu/{}/cpufreq/scaling_cur_freq", cpu);
+        if (const auto frequency = read_number(root, path)) {
+            facts.number(cpu, "frequency", *frequency * kHertzPerKilohertz, FactUnit::Hertz);
+        }
+    }
+}
+
+void read_load(const SystemRoot& root, FactList& facts) {
+    parse_loadavg(root.read("proc/loadavg").value_or(""), facts);
+    auto uptime = root.read_word("proc/uptime"); // "seconds since the start, idle seconds"
+    uptime.resize(std::min(uptime.find(' '), uptime.size()));
+    if (const auto seconds = parse_real(uptime)) {
+        facts.number("", "uptime", *seconds, FactUnit::Seconds);
+    }
+}
+
+void read_memory(const SystemRoot& root, FactList& facts) {
+    parse_meminfo(root.read("proc/meminfo").value_or(""), facts);
+}
+
+void read_paging(const SystemRoot& root, FactList& facts) {
+    parse_vmstat(root.read("proc/vmstat").value_or(""), facts);
+}
+
+void read_pressure(const SystemRoot& root, FactList& facts) {
+    for (const std::string resource : {"cpu", "memory", "io", "irq"}) {
+        parse_pressure(resource, root.read("proc/pressure/" + resource).value_or(""), facts);
+    }
+}
+
+void read_interrupts(const SystemRoot& root, FactList& facts) {
+    parse_interrupts(root.read("proc/interrupts").value_or(""), facts);
+}
+
+void read_softirqs(const SystemRoot& root, FactList& facts) {
+    parse_softirqs(root.read("proc/softirqs").value_or(""), facts);
+}
+
+void read_swap(const SystemRoot& root, FactList& facts) {
+    parse_swaps(root.read("proc/swaps").value_or(""), facts);
+    for (const auto& device : root.list("sys/block")) {
+        if (!device.starts_with("zram")) {
+            continue;
+        }
+        // The first three of about nine numbers: what was put in, how small it became, and what it
+        // really takes.
+        auto numbers = root.read_word(std::format("sys/block/{}/mm_stat", device));
+        const auto item = "/dev/" + device; // as in /proc/swaps, so that they are one thing
+        for (const std::string_view key : {"stored", "compressed", "memory used"}) {
+            numbers.erase(0, std::min(numbers.find_first_not_of(' '), numbers.size()));
+            const auto end = std::min(numbers.find(' '), numbers.size());
+            if (const auto bytes = parse_real(std::string_view{numbers}.substr(0, end))) {
+                facts.number(item, key, *bytes, FactUnit::Bytes);
+            }
+            numbers.erase(0, end);
+        }
+        facts.text(item, "algorithm",
+                   chosen_word(root.read_word(std::format("sys/block/{}/comp_algorithm", device))));
+    }
+}
+
+/// How the processors are built, and how they save power.
+void read_processors(const SystemRoot& root, FactList& facts) {
+    const std::string base = "sys/devices/system/cpu/";
+    facts.text("", "online", root.read_word(base + "online"));
+    facts.text("", "frequency driver", root.read_word(base + "cpu0/cpufreq/scaling_driver"));
+    facts.text("", "governor", root.read_word(base + "cpu0/cpufreq/scaling_governor"));
+    facts.text("", "idle driver", root.read_word(base + "cpuidle/current_driver"));
+    for (const auto& cpu : processors(root)) {
+        const auto path = base + cpu;
+        const std::array numbers{
+            std::pair{"package", "/topology/physical_package_id"},
+            std::pair{"core", "/topology/core_id"},
+            std::pair{"capacity", "/cpu_capacity"}, // smaller for efficiency cores
+        };
+        for (const auto& [key, file] : numbers) {
+            if (const auto number = read_number(root, path + file)) {
+                facts.number(cpu, key, *number);
+            }
+        }
+        facts.text(cpu, "shares a core with",
+                   root.read_word(path + "/topology/thread_siblings_list"));
+        if (const auto most = read_number(root, path + "/cpufreq/cpuinfo_max_freq")) {
+            facts.number(cpu, "highest frequency", *most * kHertzPerKilohertz, FactUnit::Hertz);
+        }
+        for (const auto& state : root.list(path + "/cpuidle")) {
+            const auto name = root.read_word(std::format("{}/cpuidle/{}/name", path, state));
+            const auto time =
+                read_number(root, std::format("{}/cpuidle/{}/time", path, state), kMicro);
+            if (!name.empty() && time) {
+                facts.counter(cpu, "asleep in " + name, *time, FactUnit::Seconds);
+            }
+        }
+    }
+}
+
+/// What a file of hwmon measures, by the beginning of its name
+/// (Documentation/hwmon/sysfs-interface).
+struct Measure {
+    std::string_view prefix;
+    std::string_view key;
+    double parts;
+    FactUnit unit;
+};
+constexpr auto kMeasures = std::to_array<Measure>({
+    {.prefix = "temp", .key = "temperature", .parts = kMilli, .unit = FactUnit::Celsius},
+    {.prefix = "fan", .key = "speed", .parts = 1, .unit = FactUnit::Rpm},
+    {.prefix = "in", .key = "voltage", .parts = kMilli, .unit = FactUnit::Volts},
+    {.prefix = "curr", .key = "current", .parts = kMilli, .unit = FactUnit::Amperes},
+    {.prefix = "power", .key = "power", .parts = kMicro, .unit = FactUnit::Watts},
+    {.prefix = "freq", .key = "frequency", .parts = 1, .unit = FactUnit::Hertz},
+});
+
+void read_sensors(const SystemRoot& root, FactList& facts) {
+    std::map<std::string, int> seen;
+    for (const auto& chip : root.list("sys/class/hwmon")) {
+        const auto path = std::format("sys/class/hwmon/{}/", chip);
+        auto name = root.read_word(path + "name");
+        // Two memory modules have the same chip.
+        if (const int number = ++seen[name]; number > 1) {
+            name += std::format(" #{}", number);
+        }
+        for (const auto& file : root.list(path)) {
+            constexpr std::string_view kSuffix = "_input";
+            const auto measure = std::ranges::find_if(
+                kMeasures, [&](const Measure& m) { return file.starts_with(m.prefix); });
+            if (!file.ends_with(kSuffix) || measure == kMeasures.end()) {
+                continue;
+            }
+            const auto sensor = file.substr(0, file.size() - kSuffix.size()); // "temp1"
+            // Some are listed but have nothing to say, like the second fan of a laptop with one.
+            const auto value = read_number(root, path + file, measure->parts);
+            if (!value) {
+                continue;
+            }
+            const auto label = root.read_word(std::format("{}{}_label", path, sensor));
+            const auto item = std::format("{} {}", name, label.empty() ? sensor : label);
+            facts.number(item, measure->key, *value, measure->unit);
+            if (const auto limit =
+                    read_number(root, std::format("{}{}_crit", path, sensor), measure->parts)) {
+                facts.number(item, "critical", *limit, measure->unit);
+            }
+        }
+    }
+}
+
+void read_power(const SystemRoot& root, FactList& facts) {
+    struct Field {
+        std::string_view name;
+        std::string_view key;
+        double parts;
+        FactUnit unit;
+    };
+    // Serial number, model and manufacturer are left out: they identify the machine and say nothing
+    // about its state.
+    static constexpr auto kNumbers = std::to_array<Field>({
+        {.name = "ONLINE", .key = "online", .parts = 1, .unit = FactUnit::None},
+        {.name = "CAPACITY", .key = "charge", .parts = 1, .unit = FactUnit::Percent},
+        {.name = "ENERGY_NOW", .key = "energy", .parts = kMicro, .unit = FactUnit::WattHours},
+        {.name = "ENERGY_FULL",
+         .key = "energy when full",
+         .parts = kMicro,
+         .unit = FactUnit::WattHours},
+        {.name = "ENERGY_FULL_DESIGN",
+         .key = "energy when new",
+         .parts = kMicro,
+         .unit = FactUnit::WattHours},
+        {.name = "POWER_NOW", .key = "power", .parts = kMicro, .unit = FactUnit::Watts},
+        {.name = "VOLTAGE_NOW", .key = "voltage", .parts = kMicro, .unit = FactUnit::Volts},
+        {.name = "CURRENT_NOW", .key = "current", .parts = kMicro, .unit = FactUnit::Amperes},
+        {.name = "CYCLE_COUNT", .key = "charge cycles", .parts = 1, .unit = FactUnit::None},
+    });
+    for (const auto& supply : root.list("sys/class/power_supply")) {
+        const auto text =
+            root.read(std::format("sys/class/power_supply/{}/uevent", supply)).value_or("");
+        facts.text(supply, "type", value_of(text, "POWER_SUPPLY_TYPE"));
+        facts.text(supply, "status", value_of(text, "POWER_SUPPLY_STATUS"));
+        for (const Field& field : kNumbers) {
+            const auto number =
+                parse_real(value_of(text, std::format("POWER_SUPPLY_{}", field.name)));
+            if (number) {
+                facts.number(supply, field.key, *number / field.parts, field.unit);
+            }
+        }
+    }
+}
+
+} // namespace
+
+std::span<const FactReader> vital_facts() noexcept {
+    static constexpr std::array kReaders{
+        FactReader{.group = "cpu", .read = read_cpu},
+        FactReader{.group = "load", .read = read_load},
+        FactReader{.group = "memory", .read = read_memory},
+        FactReader{.group = "paging", .read = read_paging},
+        FactReader{.group = "pressure", .read = read_pressure},
+        FactReader{.group = "interrupts", .read = read_interrupts},
+        FactReader{.group = "softirqs", .read = read_softirqs},
+        FactReader{.group = "swap", .read = read_swap},
+    };
+    return kReaders;
+}
+
+std::span<const FactReader> slow_facts() noexcept {
+    static constexpr std::array kReaders{
+        FactReader{.group = "kernel", .read = read_kernel},
+        FactReader{.group = "kernel config", .read = read_kernel_config},
+        FactReader{.group = "livepatches", .read = read_livepatches},
+        FactReader{.group = "security", .read = read_security},
+        FactReader{.group = "security modules", .read = read_security_modules},
+        FactReader{.group = "vulnerabilities", .read = read_vulnerabilities},
+        FactReader{.group = "modules", .read = read_modules},
+        FactReader{.group = "images", .read = read_images},
+        FactReader{.group = "boot entries", .read = read_boot_entries},
+        FactReader{.group = "processors", .read = read_processors},
+        FactReader{.group = "power", .read = read_power},
+        FactReader{.group = "sensors",
+                   .read = read_sensors}, // last, because some take seconds to answer
+    };
+    return kReaders;
+}
+
+proto::Facts read_facts(const SystemRoot& root, const FactReader& reader) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    FactList facts;
+    reader.read(root, facts);
+    return {.name = std::string{reader.group},
+            .read_ns = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()),
+            .entries = std::move(facts).take()};
+}
+
+void follow_facts(const SystemRoot& root, std::span<const FactReader> readers,
+                  std::chrono::milliseconds interval, const std::function<void(model::Batch)>& sink,
+                  const std::stop_token& stop) {
+    // Nobody ever notifies this condition variable. It is here because its wait ends at once when a
+    // stop is requested, which sleep_for would not.
+    std::mutex mutex;
+    std::condition_variable_any wake;
+    auto next = std::chrono::steady_clock::now();
+    while (!stop.stop_requested()) {
+        for (const FactReader& reader : readers) {
+            model::Batch batch;
+            batch.facts.push_back(read_facts(root, reader));
+            sink(std::move(batch));
+            if (stop.stop_requested()) {
+                return;
+            }
+        }
+        // Always a whole interval later, even if reading took longer than one.
+        next = std::max(next + interval, std::chrono::steady_clock::now());
+        std::unique_lock lock{mutex};
+        wake.wait_until(lock, stop, next, [] { return false; });
+    }
+}
+
+} // namespace procpolis::sources

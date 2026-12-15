@@ -169,6 +169,8 @@ enum FactUnit : ubyte {
   Amperes = 8,
   Watts = 9,
   WattHours = 10,
+  /// Seconds since the Unix epoch: a point in time.
+  UnixTime = 11,
 }
 
 /// One thing that is true about the system, other than its files (ADR 0015).

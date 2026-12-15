@@ -1,9 +1,13 @@
 add_library(procpolis_sources
     src/capabilities.cpp
+    src/fact_parsers.cpp
+    src/facts.cpp
     src/fs_ops.cpp
     src/fs_source.cpp
     src/inotify.cpp
-    src/mounts.cpp)
+    src/kernel_facts.cpp
+    src/mounts.cpp
+    src/system_root.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
 
 target_include_directories(procpolis_sources PUBLIC include)

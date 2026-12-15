@@ -111,6 +111,25 @@ Result<std::vector<std::string>> read_names(int fd) {
 
 // Why statx and not fstatat: it also reports the birth time, the mount and the chattr flags, in the
 // same call. Without it, the flags take an open() and an ioctl for every file.
+Result<std::string> read_all(int fd) {
+    constexpr std::size_t kLimit = std::size_t{16} << 20U; // 100,000 mounts fit
+    std::string text;
+    std::array<char, std::size_t{16} * 1024> buffer{};
+    for (;;) {
+        const ssize_t count = ::read(fd, buffer.data(), buffer.size());
+        if (count < 0) {
+            return common::fail_errno();
+        }
+        if (count == 0) {
+            return text;
+        }
+        text.append(buffer.data(), static_cast<std::size_t>(count));
+        if (text.size() > kLimit) {
+            return std::unexpected{std::make_error_code(std::errc::file_too_large)};
+        }
+    }
+}
+
 Result<Stat> read_stat(int dir_fd, const std::string& name) {
     struct statx stx{};
     // Look at symlinks themselves, and don't trigger an automount just by looking.

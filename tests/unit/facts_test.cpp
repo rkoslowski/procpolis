@@ -1,0 +1,231 @@
+#include <procpolis/sources/facts.hpp>
+
+#include "temp_dir.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace procpolis;
+namespace fs = std::filesystem;
+
+namespace {
+
+/// A made-up computer: the files of /proc, /sys and /ostree that a test needs.
+class FakeSystem {
+public:
+    void write(const std::string& path, std::string_view content) const {
+        const auto file = dir_ / path;
+        fs::create_directories(file.parent_path());
+        std::ofstream{file, std::ios::binary} << content;
+    }
+    void link(const std::string& path, const std::string& target) const {
+        const auto file = dir_ / path;
+        fs::create_directories(file.parent_path());
+        fs::create_symlink(target, file);
+    }
+    [[nodiscard]] sources::SystemRoot root() const { return sources::SystemRoot{dir_.path()}; }
+
+    /// The facts of one group as "item|key|value" lines, which are easy to compare.
+    [[nodiscard]] std::vector<std::string> read(std::string_view group) const {
+        std::vector<std::string> lines;
+        for (const auto readers : {sources::vital_facts(), sources::slow_facts()}) {
+            for (const auto& reader : readers) {
+                if (reader.group != group) {
+                    continue;
+                }
+                for (const auto& fact : sources::read_facts(root(), reader).entries) {
+                    lines.push_back(
+                        fact.item + '|' + fact.key + '|' +
+                        (fact.text.empty() ? std::format("{}", fact.number) : fact.text));
+                }
+            }
+        }
+        return lines;
+    }
+
+private:
+    test::TempDir dir_;
+};
+
+using Lines = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("SystemRoot never leaves its directory") {
+    const FakeSystem system;
+    system.write("etc/inside", " yes \n");
+    system.link("absolute", "/etc/inside");
+    system.link("upwards", "../../../../../../../../etc/inside");
+    system.link("chain", "absolute");
+    const auto root = system.root();
+    CHECK(root.read_word("absolute") == "yes");
+    CHECK(root.read_word("upwards") == "yes");
+    CHECK(root.read_word("../../etc/inside") == "yes");
+    CHECK(root.final_name("chain") == "inside");
+    CHECK(root.final_name("missing").empty());
+    CHECK(root.read_word("missing").empty());
+    CHECK_FALSE(root.read("etc").has_value()); // a directory
+    CHECK(root.list("missing").empty());
+
+    system.write("numbers/hwmon10", "");
+    system.write("numbers/hwmon9", "");
+    CHECK(root.list("numbers") == Lines{"hwmon9", "hwmon10"});
+}
+
+TEST_CASE("No reader needs any file to exist") {
+    const FakeSystem system;
+    for (const auto readers : {sources::vital_facts(), sources::slow_facts()}) {
+        for (const auto& reader : readers) {
+            CAPTURE(reader.group);
+            const auto facts = sources::read_facts(system.root(), reader);
+            CHECK(facts.name == reader.group);
+            CHECK((facts.entries.empty() || reader.group == "security"));
+        }
+    }
+}
+
+TEST_CASE("Sensors get a name, a unit and a limit") {
+    const FakeSystem system;
+    const std::string hwmon = "sys/class/hwmon/";
+    system.write(hwmon + "hwmon0/name", "nvme\n");
+    system.write(hwmon + "hwmon0/temp1_input", "41850\n");
+    system.write(hwmon + "hwmon0/temp1_label", "Composite\n");
+    system.write(hwmon + "hwmon0/temp1_crit", "86850\n");
+    system.write(hwmon + "hwmon0/temp1_max", "1\n");
+    system.write(hwmon + "hwmon0/temp2_input", "no number\n");
+    system.write(hwmon + "hwmon2/name", "spd5118\n");
+    system.write(hwmon + "hwmon2/temp1_input", "-5000\n");
+    system.write(hwmon + "hwmon10/name", "spd5118\n");
+    system.write(hwmon + "hwmon10/fan1_input", "1984\n");
+    CHECK(system.read("sensors") ==
+          Lines{"nvme Composite|temperature|41.85", "nvme Composite|critical|86.85",
+                "spd5118 temp1|temperature|-5", "spd5118 #2 fan1|speed|1984"});
+}
+
+TEST_CASE("The battery is described without what identifies it") {
+    const FakeSystem system;
+    system.write(
+        "sys/class/power_supply/BAT0/uevent",
+        "POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=Not charging\n"
+        "POWER_SUPPLY_CAPACITY=79\nPOWER_SUPPLY_ENERGY_NOW=42750000\n"
+        "POWER_SUPPLY_SERIAL_NUMBER= 1234\nPOWER_SUPPLY_MANUFACTURER=X\n");
+    CHECK(system.read("power") == Lines{"BAT0|type|Battery", "BAT0|status|Not charging",
+                                        "BAT0|charge|79", "BAT0|energy|42.75"});
+}
+
+TEST_CASE("Protection is reported as it is, without a judgment") {
+    const FakeSystem system;
+    const auto has = [&](const std::string& line) {
+        return std::ranges::contains(system.read("security"), line);
+    };
+    CHECK(has("SELinux|value|off"));
+    CHECK(has("Secure Boot|value|not possible: started without UEFI"));
+    const std::string variable =
+        "sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    system.write(variable, {"\6\0\0\0\1", 5});
+    CHECK(has("Secure Boot|value|on"));
+    system.write(variable, {"\6\0\0\0\0", 5});
+    CHECK(has("Secure Boot|value|off"));
+    system.write(variable, "\6");
+    CHECK(has("Secure Boot|value|unknown"));
+    system.write("sys/fs/selinux/enforce", "0");
+    CHECK(has("SELinux|value|permissive"));
+    system.write("sys/kernel/security/lockdown", "none [integrity] confidentiality\n");
+    CHECK(has("lockdown|value|integrity"));
+    system.write("proc/sys/kernel/yama/ptrace_scope", "1\n");
+    CHECK(has("kernel.yama.ptrace_scope|value|1"));
+
+    system.write("sys/kernel/security/lsm", "capability,,yama,bpf");
+    CHECK(system.read("security modules") ==
+          Lines{"capability|position|1", "yama|position|3", "bpf|position|4"});
+}
+
+TEST_CASE("Images: which one runs, which one is next, which one is kept") {
+    const FakeSystem system;
+    const std::string deploy = "sysroot/ostree/deploy/default/deploy/";
+    const auto add_image = [&](const std::string& checksum, const std::string& version) {
+        system.write(deploy + checksum + ".0/usr/lib/os-release",
+                     "NAME=\"City OS\"\nOSTREE_VERSION='" + version + "'\n");
+        system.write(deploy + checksum + ".0/usr/lib/modules/6." + version + "/config", "");
+        system.write(deploy + checksum + ".0.origin",
+                     "[origin]\ncontainer-image-reference=docker://example/" + version + "\n");
+    };
+    const auto add_entry = [&](const std::string& checksum, const std::string& menu) {
+        system.link("sysroot/ostree/boot.1/default/" + checksum + "/0",
+                    "../../../deploy/default/deploy/" + checksum + ".0");
+        system.write("boot/loader/entries/" + menu + ".conf",
+                     "title " + menu + "\nversion " + menu + "\nlinux /vmlinuz\noptions quiet " +
+                         "ostree=/ostree/boot.1/default/" + checksum + "/0 rw\n");
+    };
+    system.link("ostree", "sysroot/ostree");
+    add_image("aaaaaaaaaaaaaaaa", "1");
+    add_image("bbbbbbbbbbbbbbbb", "2");
+    add_entry("aaaaaaaaaaaaaaaa", "10");
+    add_entry("bbbbbbbbbbbbbbbb", "9");
+    const auto boot = [&](const std::string& checksum) {
+        system.write("proc/cmdline", "rw ostree=/ostree/boot.1/default/" + checksum + "/0\n");
+    };
+    const auto states = [&] {
+        Lines lines = system.read("images");
+        std::erase_if(lines, [](const std::string& line) { return !line.contains("|state|"); });
+        return lines;
+    };
+
+    boot("aaaaaaaaaaaaaaaa");
+    CHECK(system.read("images") ==
+          Lines{"aaaaaaaaaa.0|state|running", "aaaaaaaaaa.0|system|City OS",
+                "aaaaaaaaaa.0|version|1", "aaaaaaaaaa.0|kernel|6.1",
+                "aaaaaaaaaa.0|image|docker://example/1", "bbbbbbbbbb.0|state|kept",
+                "bbbbbbbbbb.0|system|City OS", "bbbbbbbbbb.0|version|2", "bbbbbbbbbb.0|kernel|6.2",
+                "bbbbbbbbbb.0|image|docker://example/2"});
+    // After a rollback, the menu starts another image than the one that runs.
+    boot("bbbbbbbbbbbbbbbb");
+    CHECK(states() == Lines{"aaaaaaaaaa.0|state|starts next", "bbbbbbbbbb.0|state|running"});
+    // After an update, a new image waits for the shutdown and has no entry yet.
+    add_image("cccccccccccccccc", "3");
+    system.write("run/ostree/staged-deployment", "x");
+    CHECK(states() == Lines{"aaaaaaaaaa.0|state|kept", "bbbbbbbbbb.0|state|running",
+                            "cccccccccc.0|state|starts next"});
+}
+
+TEST_CASE("follow_facts reads at once, again later, and stops without waiting") {
+    const FakeSystem system;
+    const auto root = system.root();
+    std::atomic<int> batches = 0;
+    const auto run = [&](std::chrono::milliseconds interval) {
+        return std::jthread{[&, interval](const std::stop_token& stop) {
+            sources::follow_facts(
+                root, sources::vital_facts().first(1), interval,
+                [&](const model::Batch& batch) {
+                    batches += static_cast<int>(batch.facts.size());
+                    batches.notify_all();
+                },
+                stop);
+        }};
+    };
+    {
+        const auto thread = run(std::chrono::milliseconds{1});
+        for (int seen = batches; seen < 3; seen = batches) {
+            batches.wait(seen);
+        }
+    }
+    batches = 0;
+    const auto start = std::chrono::steady_clock::now();
+    {
+        const auto thread = run(std::chrono::hours{1});
+        batches.wait(0);
+    } // asks it to stop and waits for it
+    CHECK(batches == 1);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{10});
+}

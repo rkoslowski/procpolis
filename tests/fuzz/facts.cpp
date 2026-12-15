@@ -1,0 +1,47 @@
+// libFuzzer target: every parser of fact files. The kernel writes most of them, but names in them
+// come from drivers, devices and whoever installs a boot entry. The first byte chooses the parser.
+// Build with `cmake --preset fuzz`, run with `just fuzz facts`.
+
+#include <procpolis/sources/fact_parsers.hpp>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <string_view>
+
+using namespace procpolis::sources;
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    static constexpr std::array<void (*)(std::string_view, FactList&), 13> kParsers{
+        parse_meminfo,
+        parse_vmstat,
+        [](std::string_view text, FactList& facts) { parse_stat(text, 100, facts); },
+        parse_loadavg,
+        [](std::string_view text, FactList& facts) { parse_pressure("cpu", text, facts); },
+        parse_interrupts,
+        parse_softirqs,
+        parse_swaps,
+        parse_modules,
+        parse_kernel_config,
+        [](std::string_view text, FactList& facts) { facts.text("", "", chosen_word(text)); },
+        [](std::string_view text, FactList& facts) { facts.text("", "", value_of(text, "a")); },
+        [](std::string_view text, FactList& facts) {
+            facts.text("", "", kernel_parameter(text, "a"));
+        },
+    };
+    if (size == 0) {
+        return 0;
+    }
+    const std::string_view text{reinterpret_cast<const char*>(data),
+                                size}; // NOLINT(*-reinterpret-cast)
+    FactList facts;
+    kParsers[data[0] % kParsers.size()](text.substr(1), facts); // NOLINT(*-pointer-arithmetic)
+    for (const auto& fact : std::move(facts).take()) {
+        if (!std::isfinite(fact.number)) {
+            std::abort(); // readers of the stream reject the whole frame
+        }
+    }
+    return 0;
+}
