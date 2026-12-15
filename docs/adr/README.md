@@ -1,0 +1,21 @@
+# Architecture decision records
+
+Each file records one major decision: the context, what was decided, the alternatives that were
+considered, and the consequences. The format and the rules are in [ADR 0001](0001-record-architecture-decisions.md).
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-privilege-split.md) | Split the collector into a privileged sensor and an unprivileged server | Accepted |
+| [0003](0003-event-model.md) | Event model: frames, state changes vs pulses, keyframes, entity IDs | Accepted |
+| [0004](0004-protocol-flatbuffers.md) | Protocol: FlatBuffers with column batches | Accepted |
+| [0005](0005-concurrency-asio-coroutines.md) | Concurrency: Asio/Beast with C++20 coroutines and a single-writer model | Accepted |
+| [0006](0006-transport-security.md) | Transport security for the localhost WebSocket | Accepted |
+| [0007](0007-build-and-dependencies.md) | Build with CMake presets; dependencies from Fedora packages in one image | Accepted |
+| [0008](0008-frontend-and-layout.md) | Frontend: plain Three.js + TypeScript + Vite; layout computed in the browser | Accepted |
+| [0009](0009-recording-format-and-demo-privacy.md) | Recording format and privacy of public demos | Accepted |
+| [0010](0010-testing-and-ci.md) | Testing strategy and CI | Accepted |
+| [0011](0011-license.md) | License: Apache-2.0, eBPF programs Dual BSD/GPL | Accepted |
+| [0012](0012-dev-environment.md) | Dev environment: build in a Fedora 44 distrobox, run on the host | Accepted |
+
+Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

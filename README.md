@@ -1,0 +1,70 @@
+# Procpolis
+
+A live 3D city of the running Linux system. Directories are districts, files are buildings
+(height grows with size), processes are inhabitants, network connections leave through the city
+gates, and the kernel is a guarded citadel whose gates are the system calls.
+
+A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one event-sourced
+world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
+browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
+
+**Status: M0, walking skeleton.** The whole path works end to end: the C++ server encodes a
+hard-coded demo district as a FlatBuffers keyframe, checks Host, Origin and the token, streams it
+over the WebSocket, and the browser decodes it into a small city. The real filesystem arrives
+in M1. The roadmap and the place of every Linux feature are in [docs/scope.md](docs/scope.md).
+
+## Architecture
+
+```
+ kernel ── procfs/sysfs/netlink/BPF ──► procpolis-sensor          (privileged, no network; from M3)
+                                           │ Unix socket, SO_PEERCRED
+                                           ▼
+                                        procpolis-server          (unprivileged: world model,
+                                           │                       30 Hz frames, sessions, recorder)
+                                           │ ws://127.0.0.1  token + Origin + Host checks
+                                           ▼
+ browser:  stream source → decoder → store → layout → Three.js scene
+```
+
+- **Collector**: C++23, Boost.Asio/Beast with C++20 coroutines, a single-writer world model.
+  Every fallible kernel operation returns `std::expected`.
+- **Protocol**: FlatBuffers, column batches (struct of arrays), size-prefixed messages that work
+  both on the wire and in recordings. Every inbound message is size-limited and verified.
+- **Browser**: TypeScript, Vite, Three.js with instanced rendering. Names from the stream are
+  untrusted and never become HTML.
+
+The reasons behind each choice are in the [architecture decision records](docs/adr/README.md),
+and the security model is in the [threat model](docs/security/threat-model.md).
+
+## Running it
+
+Procpolis is developed on Fedora (Bluefin). The toolchain lives in a Fedora 44 distrobox, the
+server runs on the host. Requirements on the host: `podman`, `distrobox` and `just`.
+
+```sh
+just devbox        # build the toolchain image and create the distrobox (once)
+just web-install   # install the web app's dependencies (once)
+just test          # build with GCC + ASan/UBSan and run the tests
+just run           # build everything and start the server
+```
+
+`just run` prints a link such as `http://127.0.0.1:7407/#t=…`; open it in your browser. The token
+in the link is the only way in, so treat it like a password. Details, including the
+hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
+
+## Repository
+
+| Path | Contents |
+| --- | --- |
+| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `server` (HTTP, WebSocket) |
+| `schema/` | `procpolis.fbs`, the protocol contract, and its evolution rules |
+| `web/` | The browser city: TypeScript, Vite, Three.js |
+| `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets |
+| `tools/` | Developer scripts and the privileged-path spike |
+| `containers/` | The toolchain image for the distrobox and CI |
+| `docs/` | Inventory, ADRs, scope, threat model, setup |
+
+## License
+
+[Apache-2.0](LICENSE). The eBPF programs (from M4) will be dual-licensed BSD/GPL, as the kernel
+requires for GPL-only helpers.

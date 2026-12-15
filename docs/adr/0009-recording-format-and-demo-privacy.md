@@ -1,0 +1,45 @@
+# 9. Recording format and privacy of public demos
+
+- Date: 2026-12-15
+- Status: Accepted
+
+## Context
+
+Recordings serve three purposes: regression tests, demos, and a hosted portfolio demo that needs
+no live machine. A recording of a real machine contains personal data: home and project paths,
+user names, command lines (which often contain secrets) and remote IP addresses.
+
+## Decision
+
+- **Format (`.ppr`)**: a header (magic, schema hash, start time), then size-prefixed FlatBuffers
+  frames, a keyframe every 10 seconds or 4 MB, and a footer index of keyframe offsets. Seeking jumps
+  to the nearest keyframe and applies the following frames.
+- The server records as a lossless subscriber. If the disk stalls, it degrades like a slow client
+  and writes a gap marker.
+- The hosted demo is static (GitHub Pages): the browser's RecordingSource fetches a gzip-compressed
+  recording and feeds the same decoder as the live WebSocket.
+- **Privacy**:
+  - Public recordings come from a **demo VM** with a staged scenario, never from the personal machine.
+    The first public demo (M2) is Bluefin's `/usr`, which is public image content.
+  - Every public recording also goes through **`procpolis-redact`**: paths are kept only if they
+    match an allow-list and replaced by hashed placeholders otherwise; command lines are reduced to
+    the argv[0] basename; users become placeholders; IP addresses become a prefix or a country.
+  - A **leak check** fails the redaction if the output contains anything from a deny-list
+    (user name, host name, home path).
+  - `recordings/` is git-ignored. CI rejects `.ppr` files outside `tests/fixtures/`, and fixtures
+    are generated from synthetic trees.
+- Public recordings are published as release assets, not committed to git.
+
+## Alternatives considered
+
+- **Recording the personal machine and relying on redaction alone**: more authentic, but a single
+  redaction bug leaks personal data.
+- **A synthetic stream generator only**: no privacy risk, but less authentic, and the generator
+  costs time. A small generator still exists for performance tests (M1).
+- **Plain JSON lines**: readable, but large and slow to decode.
+
+## Consequences
+
+- The redaction tool is a security feature: allow-list based, tested and fuzzed.
+- The demo VM is set up in M4, before the build-storm recording.
+- Schema evolution (ADR 0004) must keep old recordings replayable.

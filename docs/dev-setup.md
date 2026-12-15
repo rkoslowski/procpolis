@@ -1,0 +1,59 @@
+# Development setup
+
+Procpolis is developed on Fedora Bluefin (image-based). The host stays untouched: the toolchain
+lives in a Fedora 44 distrobox, and the collector runs on the host. Reasons: [ADR 0012](adr/0012-dev-environment.md).
+
+## One-time setup
+
+On the host, in the repository root:
+
+```sh
+just devbox
+```
+
+This builds `localhost/procpolis-dev` from `containers/dev.Containerfile` and creates the
+`procpolis` distrobox from `containers/distrobox.ini`. It runs rootless and needs no sudo. Run it
+again whenever the Containerfile changes. `distrobox rm procpolis` removes the box.
+
+Then install the web app's dependencies once (and again whenever `web/pnpm-lock.yaml` changes):
+
+```sh
+just web-install
+```
+
+## Daily work
+
+- `just build`, `just test` and the other build recipes work from the host and from inside the
+  box; on the host they enter the box themselves.
+- `just run` builds the release server and the web app, starts the server on the host and
+  prints a URL with an access token. Open it in your browser. Ctrl+C stops it.
+- Frontend work with hot reload, in two terminals:
+  1. `just run-dev` starts the server and admits the Vite origin (`--allow-origin`, development only).
+  2. `just web-dev` starts Vite inside the box. The box shares the host's network, so
+     `http://127.0.0.1:5173` works from the host browser. Open it with the token from step 1:
+     `http://127.0.0.1:5173/#t=<token>`. Vite forwards `/ws` to the server.
+- `just` alone lists every recipe. `just ci` runs the CI checks locally.
+- A shell in the box: `distrobox enter procpolis`.
+
+## VS Code
+
+- Install the clangd extension (`llvm-vs-code-extensions.vscode-clangd`) and disable the Microsoft
+  C/C++ IntelliSense engine for this workspace.
+- `.vscode/settings.json` points clangd to `tools/dev/clangd`, which runs clangd inside the box.
+  Paths match because your home directory is the same inside and outside.
+- clangd reads `build/dev/compile_commands.json`, so run `just build` once before opening C++
+  files.
+
+## The privileged spike (M0)
+
+`just spike-priv` proves the privileged path before M3 depends on it. It copies a small test
+binary to `/usr/local/libexec/procpolis/` (sudo), runs it four times as a transient systemd unit
+with `DynamicUser=yes` and different ambient capabilities, then removes it again. Each run
+reports whether it could list and read `/proc/1/fd`. The results are in
+[ADR 0012](adr/0012-dev-environment.md).
+
+## Privileged runs (from M3)
+
+`just sensor-up` installs the sensor to `/usr/local/libexec/procpolis/` (sudo, SELinux label
+`usr_t`) and starts it as a transient systemd unit with only the capabilities the current
+milestone needs. `just sensor-down` stops it; `journalctl -u procpolis-sensor-dev` shows its log.
