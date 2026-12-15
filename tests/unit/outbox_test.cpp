@@ -98,3 +98,24 @@ TEST_CASE("Outbox counts only what is still queued") {
     }
     CHECK(f.sent == "Kllllllllll");
 }
+
+TEST_CASE("Outbox finishes only after everything has been sent") {
+    Fixture f;
+    f.outbox->push_keyframe({message('K')});
+    f.outbox->push_live(shared('1'));
+    f.outbox->finish();
+    f.start_writer();
+    CHECK(f.sent == "K1.");
+    CHECK(f.requests == 0);
+}
+
+TEST_CASE("Outbox waits for a missing keyframe before it finishes") {
+    Fixture f;
+    f.start_writer();
+    f.outbox->finish();
+    f.drain();
+    CHECK(f.sent.empty());
+    f.outbox->push_keyframe({message('K'), message('k')});
+    f.drain();
+    CHECK(f.sent == "Kk.");
+}

@@ -53,6 +53,13 @@ void WorldStream::subscribe(std::shared_ptr<Outbox> outbox) {
     });
 }
 
+void WorldStream::finish(std::shared_ptr<Outbox> outbox) {
+    asio::post(ioc_, [this, outbox = std::move(outbox)] {
+        publish();
+        asio::post(outbox->executor(), [outbox] { outbox->finish(); });
+    });
+}
+
 void WorldStream::publish() {
     if (!world_.has_changes()) {
         return;

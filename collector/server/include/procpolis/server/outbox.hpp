@@ -38,9 +38,12 @@ public:
     void push_keyframe(std::vector<proto::Bytes> chunks);
     void push_live(SharedBytes frame);
 
-    /// The next message to send, or null after close().
+    /// The next message to send, or null at the end.
     boost::asio::awaitable<SharedBytes> next();
+    /// Ends at once. What is still queued is lost.
     void close();
+    /// Ends after everything has been sent, including a keyframe if one is missing.
+    void finish();
 
 private:
     struct Item {
@@ -58,6 +61,7 @@ private:
     bool behind_{true};
     bool keyframe_requested_{false};
     bool closed_{false};
+    bool finishing_{false};
 };
 
 } // namespace procpolis::server

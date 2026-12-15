@@ -18,6 +18,7 @@ add_executable(procpolis_unit_tests
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
+    unit/recorder_test.cpp
     unit/replay_test.cpp
     unit/static_files_test.cpp
     unit/token_test.cpp

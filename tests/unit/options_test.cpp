@@ -27,14 +27,15 @@ TEST_CASE("parse_options defaults") {
 }
 
 TEST_CASE("parse_options reads every option") {
-    const auto options =
-        parse({"--port", "0", "--web-root", "web/dist", "--allow-origin", "http://127.0.0.1:5173",
-               "--allow-origin", "http://localhost:5173", "--root", "/a", "--root", "/b"});
+    const auto options = parse({"--port", "0", "--web-root", "web/dist", "--allow-origin",
+                                "http://127.0.0.1:5173", "--allow-origin", "http://localhost:5173",
+                                "--root", "/a", "--root", "/b", "--record", "recordings/a.ppr"});
     REQUIRE(options.has_value());
     CHECK(options->port == 0);
     CHECK(options->web_root == "web/dist");
     CHECK(options->allow_origins.size() == 2);
     CHECK(options->roots.size() == 2);
+    CHECK(options->record == "recordings/a.ppr");
 }
 
 TEST_CASE("parse_options rejects bad input") {

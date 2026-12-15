@@ -45,6 +45,9 @@ asio::awaitable<SharedBytes> Outbox::next() {
             keyframe_requested_ = true;
             on_behind_(shared_from_this());
         }
+        if (finishing_ && !behind_) {
+            co_return nullptr;
+        }
         co_await wakeup_.async_wait(asio::as_tuple(asio::use_awaitable));
     }
     if (closed_) {
@@ -60,6 +63,11 @@ asio::awaitable<SharedBytes> Outbox::next() {
 
 void Outbox::close() {
     closed_ = true;
+    wakeup_.cancel();
+}
+
+void Outbox::finish() {
+    finishing_ = true;
     wakeup_.cancel();
 }
 

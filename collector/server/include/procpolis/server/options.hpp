@@ -17,6 +17,8 @@ struct Options {
     /// Directory trees to show. At least one, unless `help` is set.
     std::vector<std::filesystem::path> roots;
     std::vector<std::string> allow_origins;
+    /// A new file for the recording (ADR 0014).
+    std::optional<std::filesystem::path> record;
     bool help{false};
 };
 

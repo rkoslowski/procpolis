@@ -107,6 +107,14 @@ FsSource::FsSource(std::vector<FsRoot> roots, Sink sink)
     }
 }
 
+void FsSource::ignore(int fd) {
+    const auto stat = read_stat(fd, "");
+    if (!stat) {
+        throw std::system_error{stat.error(), "statx"};
+    }
+    ignored_ = stat->key;
+}
+
 ScanStats FsSource::scan(const std::stop_token& stop) {
     stop_ = stop;
     unwatched_.clear();
@@ -200,6 +208,9 @@ void FsSource::visit_one(const Pending& dir, Depth depth, model::Batch& batch, S
         if (!stat) {
             // A directory with r but without x lists names, yet hides what they are.
             listing.unreadable |= is_permission_error(stat.error());
+            continue;
+        }
+        if (stat->key == ignored_) {
             continue;
         }
         if (is_directory(*stat)) {
@@ -369,6 +380,9 @@ void FsSource::look_again(const Hints& hints) {
             continue;
         }
         auto stat = read_stat(dir.fd.get(), name);
+        if (stat && stat->key == ignored_) {
+            stat = std::unexpected{std::make_error_code(std::errc::no_such_file_or_directory)};
+        }
         if (!stat && !is_gone(stat.error())) {
             continue;
         }

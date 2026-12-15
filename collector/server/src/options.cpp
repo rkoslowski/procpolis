@@ -27,7 +27,8 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.help = true;
             continue;
         }
-        if (arg != "--port" && arg != "--root" && arg != "--web-root" && arg != "--allow-origin") {
+        if (arg != "--port" && arg != "--root" && arg != "--web-root" && arg != "--record" &&
+            arg != "--allow-origin") {
             return std::unexpected{std::format("unknown option: {}", arg)};
         }
         if (i + 1 == args.size()) {
@@ -44,6 +45,8 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.roots.emplace_back(value);
         } else if (arg == "--web-root") {
             options.web_root = std::filesystem::path{value};
+        } else if (arg == "--record") {
+            options.record = std::filesystem::path{value};
         } else {
             if (!is_loopback_origin(value)) {
                 return std::unexpected{std::format(
@@ -61,11 +64,16 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
 
 std::string_view usage() noexcept {
     return "usage: procpolis-server --root DIR... [--port N] [--web-root DIR]\n"
-           "                        [--allow-origin ORIGIN]...\n"
+           "                        [--record FILE] [--allow-origin ORIGIN]...\n"
            "\n"
            "  --root DIR             show this directory tree; repeat it for several trees\n"
            "  --port N               listen on 127.0.0.1:N (default 7407, 0 = any free port)\n"
            "  --web-root DIR         serve the built web app from DIR (e.g. web/dist)\n"
+           "  --record FILE          also write everything the browser gets to FILE, which must "
+           "not\n"
+           "                         exist yet; it contains the names of all your files, so treat "
+           "it\n"
+           "                         as private. FILE itself does not appear in the city\n"
            "  --allow-origin ORIGIN  also accept WebSocket clients from ORIGIN, for the Vite dev\n"
            "                         server; loopback origins only (development only)\n"
            "  -h, --help             show this help\n";

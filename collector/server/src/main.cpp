@@ -5,12 +5,14 @@
 // stderr and never contain the token.
 
 #include <procpolis/server/options.hpp>
+#include <procpolis/server/recorder.hpp>
 #include <procpolis/server/server.hpp>
 #include <procpolis/server/world_stream.hpp>
 
 #include <procpolis/common/files.hpp>
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/token.hpp>
+#include <procpolis/record/snapshot.hpp>
 #include <procpolis/sources/fs_source.hpp>
 #include <procpolis/sources/mounts.hpp>
 
@@ -27,6 +29,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <print>
@@ -67,9 +70,10 @@ void rethrow(const std::exception_ptr& error) {
     }
 }
 
-/// Reads mounts and files once, then follows changes until `loop` is stopped.
+/// Reads mounts and files once, calls `on_scanned`, then follows changes until `loop` is stopped.
 void run_sources(sources::MountSource& mounts, sources::FsSource& source,
-                 boost::asio::io_context& loop, const std::stop_token& stop) {
+                 boost::asio::io_context& loop, const std::function<void()>& on_scanned,
+                 const std::stop_token& stop) {
     mounts.read();
     boost::asio::co_spawn(loop, mounts.follow(), rethrow);
     boost::asio::co_spawn(loop, mounts.refresh(), rethrow);
@@ -81,6 +85,7 @@ void run_sources(sources::MountSource& mounts, sources::FsSource& source,
     // Counts only, no paths: they are personal data (CLAUDE.md).
     common::log_info("scanned {} directories in {} ms ({} without permission, {} failed)",
                      stats.directories, elapsed.count(), stats.unreadable, stats.failed);
+    on_scanned();
     boost::asio::co_spawn(loop, source.follow(), rethrow);
     loop.run();
 }
@@ -130,6 +135,18 @@ int run(std::span<const std::string_view> args) {
     sources::MountSource mounts{sink};
     sources::FsSource source{std::move(*roots), sink};
 
+    std::optional<server::Recorder> recorder;
+    if (options->record) {
+        auto file = common::create_private_file(*options->record);
+        if (!file) {
+            std::println(stderr, "procpolis-server: --record {}: {}", options->record->string(),
+                         file.error().message());
+            return 2;
+        }
+        source.ignore(file->get());
+        recorder.emplace(std::move(*file), stream);
+    }
+
     boost::asio::io_context ioc{1};
     server::ServerConfig config;
     config.port = options->port;
@@ -176,19 +193,37 @@ int run(std::span<const std::string_view> args) {
             const std::scoped_lock lock{failure_mutex};
             failure = std::current_exception();
             ioc.stop();
+            if (recorder) {
+                recorder->stop(); // the stream may be dead, so finish() could wait forever
+            }
         }
     };
     {
         const auto keep_running = boost::asio::make_work_guard(model_loop);
         const std::jthread model_thread{[&] { guarded([&] { model_loop.run(); }); }};
+        std::jthread record_thread;
+        if (recorder) {
+            record_thread = std::jthread{[&] { guarded([&] { recorder->run(); }); }};
+        }
+        const auto on_scanned = [&] {
+            if (recorder) {
+                recorder->start(); // only now, so that it begins with the whole city
+            }
+        };
         std::jthread fs_thread{[&](const std::stop_token& stop) {
-            guarded([&] { run_sources(mounts, source, fs_loop, stop); });
+            guarded([&] { run_sources(mounts, source, fs_loop, on_scanned, stop); });
         }};
         ioc.run();
+        // In the direction of the data, so that everything seen so far is still recorded.
         fs_thread.request_stop();
         fs_loop.stop();
+        fs_thread.join();
+        if (recorder) {
+            recorder->finish();
+            record_thread.join();
+        }
         model_loop.stop();
-    } // joins both threads
+    } // joins the model thread
 
     if (token_file) {
         std::error_code ignored;
@@ -196,6 +231,13 @@ int run(std::span<const std::string_view> args) {
     }
     if (failure) {
         std::rethrow_exception(failure);
+    }
+    if (recorder) {
+        const model::World& world = stream.world();
+        common::log_info("recording finished, state {:016x} (compare with procpolis-inspect)",
+                         record::state_hash({.entities = world.entities(),
+                                             .coverage = world.coverage(),
+                                             .mounts = world.mounts()}));
     }
     return 0;
 }

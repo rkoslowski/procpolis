@@ -13,6 +13,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <set>
 #include <span>
 #include <stop_token>
@@ -55,6 +56,10 @@ public:
 
     /// Throws std::system_error if the kernel refuses an inotify instance.
     FsSource(std::vector<FsRoot> roots, Sink sink);
+
+    /// Treats the file behind `fd` as if it didn't exist. For our own recording: each change in it
+    /// would be recorded, which changes it again. Call it before scan(). Throws std::system_error.
+    void ignore(int fd);
 
     /// Reads all roots and starts watching them. Blocks until done, or until `stop` is requested.
     /// Also recovers from lost events: directories that are watched already stay watched.
@@ -111,6 +116,7 @@ private:
     std::vector<FsRoot> roots_;
     Sink sink_;
     std::stop_token stop_;
+    std::optional<model::FileKey> ignored_;
     common::UniqueFd inotify_;
     std::size_t max_watched_;
     // A node map: references to its elements survive insertions.

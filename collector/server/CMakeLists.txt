@@ -3,6 +3,7 @@ add_library(procpolis_server_lib
     src/http_policy.cpp
     src/options.cpp
     src/outbox.cpp
+    src/recorder.cpp
     src/server.cpp
     src/static_files.cpp
     src/world_stream.cpp)
@@ -15,4 +16,5 @@ target_link_libraries(procpolis_server_lib
 target_compile_definitions(procpolis_server_lib PUBLIC BOOST_ASIO_NO_DEPRECATED)
 
 add_executable(procpolis-server src/main.cpp)
-target_link_libraries(procpolis-server PRIVATE procpolis::server_lib procpolis::sources)
+target_link_libraries(procpolis-server PRIVATE
+    procpolis::server_lib procpolis::sources procpolis::record)
