@@ -45,7 +45,10 @@ export class WebSocketSource implements StreamSource {
       }
     });
     socket.addEventListener('close', (event) => {
-      sink.onClose(describeClose(event));
+      // After stop() the caller has shown its own reason, which this one would replace.
+      if (this.socket === socket) {
+        sink.onClose(describeClose(event));
+      }
     });
     this.socket = socket;
   }
