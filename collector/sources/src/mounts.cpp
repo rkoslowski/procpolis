@@ -1,6 +1,7 @@
 #include <procpolis/sources/mounts.hpp>
 
 #include "fs_ops.hpp"
+#include "text.hpp"
 
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/parse.hpp>
@@ -34,29 +35,6 @@ constexpr const char* kMountInfo = "/proc/self/mountinfo";
 
 /// How often free space is read again. The kernel doesn't report when it changes.
 constexpr std::chrono::seconds kUsageInterval{10};
-
-constexpr bool is_octal(char c) {
-    return c >= '0' && c <= '7';
-}
-
-/// Undoes the kernel's escaping: a space, tab, newline or backslash in a path is written as a
-/// backslash and three octal digits, because spaces separate the fields.
-std::string unescape(std::string_view field) {
-    std::string result;
-    result.reserve(field.size());
-    while (!field.empty()) {
-        if (field.size() >= 4 && field[0] == '\\' &&
-            std::ranges::all_of(field.substr(1, 3), is_octal)) {
-            const int value = (field[1] - '0') * 64 + (field[2] - '0') * 8 + (field[3] - '0');
-            result += static_cast<char>(value);
-            field.remove_prefix(4);
-        } else {
-            result += field.front();
-            field.remove_prefix(1);
-        }
-    }
-    return result;
-}
 
 bool is_read_only(std::string_view options) {
     return options == "ro" || options.starts_with("ro,");
