@@ -104,6 +104,10 @@ fuzz target="client_message" seconds="60": (build "fuzz" ("fuzz_" + target))
     mkdir -p build/fuzz/corpus/{{ target }}
     {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=16384 build/fuzz/corpus/{{ target }} tests/fixtures
 
+# Run every fuzz target, one after the other
+fuzz-all seconds="60":
+    for target in tests/fuzz/*.cpp; do just fuzz "$(basename "$target" .cpp)" {{ seconds }}; done
+
 # flatc and the flatbuffers npm runtime must share a major version (ADR 0004)
 check-versions:
     #!/usr/bin/env bash
