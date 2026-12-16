@@ -24,6 +24,7 @@ public:
         std::filesystem::create_directories(file.parent_path());
         std::filesystem::create_symlink(target, file);
     }
+    [[nodiscard]] std::filesystem::path path(const std::string& path) const { return dir_ / path; }
     [[nodiscard]] sources::SystemRoot root() const { return sources::SystemRoot{dir_.path()}; }
 
 private:

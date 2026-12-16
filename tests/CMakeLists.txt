@@ -21,6 +21,7 @@ add_executable(procpolis_unit_tests
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
+    unit/processes_test.cpp
     unit/recorder_test.cpp
     unit/replay_test.cpp
     unit/static_files_test.cpp
@@ -56,5 +57,6 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(facts procpolis::sources)
     procpolis_fuzz_target(inotify_events procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
+    procpolis_fuzz_target(process_files procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)
 endif()

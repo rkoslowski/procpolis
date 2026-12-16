@@ -16,6 +16,7 @@
 #include <procpolis/sources/facts.hpp>
 #include <procpolis/sources/fs_source.hpp>
 #include <procpolis/sources/mounts.hpp>
+#include <procpolis/sources/processes.hpp>
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/executor_work_guard.hpp>
@@ -68,6 +69,8 @@ void raise_descriptor_limit() {
 /// How often facts are read (ADR 0015).
 constexpr std::chrono::seconds kVitalInterval{1};
 constexpr std::chrono::seconds kSlowInterval{10};
+/// How often all processes are looked at (ADR 0017).
+constexpr std::chrono::milliseconds kProcessInterval{500};
 
 void rethrow(const std::exception_ptr& error) {
     if (error) {
@@ -131,8 +134,8 @@ int run(std::span<const std::string_view> args) {
     }
     raise_descriptor_limit();
 
-    // One thread each for the network, the world model and the filesystem (ADR 0005, ADR 0013), and
-    // two for facts (ADR 0015).
+    // One thread each for the network, the world model, the filesystem (ADR 0005, ADR 0013) and the
+    // processes (ADR 0017), and two for facts (ADR 0015).
     // They share nothing and talk only by posting work to each other's io_context.
     boost::asio::io_context model_loop{1};
     boost::asio::io_context fs_loop{1};
@@ -227,15 +230,20 @@ int run(std::span<const std::string_view> args) {
         };
         std::jthread vital_thread = follow(sources::vital_facts(), kVitalInterval);
         std::jthread slow_thread = follow(sources::slow_facts(), kSlowInterval);
+        std::jthread process_thread{[&](const std::stop_token& stop) {
+            guarded([&] { sources::follow_processes(system, kProcessInterval, sink, stop); });
+        }};
         ioc.run();
         // In the direction of the data, so that everything seen so far is still recorded.
         fs_thread.request_stop();
         vital_thread.request_stop();
         slow_thread.request_stop();
+        process_thread.request_stop();
         fs_loop.stop();
         fs_thread.join();
         vital_thread.join();
         slow_thread.join();
+        process_thread.join();
         if (recorder) {
             recorder->finish();
             record_thread.join();

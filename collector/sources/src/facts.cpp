@@ -1,15 +1,14 @@
 #include <procpolis/sources/facts.hpp>
 
 #include "kernel_facts.hpp"
+#include "repeat.hpp"
 
 #include <unistd.h>
 
 #include <array>
-#include <condition_variable>
 #include <cstdint>
 #include <format>
 #include <map>
-#include <mutex>
 #include <string>
 #include <utility>
 
@@ -281,12 +280,7 @@ proto::Facts read_facts(const SystemRoot& root, const FactReader& reader) {
 void follow_facts(const SystemRoot& root, std::span<const FactReader> readers,
                   std::chrono::milliseconds interval, const std::function<void(model::Batch)>& sink,
                   const std::stop_token& stop) {
-    // Nobody ever notifies this condition variable. It is here because its wait ends at once when a
-    // stop is requested, which sleep_for would not.
-    std::mutex mutex;
-    std::condition_variable_any wake;
-    auto next = std::chrono::steady_clock::now();
-    while (!stop.stop_requested()) {
+    repeat(interval, stop, [&] {
         for (const FactReader& reader : readers) {
             model::Batch batch;
             batch.facts.push_back(read_facts(root, reader));
@@ -295,11 +289,7 @@ void follow_facts(const SystemRoot& root, std::span<const FactReader> readers,
                 return;
             }
         }
-        // Always a whole interval later, even if reading took longer than one.
-        next = std::max(next + interval, std::chrono::steady_clock::now());
-        std::unique_lock lock{mutex};
-        wake.wait_until(lock, stop, next, [] { return false; });
-    }
+    });
 }
 
 } // namespace procpolis::sources

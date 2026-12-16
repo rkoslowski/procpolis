@@ -1,0 +1,184 @@
+#include <procpolis/sources/processes.hpp>
+
+#include "fs_ops.hpp"
+#include "repeat.hpp"
+
+#include <procpolis/common/parse.hpp>
+#include <procpolis/common/unique_fd.hpp>
+#include <procpolis/sources/process_parsers.hpp>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstddef>
+#include <span>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace procpolis::sources {
+
+using common::Result;
+using common::UniqueFd;
+
+namespace {
+
+/// Details are read in every tenth pass, and not for everyone in the same one.
+constexpr std::uint64_t kDetailPasses = 10;
+
+/// Longer command lines are cut off. Browsers are started with some of 2,000 bytes, and the kernel
+/// allows 2 MB.
+constexpr std::size_t kMaxCommand = 4096;
+
+/// Reads the beginning of a file in /proc, which is all of it if it is shorter than the buffer.
+std::string_view read_start(const UniqueFd& fd, std::span<char> buffer) {
+    const ssize_t count = ::pread(fd.get(), buffer.data(), buffer.size(), 0);
+    return {buffer.data(), static_cast<std::size_t>(std::max<ssize_t>(count, 0))};
+}
+
+Result<std::string> read_link(int dir, const char* name) {
+    std::array<char, PATH_MAX> target{};
+    const ssize_t length = ::readlinkat(dir, name, target.data(), target.size());
+    if (length < 0) {
+        return common::fail_errno();
+    }
+    return std::string{target.data(), static_cast<std::size_t>(length)};
+}
+
+/// Reads /proc/PID/exe, which looks like a symlink but leads straight to the file. So it works for
+/// files that are deleted, or that only exist inside a container.
+void read_program(int dir, model::ProcessSighting& sighting, proto::ProcessInfo& info) {
+    auto path = read_link(dir, "exe");
+    if (!path) {
+        if (is_permission_error(path.error())) {
+            info.flags |= proto::ProcessFlags::Hidden;
+        }
+        return;
+    }
+    info.exe = std::move(*path);
+    // The kernel's way to say it. Not st_nlink == 0: some filesystems don't count links, and a
+    // deleted file can have another name elsewhere. A file that is really called that raises a
+    // false alarm, and nothing more.
+    constexpr std::string_view kMark = " (deleted)";
+    if (info.exe.ends_with(kMark)) {
+        info.flags |= proto::ProcessFlags::ProgramDeleted;
+        info.exe.resize(info.exe.size() - kMark.size());
+    }
+    struct statx file{};
+    if (::statx(dir, "exe", AT_NO_AUTOMOUNT, STATX_INO | STATX_BTIME, &file) == 0) {
+        sighting.program = key_of(file);
+    }
+}
+
+} // namespace
+
+Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t pid) {
+    static const auto ticks_per_second = static_cast<double>(::sysconf(_SC_CLK_TCK));
+    static const auto page_size = static_cast<double>(::sysconf(_SC_PAGESIZE));
+
+    std::array<char, 1024> buffer{}; // the name has at most 64 bytes, and there are 50 numbers
+    Known& known = known_[pid];
+    auto stat = parse_process_stat(read_start(known.stat, buffer));
+    const bool is_new = !stat;
+    if (is_new) {
+        known.dir.reset(
+            ::openat(proc, std::to_string(pid).c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+        if (!known.dir) {
+            return common::fail_errno();
+        }
+        known.stat.reset(::openat(known.dir.get(), "stat", O_RDONLY | O_CLOEXEC));
+        if (!known.stat) {
+            return common::fail_errno();
+        }
+        stat = parse_process_stat(read_start(known.stat, buffer));
+        if (!stat) {
+            return std::unexpected{std::make_error_code(std::errc::no_such_process)};
+        }
+    }
+    known.seen = passes_;
+    model::ProcessSighting sighting{
+        .pid = pid,
+        .started = static_cast<double>(stat->started) / ticks_per_second,
+        .parent_pid = stat->parent,
+        .usage = {.user = static_cast<double>(stat->user) / ticks_per_second,
+                  .system = static_cast<double>(stat->system) / ticks_per_second,
+                  .memory = static_cast<double>(stat->memory_pages) * page_size,
+                  .threads = stat->threads,
+                  .state = stat->state},
+        .info = {},
+        .program = {}};
+
+    const bool is_renamed = known.name != stat->name;
+    // One that has ended, but whose parent hasn't asked how, has no details any more. What was
+    // known about it is worth more than nothing.
+    const bool has_ended = stat->state == 'Z' && !is_new;
+    if (has_ended || (!is_new && !is_renamed && (passes_ + pid) % kDetailPasses != 0)) {
+        return sighting;
+    }
+    known.name = stat->name;
+
+    auto& info = sighting.info.emplace();
+    info.name = stat->name;
+    if (stat->is_kernel_thread) {
+        info.flags |= proto::ProcessFlags::KernelThread;
+        return sighting;
+    }
+    read_program(known.dir.get(), sighting, info);
+    // shortcut: this reads the memory of the process and waits for a lock on it, so a process that
+    // is stuck in the kernel can block it, as it blocks ps; if that happens, read it elsewhere.
+    std::array<char, kMaxCommand> command{};
+    const UniqueFd cmdline{::openat(known.dir.get(), "cmdline", O_RDONLY | O_CLOEXEC)};
+    info.command = read_start(cmdline, command);
+    info.cwd = read_link(known.dir.get(), "cwd").value_or("");
+    info.root = read_link(known.dir.get(), "root").value_or("");
+    return sighting;
+}
+
+Result<model::ProcessPass> ProcessSource::read() {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    model::ProcessPass pass{.read_ns = static_cast<std::uint64_t>(
+                                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()),
+                            .processes = {}};
+    ++passes_;
+    const auto proc = system_.open("proc", O_RDONLY | O_DIRECTORY);
+    const auto names = proc.and_then([](const UniqueFd& fd) { return read_names(fd.get()); });
+    if (!names) {
+        return std::unexpected{names.error()};
+    }
+    for (const auto& name : *names) {
+        // The other names in /proc are words.
+        const auto pid = common::parse_decimal<std::uint32_t>(name);
+        if (!pid) {
+            continue;
+        }
+        auto sighting = read_one(proc->get(), *pid);
+        if (sighting) {
+            pass.processes.push_back(std::move(*sighting));
+        } else if (const auto& error = sighting.error(); !is_gone(error) &&
+                                                         !is_permission_error(error) &&
+                                                         error != std::errc::no_such_process) {
+            return std::unexpected{error};
+        }
+    }
+    boost::unordered::erase_if(known_,
+                               [&](const auto& item) { return item.second.seen != passes_; });
+    return pass;
+}
+
+void follow_processes(const SystemRoot& system, std::chrono::milliseconds interval,
+                      const std::function<void(model::Batch)>& sink, const std::stop_token& stop) {
+    ProcessSource source{system};
+    repeat(interval, stop, [&] {
+        if (auto pass = source.read()) {
+            model::Batch batch;
+            batch.processes = std::move(*pass);
+            sink(std::move(batch));
+        }
+    });
+}
+
+} // namespace procpolis::sources

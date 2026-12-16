@@ -6,12 +6,17 @@
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/model/observation.hpp>
 
+#include <sys/stat.h>
+
 #include <cstdint>
 #include <string>
 #include <system_error>
 #include <vector>
 
 namespace procpolis::sources {
+
+/// What identifies the inode that statx() described, if it was asked for STATX_BTIME.
+[[nodiscard]] model::FileKey key_of(const struct statx& stx);
 
 struct Stat {
     model::FileKey key;

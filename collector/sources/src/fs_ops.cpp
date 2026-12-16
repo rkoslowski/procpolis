@@ -130,6 +130,15 @@ Result<std::string> read_all(int fd) {
     }
 }
 
+model::FileKey key_of(const struct statx& stx) {
+    constexpr std::int64_t kNanosPerSecond = 1'000'000'000;
+    return {.dev = ::gnu_dev_makedev(stx.stx_dev_major, stx.stx_dev_minor),
+            .ino = stx.stx_ino,
+            .birth_ns = (stx.stx_mask & STATX_BTIME) != 0
+                            ? stx.stx_btime.tv_sec * kNanosPerSecond + stx.stx_btime.tv_nsec
+                            : 0};
+}
+
 Result<Stat> read_stat(int dir_fd, const std::string& name) {
     struct statx stx{};
     // Look at symlinks themselves, and don't trigger an automount just by looking.
@@ -138,14 +147,9 @@ Result<Stat> read_stat(int dir_fd, const std::string& name) {
     if (::statx(dir_fd, name.c_str(), kFlags, kMask, &stx) != 0) {
         return common::fail_errno();
     }
-    constexpr std::int64_t kNanosPerSecond = 1'000'000'000;
     constexpr double kBytesPerBlock = 512; // fixed by the statx ABI, whatever the filesystem uses
     Stat result;
-    result.key = {.dev = ::gnu_dev_makedev(stx.stx_dev_major, stx.stx_dev_minor),
-                  .ino = stx.stx_ino,
-                  .birth_ns = (stx.stx_mask & STATX_BTIME) != 0
-                                  ? stx.stx_btime.tv_sec * kNanosPerSecond + stx.stx_btime.tv_nsec
-                                  : 0};
+    result.key = key_of(stx);
     result.meta = {.kind = S_ISDIR(stx.stx_mode) ? proto::EntityKind::Dir : proto::EntityKind::File,
                    .attrs = attributes(stx.stx_attributes),
                    .mode = stx.stx_mode,
