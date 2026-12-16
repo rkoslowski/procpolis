@@ -10,10 +10,11 @@ import {
   type Check,
   type Mark,
 } from '../store/security';
-import { formatFact, formatSize } from '../ui/format';
+import { formatCount, formatFact, formatSize } from '../ui/format';
+import type { Crowd } from './people';
 
-// Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. What no
-// quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
+// Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
+// also have a square for processes without a building of their own (ADR 0017). What no quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
 // buildings stand is decided in civic-layout.ts. Pure TypeScript, no DOM and no Three.js.
 
 /** A state that has a meaning, or how hot or busy something is, from 0 to 1. */
@@ -43,8 +44,11 @@ export interface GroupedFact extends Fact {
 /** Buildings that belong together. */
 export interface Section {
   readonly name: string;
+  readonly about?: string;
   readonly buildings: readonly Building[];
-  /** How much ground it gets. By default, as much as it has buildings. */
+  /** IDs of the processes that stand here. Only in a section without buildings. */
+  readonly people?: readonly number[];
+  /** How much ground it gets. By default, as much as it has buildings or people. */
   readonly weight?: number;
   /** The buildings stand along the edge of the quarter, as towers of its wall. */
   readonly isWall?: boolean;
@@ -544,7 +548,7 @@ function weatherStation(desk: Desk): Quarter {
   };
 }
 
-function citadel(desk: Desk): Quarter {
+function citadel(desk: Desk, crowd: Crowd): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
@@ -649,6 +653,14 @@ function citadel(desk: Desk): Quarter {
       { name: 'Guards', buildings: guards, weight: 15 },
       { name: 'Shields for the processor', buildings: shields },
       { name: 'Repairs', buildings: repairs },
+      {
+        name: 'Staff',
+        about:
+          'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for.',
+        buildings: [],
+        people: crowd.staff,
+        weight: crowd.staff.length > 0 ? 90 : 0,
+      },
     ],
   };
 }
@@ -690,6 +702,37 @@ function shipyard(desk: Desk): Quarter {
   };
 }
 
+function guestHouse(_desk: Desk, { hidden, homeless, foreign }: Crowd): Quarter {
+  const square = (name: string, about: string, people: readonly number[]): Section => ({
+    name,
+    about,
+    buildings: [],
+    people,
+  });
+  return {
+    name: 'Guest house',
+    about: 'Running programs whose file has no building in the city.',
+    summary: `${formatCount(hidden.length + homeless.length + foreign.length)} processes`,
+    sections: [
+      square(
+        'From elsewhere',
+        'Their program is inside a container, or in a folder that the city doesn’t show.',
+        foreign,
+      ),
+      square(
+        'Hidden',
+        'The kernel doesn’t tell us which program they run, because they belong to another user.',
+        hidden,
+      ),
+      square(
+        'Program deleted',
+        'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
+        homeless,
+      ),
+    ],
+  };
+}
+
 /** Facts that nobody has made a plan for. They get a plain building each. */
 function unsorted(desk: Desk): Quarter {
   const buildings = desk.rest().map(({ group, item, facts }) =>
@@ -710,15 +753,28 @@ function unsorted(desk: Desk): Quarter {
   };
 }
 
-/** All quarters with at least one building, from west to east. */
-export function planQuarters(store: FactStore): Quarter[] {
+const NOBODY: Crowd = { atHome: new Map(), staff: [], hidden: [], homeless: [], foreign: [] };
+
+/** All quarters with at least one building or inhabitant, from west to east. */
+export function planQuarters(store: FactStore, crowd = NOBODY): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
-  return [powerStation, bellTower, citadel, reservoir, weatherStation, shipyard, unsorted]
-    .map((plan) => plan(desk))
+  return [
+    powerStation,
+    bellTower,
+    citadel,
+    reservoir,
+    weatherStation,
+    shipyard,
+    guestHouse,
+    unsorted,
+  ]
+    .map((plan) => plan(desk, crowd))
     .map((quarter) => ({
       ...quarter,
-      sections: quarter.sections.filter(({ buildings }) => buildings.length > 0),
+      sections: quarter.sections.filter(
+        ({ buildings, people }) => buildings.length > 0 || (people?.length ?? 0) > 0,
+      ),
     }))
     .filter(({ sections }) => sections.length > 0);
 }
