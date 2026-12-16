@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ public:
 
     [[nodiscard]] bool has_changes() const noexcept {
         return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_ ||
-               !dirty_facts_.empty();
+               !dirty_facts_.empty() || usage_changed_;
     }
 
     /// Everything that changed since the last call. The names point into the model, as above.
@@ -68,8 +69,32 @@ private:
         bool announced{false};
     };
 
+    struct Process {
+        /// `parent` and `program` are what clients were told last. links_of() knows better.
+        proto::ProcessEntity entity;
+        std::uint32_t parent_pid{};
+        std::optional<FileKey> program;
+        proto::Usage usage;
+        bool dirty{false};
+        bool usage_dirty{false};
+        bool announced{false};
+        /// It was in the latest pass.
+        bool seen{false};
+    };
+    struct Links {
+        std::uint32_t parent{};
+        std::uint32_t program{};
+    };
+
     void apply(Listing listing);
     void apply(proto::Facts facts);
+    void apply(ProcessPass pass);
+    /// The entities that a process refers to right now. Looked up each time instead of kept up to
+    /// date: for some hundred processes that takes microseconds, and it can't become stale when a
+    /// file is replaced or a parent ends.
+    [[nodiscard]] Links links_of(const Process& process) const;
+    void take_processes(proto::Delta& delta);
+    [[nodiscard]] std::uint32_t next_id();
     /// Makes `place` refer to the inode in `entry`, whatever it referred to before.
     void link(Place place, const FileKey& key, const proto::FsMeta& meta);
     void unlink(Row dir, const std::string& name);
@@ -98,6 +123,12 @@ private:
     std::vector<proto::Facts> facts_;
     /// Names of those that changed.
     boost::container::flat_set<std::string> dirty_facts_;
+
+    boost::unordered_flat_map<std::uint32_t, Process> process_by_pid_;
+    std::vector<std::uint32_t> ended_;
+    /// When the latest pass began. Nothing before the first one.
+    std::optional<std::uint64_t> usage_ns_;
+    bool usage_changed_{false};
 };
 
 } // namespace procpolis::model

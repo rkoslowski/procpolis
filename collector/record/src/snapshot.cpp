@@ -68,6 +68,22 @@ std::string line(const proto::FsEntity& entity) {
     return result += '\n';
 }
 
+std::string line(const proto::ProcessEntity& process) {
+    const proto::ProcessInfo& info = process.info;
+    return std::format("process {} parent={} program={} pid={} started={} flags={} {} command={} "
+                       "exe={} cwd={} root={}\n",
+                       process.id, process.parent, process.program, process.pid,
+                       decimal(process.started), std::to_underlying(info.flags), quote(info.name),
+                       quote(info.command), quote(info.exe), quote(info.cwd), quote(info.root));
+}
+
+std::string line(const proto::UsageEntry& entry) {
+    const proto::Usage& usage = entry.usage;
+    return std::format("usage {} user={} system={} memory={} threads={} state={}\n", entry.id,
+                       decimal(usage.user), decimal(usage.system), whole(usage.memory),
+                       usage.threads, quote({&usage.state, 1}));
+}
+
 std::string line(const proto::Facts& group, const proto::FactEntry& fact) {
     return std::format("fact {} {} {} {} unit={} counter={:d}\n", quote(group.name),
                        quote(fact.item), quote(fact.key),
@@ -93,6 +109,17 @@ void write_canonical(proto::Snapshot snapshot, const std::function<void(std::str
     std::ranges::sort(snapshot.entities, {}, &proto::FsEntity::id);
     for (const proto::FsEntity& entity : snapshot.entities) {
         sink(line(entity));
+    }
+    std::ranges::sort(snapshot.processes, {}, &proto::ProcessEntity::id);
+    for (const proto::ProcessEntity& process : snapshot.processes) {
+        sink(line(process));
+    }
+    if (snapshot.usage) {
+        sink(std::format("usage read={}\n", snapshot.usage->read_ns));
+        std::ranges::sort(snapshot.usage->entries, {}, &proto::UsageEntry::id);
+        for (const proto::UsageEntry& entry : snapshot.usage->entries) {
+            sink(line(entry));
+        }
     }
 }
 

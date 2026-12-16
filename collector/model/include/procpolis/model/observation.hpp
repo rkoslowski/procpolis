@@ -59,6 +59,24 @@ struct Listing {
     std::vector<Entry> entries;
 };
 
+/// One process, as a pass over /proc found it. PID and start time identify it.
+struct ProcessSighting {
+    std::uint32_t pid{};
+    double started{};
+    std::uint32_t parent_pid{};
+    proto::Usage usage;
+    /// Nothing if it was not read in this pass: what the model knows still stands.
+    std::optional<proto::ProcessInfo> info;
+    /// The file it runs. Read together with `info`.
+    std::optional<FileKey> program;
+};
+
+/// Every process there was at one moment. Those the model knows but the pass lacks have ended.
+struct ProcessPass {
+    std::uint64_t read_ns{};
+    std::vector<ProcessSighting> processes;
+};
+
 /// Observations that belong together. The model shows all of them or none, so a rename (one name
 /// gone, another one found) is never visible half done.
 struct Batch {
@@ -70,6 +88,7 @@ struct Batch {
     std::optional<std::vector<proto::MountEntry>> mounts;
     /// Each one replaces the facts with the same name.
     std::vector<proto::Facts> facts;
+    std::optional<ProcessPass> processes;
 };
 
 } // namespace procpolis::model

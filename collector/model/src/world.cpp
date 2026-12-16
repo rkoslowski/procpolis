@@ -40,6 +40,9 @@ void World::apply(Batch batch) {
     for (proto::Facts& facts : batch.facts) {
         apply(std::move(facts));
     }
+    if (batch.processes) {
+        apply(std::move(*batch.processes));
+    }
     // Only now, after the whole batch: an entity without a name in the middle of it may just be
     // moving.
     delete_orphans();
@@ -59,6 +62,71 @@ void World::apply(proto::Facts facts) {
     } else {
         facts_.insert(place, std::move(facts));
     }
+}
+
+void World::apply(ProcessPass pass) {
+    const auto end = [&](const Process& process) {
+        if (process.announced) {
+            ended_.push_back(process.entity.id);
+        }
+    };
+    for (ProcessSighting& sighting : pass.processes) {
+        auto known = process_by_pid_.find(sighting.pid);
+        if (known != process_by_pid_.end() && known->second.entity.started != sighting.started) {
+            end(known->second); // and the kernel has used its PID again
+            process_by_pid_.erase(known);
+            known = process_by_pid_.end();
+        }
+        if (known == process_by_pid_.end()) {
+            if (!sighting.info) {
+                continue; // it ended before anyone could have a look
+            }
+            known = process_by_pid_.try_emplace(sighting.pid).first;
+            known->second.entity.id = next_id();
+            known->second.entity.pid = sighting.pid;
+            known->second.entity.started = sighting.started;
+            known->second.dirty = true;
+            known->second.usage_dirty = true;
+        }
+        Process& process = known->second;
+        process.seen = true;
+        process.parent_pid = sighting.parent_pid;
+        if (process.usage != sighting.usage) {
+            process.usage = sighting.usage;
+            process.usage_dirty = true;
+        }
+        if (sighting.info) {
+            process.program = sighting.program;
+            if (process.entity.info != *sighting.info) {
+                process.entity.info = std::move(*sighting.info);
+                process.dirty = true;
+            }
+        }
+    }
+    boost::unordered::erase_if(process_by_pid_, [&](auto& item) {
+        const bool gone = !std::exchange(item.second.seen, false);
+        if (gone) {
+            end(item.second);
+        }
+        return gone;
+    });
+    // Even if no process used anything: that is news about those that did before.
+    usage_ns_ = pass.read_ns;
+    usage_changed_ = true;
+}
+
+World::Links World::links_of(const Process& process) const {
+    Links links;
+    if (const auto parent = process_by_pid_.find(process.parent_pid);
+        parent != process_by_pid_.end()) {
+        links.parent = parent->second.entity.id;
+    }
+    if (process.program) {
+        if (const auto file = row_by_key_.find(*process.program); file != row_by_key_.end()) {
+            links.program = entities_[file->second].id;
+        }
+    }
+    return links;
 }
 
 void World::apply(Listing listing) {
@@ -133,9 +201,7 @@ World::Row World::find_or_add(const FileKey& key, const proto::FsMeta& meta) {
         set_meta(found->second, meta);
         return found->second;
     }
-    if (last_id_ == std::numeric_limits<std::uint32_t>::max()) {
-        throw std::length_error("procpolis: out of entity IDs");
-    }
+    const std::uint32_t id = next_id();
     Row row = 0;
     if (free_rows_.empty()) {
         row = static_cast<Row>(entities_.size());
@@ -146,7 +212,7 @@ World::Row World::find_or_add(const FileKey& key, const proto::FsMeta& meta) {
     }
     found->second = row;
     Entity& entity = entities_[row];
-    entity.id = ++last_id_;
+    entity.id = id;
     entity.key = key;
     entity.meta = meta;
     if (meta.kind == proto::EntityKind::Dir) {
@@ -155,6 +221,13 @@ World::Row World::find_or_add(const FileKey& key, const proto::FsMeta& meta) {
     // Without a name it would never be deleted, should link() turn the observation down.
     orphans_.push_back(row);
     return row;
+}
+
+std::uint32_t World::next_id() {
+    if (last_id_ == std::numeric_limits<std::uint32_t>::max()) {
+        throw std::length_error("procpolis: out of entity IDs");
+    }
+    return ++last_id_;
 }
 
 void World::set_meta(Row row, proto::FsMeta meta) {
@@ -234,12 +307,26 @@ proto::FsEntity World::describe(const Entity& entity) const {
 }
 
 proto::Snapshot World::snapshot() const {
-    proto::Snapshot result{
-        .entities = {}, .coverage = coverage_, .mounts = mounts_, .facts = facts_};
+    proto::Snapshot result{.entities = {},
+                           .coverage = coverage_,
+                           .mounts = mounts_,
+                           .facts = facts_,
+                           .processes = {},
+                           .usage = {}};
     result.entities.reserve(size());
     for (const Entity& entity : entities_) {
         if (entity.id != 0) {
             result.entities.push_back(describe(entity));
+        }
+    }
+    if (usage_ns_) {
+        auto& usage = result.usage.emplace(proto::UsagePass{.read_ns = *usage_ns_, .entries = {}});
+        for (const auto& [pid, process] : process_by_pid_) {
+            const Links links = links_of(process);
+            auto& entity = result.processes.emplace_back(process.entity);
+            entity.parent = links.parent;
+            entity.program = links.program;
+            usage.entries.push_back({.id = entity.id, .usage = process.usage});
         }
     }
     return result;
@@ -271,7 +358,31 @@ proto::Delta World::take_delta() {
         }
     }
     dirty_facts_.clear();
+    take_processes(delta);
     return delta;
+}
+
+void World::take_processes(proto::Delta& delta) {
+    if (std::exchange(usage_changed_, false)) {
+        delta.usage.emplace(proto::UsagePass{.read_ns = usage_ns_.value_or(0), .entries = {}});
+    }
+    for (auto& [pid, process] : process_by_pid_) {
+        proto::ProcessEntity& entity = process.entity;
+        // The links can change although the process didn't, because a file or its parent did.
+        const Links links = links_of(process);
+        if (process.dirty || links.parent != entity.parent || links.program != entity.program) {
+            process.dirty = false;
+            process.announced = true;
+            entity.parent = links.parent;
+            entity.program = links.program;
+            delta.processes.push_back(entity);
+        }
+        if (process.usage_dirty && delta.usage) {
+            process.usage_dirty = false;
+            delta.usage->entries.push_back({.id = entity.id, .usage = process.usage});
+        }
+    }
+    delta.ended = std::exchange(ended_, {});
 }
 
 } // namespace procpolis::model

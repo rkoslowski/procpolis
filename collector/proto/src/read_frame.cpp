@@ -162,6 +162,48 @@ std::optional<Facts> read_group(const FactGroup& group) {
     return facts;
 }
 
+/// Returns nothing if its start isn't a number, for the same reason.
+std::optional<ProcessEntity> read_process(const Process& process) {
+    if (!std::isfinite(process.started())) {
+        return std::nullopt;
+    }
+    return ProcessEntity{.id = process.id(),
+                         .parent = process.parent(),
+                         .program = process.program(),
+                         .pid = process.pid(),
+                         .started = process.started(),
+                         .info = {.flags = ProcessFlags{process.flags()},
+                                  .name = std::string{text(process.name())},
+                                  .command = std::string{text(process.command())},
+                                  .exe = std::string{text(process.exe())},
+                                  .cwd = std::string{text(process.cwd())},
+                                  .root = std::string{text(process.root())}}};
+}
+
+std::optional<UsagePass> read_stats(const ProcessStats& stats) {
+    const std::size_t n = stats.ids() == nullptr ? 0 : stats.ids()->size();
+    if (!is_valid(stats.user(), n) || !is_valid(stats.system(), n) ||
+        !is_valid(stats.memory(), n) || !is_valid(stats.threads(), n) ||
+        !is_valid(stats.states(), n)) {
+        return std::nullopt;
+    }
+    UsagePass pass{.read_ns = stats.read_ns(), .entries = {}};
+    pass.entries.reserve(n);
+    for (flatbuffers::uoffset_t i = 0; i < n; ++i) {
+        const Usage usage{.user = at(stats.user(), i),
+                          .system = at(stats.system(), i),
+                          .memory = at(stats.memory(), i),
+                          .threads = at(stats.threads(), i),
+                          .state = static_cast<char>(at(stats.states(), i))};
+        if (!std::isfinite(usage.user) || !std::isfinite(usage.system) ||
+            !std::isfinite(usage.memory)) {
+            return std::nullopt;
+        }
+        pass.entries.push_back({.id = stats.ids()->Get(i), .usage = usage});
+    }
+    return pass;
+}
+
 } // namespace
 
 std::optional<FrameContent> read_frame(const Frame& frame) {
@@ -199,6 +241,25 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
                 return std::nullopt;
             }
             content.delta.facts.push_back(std::move(*facts));
+        }
+    }
+    if (frame.processes() != nullptr) {
+        content.delta.processes.reserve(frame.processes()->size());
+        for (const Process* table : *frame.processes()) {
+            auto process = read_process(*table);
+            if (!process) {
+                return std::nullopt;
+            }
+            content.delta.processes.push_back(std::move(*process));
+        }
+    }
+    if (frame.process_ends() != nullptr) {
+        content.delta.ended.assign(frame.process_ends()->begin(), frame.process_ends()->end());
+    }
+    if (frame.process_stats() != nullptr) {
+        content.delta.usage = read_stats(*frame.process_stats());
+        if (!content.delta.usage) {
+            return std::nullopt;
         }
     }
     return content;

@@ -66,6 +66,10 @@ private:
         proto::Coverage coverage;
         std::vector<proto::MountEntry> mounts;
         std::map<std::string, proto::Facts> facts;
+        boost::unordered_flat_map<std::uint32_t, proto::ProcessEntity> processes;
+        /// When the latest pass over all processes began, and what they used then.
+        std::optional<std::uint64_t> usage_ns;
+        boost::unordered_flat_map<std::uint32_t, proto::Usage> usage;
 
         void apply(proto::Delta delta);
         bool operator==(const State&) const = default;

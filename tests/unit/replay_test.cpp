@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -158,6 +159,35 @@ TEST_CASE("The canonical text is sorted, exact and safe to print") {
           "7 parent=2 kind=2 mode=120777 attrs=4 uid=1 gid=2 links=3 size=9007199254740991 "
           "allocated=512 mtime=-1.250000000 inode=1000000000000000 \"a\\x22\\x5c\\x0a\\x1b[31m\" "
           "-> \"\\xff\" caps=10000000000/2/1/9\n");
+    proto::Snapshot running;
+    running.processes = {{.id = 9,
+                          .parent = 2,
+                          .program = 7,
+                          .pid = 4321,
+                          .started = 12.34,
+                          .info = {.flags = proto::ProcessFlags::Hidden,
+                                   .name = "a b",
+                                   .command = std::string{"x\0y\0", 4},
+                                   .exe = "/x",
+                                   .cwd = "/",
+                                   .root = "/r"}},
+                         {.id = 2, .info = {}}};
+    running.usage = {
+        .read_ns = 77,
+        .entries = {
+            {.id = 9,
+             .usage = {.user = 1.5, .system = 0.01, .memory = 4096, .threads = 3, .state = 'S'}},
+            {.id = 2, .usage = {}}}};
+    CHECK(
+        canonical(running) ==
+        "coverage scanning=0 unwatched=0\n"
+        "process 2 parent=0 program=0 pid=0 started=0.000000000 flags=0 \"\" command=\"\" exe=\"\" "
+        "cwd=\"\" root=\"\"\n"
+        "process 9 parent=2 program=7 pid=4321 started=12.339999999 flags=2 \"a b\" "
+        "command=\"x\\x00y\\x00\" exe=\"/x\" cwd=\"/\" root=\"/r\"\n"
+        "usage read=77\n"
+        "usage 2 user=0.000000000 system=0.000000000 memory=0 threads=0 state=\"\\x00\"\n"
+        "usage 9 user=1.500000000 system=0.010000000 memory=4096 threads=3 state=\"S\"\n");
     const auto hash = state_hash(snapshot);
     snapshot.entities[0].meta.uid = 2;
     CHECK(state_hash(snapshot) != hash);
@@ -236,6 +266,7 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     model::World world;
     Tape tape;
     std::uint64_t tick = 0;
+    std::vector<model::ProcessSighting> processes;
     const auto keyframe = [&] {
         for (const auto& chunk : proto::encode_keyframe(tick, world.snapshot())) {
             append(tape.file, chunk);
@@ -285,6 +316,29 @@ TEST_CASE("Replaying a recording gives the state of the model") {
                      .counter = pick(4) == 0});
             }
             batch.facts.push_back(std::move(facts));
+        }
+        if (pick(4) == 0) {
+            std::erase_if(processes, [&](const auto&) { return pick(4) == 0; });
+            for (std::uint32_t pid = 1; pid < 6; ++pid) { // few, so that they are used again
+                if (pick(3) == 0 &&
+                    !std::ranges::contains(processes, pid, &model::ProcessSighting::pid)) {
+                    processes.push_back({.pid = pid,
+                                         .started = static_cast<double>(step),
+                                         .usage = {},
+                                         .info = {},
+                                         .program = {}});
+                }
+            }
+            for (auto& process : processes) {
+                process.parent_pid = pick(7);
+                process.usage.user += pick(2);
+                process.info.reset();
+                if (pick(3) == 0) {
+                    process.info = {.name = std::string(pick(3), 'p')};
+                    process.program = key(10 + pick(30));
+                }
+            }
+            batch.processes = {.read_ns = rng(), .processes = processes};
         }
         world.apply(std::move(batch));
         if (world.has_changes() && pick(3) == 0) {
