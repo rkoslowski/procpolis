@@ -6,6 +6,7 @@ import type { Process, ProcessStore } from '../store/processes';
 import { personSpot } from '../layout/people';
 import type { ListItem } from './entity-list';
 import { formatCount, formatDuration, formatSize } from './format';
+import { inspectRights } from './rights';
 
 // Processes in words. Everything returned here is safe to display.
 
@@ -106,6 +107,10 @@ export function relatives(
   if (parent !== undefined) {
     result.push(listItem(parent, processes, 'Started by: '));
   }
+  const tracer = processes.byId.get(process.tracer);
+  if (tracer !== undefined) {
+    result.push(listItem(tracer, processes, 'Watched by: '));
+  }
   for (const child of processes.childrenOf(process.id)) {
     result.push(listItem(child, processes, 'Child: '));
   }
@@ -119,9 +124,6 @@ function remark({ flags, program, exe }: Process): string | null {
   }
   if (flags & ProcessFlags.Hidden) {
     return 'It belongs to another user, so the kernel hides its program and its folders from the collector.';
-  }
-  if (flags & ProcessFlags.ProgramDeleted) {
-    return 'The file of its program was deleted or replaced after it started. It goes on with the old one.';
   }
   return program === 0 && exe !== ''
     ? 'Its program has no building here. It is in a container, or in a folder that the city doesn’t show.'
@@ -167,5 +169,6 @@ export function inspectProcess(
   if (note !== null) {
     result.push(['Note', note]);
   }
+  result.push(...inspectRights(process, processes, facts));
   return result;
 }

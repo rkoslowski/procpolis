@@ -9,10 +9,12 @@ import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import type { ProcessStats } from './generated/procpolis/proto/process-stats.js';
+import type { Rights as RightsTable } from './generated/procpolis/proto/rights.js';
 import type { Capabilities } from '../store/capabilities';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Process, UsagePass } from '../store/processes';
+import { NAMESPACES, type Rights } from '../store/rights';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
 export const PROTOCOL_VERSION = 1;
@@ -249,6 +251,53 @@ function readFacts(frame: Frame): FactGroup[] | null {
   return groups;
 }
 
+/** Returns null if it is malformed. Like the collector, it never takes a missing user for root. */
+function readRights(rights: RightsTable, decoder: TextDecoder): Rights | null {
+  const four = (ids: Uint32Array | null): [number, number, number, number] | null => {
+    const [real, effective, saved, files] = ids ?? [];
+    return ids?.length !== 4 ||
+      real === undefined ||
+      effective === undefined ||
+      saved === undefined ||
+      files === undefined
+      ? null
+      : [real, effective, saved, files];
+  };
+  const uids = four(rights.uidsArray());
+  const gids = four(rights.gidsArray());
+  const label = rights.labelArray();
+  const namespaces = [...(rights.namespacesArray() ?? [])];
+  const uidMap = [...(rights.uidMapArray() ?? [])];
+  const gidMap = [...(rights.gidMapArray() ?? [])];
+  if (
+    uids === null ||
+    gids === null ||
+    (label?.length ?? 0) > MAX_TEXT_BYTES ||
+    (namespaces.length !== 0 && namespaces.length !== NAMESPACES.length) ||
+    uidMap.length % 3 !== 0 ||
+    gidMap.length % 3 !== 0
+  ) {
+    return null;
+  }
+  return {
+    uids,
+    gids,
+    groups: [...(rights.groupsArray() ?? [])],
+    effective: rights.capEffective(),
+    permitted: rights.capPermitted(),
+    inheritable: rights.capInheritable(),
+    bounding: rights.capBounding(),
+    ambient: rights.capAmbient(),
+    noNewPrivs: rights.noNewPrivs(),
+    seccomp: rights.seccomp(),
+    seccompFilters: rights.seccompFilters(),
+    label: decoder.decode(label ?? undefined),
+    namespaces,
+    uidMap,
+    gidMap,
+  };
+}
+
 /** Returns null if it is malformed. */
 function readProcesses(frame: Frame): Process[] | null {
   const decoder = new TextDecoder('utf-8', { fatal: false });
@@ -272,6 +321,11 @@ function readProcesses(frame: Frame): Process[] | null {
     ) {
       return null;
     }
+    const table = process.rights();
+    const rights = table === null ? null : readRights(table, decoder);
+    if (table !== null && rights === null) {
+      return null;
+    }
     const [name = '', command = '', exe = '', cwd = '', root = ''] = texts.map((bytes) =>
       decoder.decode(bytes ?? undefined),
     );
@@ -287,6 +341,8 @@ function readProcesses(frame: Frame): Process[] | null {
       exe,
       cwd,
       root,
+      rights,
+      tracer: process.tracer(),
     });
   }
   return processes;

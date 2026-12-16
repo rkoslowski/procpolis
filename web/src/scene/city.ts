@@ -8,8 +8,10 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
+import type { PeopleView } from '../store/people-lens';
 import type { ProcessStore } from '../store/processes';
 import { processName } from '../ui/process';
+import { LENS_COLORS } from './heat';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
 import { People } from './people';
@@ -22,8 +24,6 @@ const TALLEST = 45;
 /** How long a building that changed stays lit, and how brightly. Above 1 is brighter than white. */
 const GLOW_MS = 1500;
 const GLOW = 2.5;
-/** Colors of lens categories, in order. */
-export const LENS_COLORS = [0xff6b6b, 0xffa94d, 0xffe066, 0x69db7c, 0x4dd0e1, 0x748ffc, 0xe599f7];
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = 0x2b3350;
 const MARKER = 0xffffff;
@@ -182,7 +182,7 @@ export class City {
    * Puts everyone where they belong. To be called again after update() and showPlaces(), which can
    * move the ground they stand on.
    */
-  showPeople({ atHome }: Crowd, processes: ProcessStore): void {
+  showPeople({ atHome }: Crowd, processes: ProcessStore, view: PeopleView | null): void {
     this.processes = processes;
     const squares: Square[] = [];
     for (const [row, people] of atHome) {
@@ -197,7 +197,7 @@ export class City {
         squares.push({ key: place.id, box: this.landmarks.worldBox(place), people });
       }
     }
-    this.people.show(this.peopleLayout.place(squares, processes), processes);
+    this.people.show(this.peopleLayout.place(squares, processes), processes, view);
     this.placeMarker();
   }
 

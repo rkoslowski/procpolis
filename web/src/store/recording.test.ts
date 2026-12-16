@@ -119,6 +119,20 @@ function canonical(
         `${quote(p.name)} command=${quote(p.command)} exe=${quote(p.exe)} cwd=${quote(p.cwd)} ` +
         `root=${quote(p.root)}`,
     );
+    const { rights: r } = p;
+    if (r !== null) {
+      const caps = [r.effective, r.permitted, r.inheritable, r.bounding, r.ambient];
+      lines.push(
+        `rights ${String(p.id)} uids=${r.uids.join(',')} gids=${r.gids.join(',')} ` +
+          `groups=${r.groups.join(',')} caps=${caps.map((set) => set.toString(16)).join('/')} ` +
+          `nnp=${flag(r.noNewPrivs)} seccomp=${String(r.seccomp)}/${String(r.seccompFilters)} ` +
+          `label=${quote(r.label)} namespaces=${r.namespaces.join(',')} ` +
+          `uid_map=${r.uidMap.join(',')} gid_map=${r.gidMap.join(',')}`,
+      );
+    }
+    if (p.tracer !== 0) {
+      lines.push(`tracer ${String(p.tracer)} of=${String(p.id)}`);
+    }
   }
   if (processes.readNs !== null) {
     lines.push(`usage read=${String(processes.readNs)}`);

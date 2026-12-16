@@ -1,3 +1,5 @@
+import type { Rights } from './rights';
+
 /** A running program: what hardly changes (ADR 0017). The texts are untrusted. */
 export interface Process {
   readonly id: number;
@@ -16,6 +18,10 @@ export interface Process {
   readonly exe: string;
   readonly cwd: string;
   readonly root: string;
+  /** Null for threads of the kernel. */
+  readonly rights: Rights | null;
+  /** ID of the process that watches it, such as a debugger, or 0. */
+  readonly tracer: number;
 }
 
 /** What a process uses. The times are sums since it started, in seconds. */

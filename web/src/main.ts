@@ -16,12 +16,14 @@ import {
   type ServerMessage,
 } from './protocol/reader';
 import { displayName } from './sanitize/name';
-import { City, LENS_COLORS, type Spot } from './scene/city';
+import { City, type Spot } from './scene/city';
+import { LENS_COLORS } from './scene/heat';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
 import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
+import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
@@ -126,7 +128,7 @@ function run(token: string, status: StatusLine): void {
       ? null
       : {
           title: displayName(store.names[row] ?? '', 120),
-          facts: inspect(store, layout, mounts, row),
+          facts: inspect(store, layout, mounts, facts, row),
           nearby: () => busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
         };
   };
@@ -203,6 +205,36 @@ function run(token: string, status: StatusLine): void {
   }
   lensChoice.addEventListener('change', openLens);
 
+  // The same for people.
+  const peopleChoice = element('people-lens', HTMLSelectElement);
+  const peopleLensList = peopleLenses(facts);
+  let peopleView: PeopleView | null = null;
+  const peopleLegend = new Legend(element('people-legend', HTMLElement), LENS_COLORS, () => {
+    showInhabitants();
+  });
+  const askPeople = (): void => {
+    const lens = peopleLensList.find(({ label }) => label === peopleChoice.value);
+    peopleView = lens === undefined ? null : new PeopleView(lens, processes);
+  };
+  const showInhabitants = (): void => {
+    peopleLegend.refresh(peopleView);
+    peopleList.show(
+      peopleView === null
+        ? busiest(processes.byId.keys(), processes, MAX_BUSY)
+        : busiest(peopleView.members(peopleLegend.category), processes, MAX_MATCHES),
+    );
+  };
+  peopleChoice.add(new Option('Load'));
+  for (const { label } of peopleLensList) {
+    peopleChoice.add(new Option(label));
+  }
+  peopleChoice.addEventListener('change', () => {
+    askPeople();
+    peopleLegend.open(peopleView);
+    showInhabitants();
+    usageChanged = true;
+  });
+
   /** Returns whether anything is different. */
   const updateCity = (now: number): boolean => {
     const touched = store.takeTouched();
@@ -252,7 +284,7 @@ function run(token: string, status: StatusLine): void {
     element('people-title', HTMLElement).textContent =
       `Inhabitants (${formatCount(processes.byId.size)})`;
     if (!peopleList.busy) {
-      peopleList.show(busiest(processes.byId.keys(), processes, MAX_BUSY));
+      showInhabitants();
     }
     if (lens !== null && !matchList.busy) {
       showMatches();
@@ -275,9 +307,10 @@ function run(token: string, status: StatusLine): void {
     const moved = now >= updateDue && updateCity(now);
     if (placesChanged) {
       updatePlaces();
+      askPeople();
     }
     if (moved || placesChanged || usageChanged) {
-      city.showPeople(crowd, processes);
+      city.showPeople(crowd, processes, peopleView);
     }
     placesChanged = false;
     usageChanged = false;
