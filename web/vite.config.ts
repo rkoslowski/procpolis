@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config';
 // header to the server's, which its DNS-rebinding check requires; the Origin stays the Vite
 // origin, which `just run-dev` admits with --allow-origin.
 export default defineConfig({
+  // Recordings are data. Without this, Vite tries to read them as JavaScript.
+  assetsInclude: ['**/*.ppr'],
   server: {
     host: '127.0.0.1',
     port: 5173,

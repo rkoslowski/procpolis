@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace procpolis::server {
 
@@ -40,21 +41,21 @@ struct SessionContext {
     ServerConfig config;
     std::uint16_t port{};
     StaticFiles files;
-    std::shared_ptr<const proto::Bytes> keyframe;
+    WorldStream* stream{};
     std::string csp;
 };
 
 struct ServerState {
     ServerState(asio::io_context& ioc, ServerConfig cfg, StaticFiles static_files,
-                std::shared_ptr<const proto::Bytes> initial_keyframe)
+                WorldStream& world_stream)
         : acceptor{ioc}, config{std::move(cfg)}, files{std::move(static_files)},
-          keyframe{std::move(initial_keyframe)} {}
+          stream{&world_stream} {}
 
     tcp::acceptor acceptor;
     // Moved into the SessionContext by start().
     ServerConfig config;
     StaticFiles files;
-    std::shared_ptr<const proto::Bytes> keyframe;
+    WorldStream* stream;
 };
 
 } // namespace detail
@@ -66,6 +67,7 @@ using common::log_info;
 using detail::SessionContext;
 using Request = http::request<http::empty_body>;
 using ContextPtr = std::shared_ptr<const SessionContext>;
+using WebSocket = websocket::stream<beast::tcp_stream>;
 
 // as_tuple turns errors into return values: `auto [ec, n] = co_await ...`. Without it, every
 // failed read would throw, and a disconnecting client is not an exceptional event (CLAUDE.md).
@@ -167,6 +169,20 @@ AuthVerdict check_auth(bool binary, std::span<const std::uint8_t> bytes, std::st
     return common::tokens_equal(candidate, secret) ? AuthVerdict::Ok : AuthVerdict::Unauthorized;
 }
 
+/// Sends what the outbox holds, until it is closed or the client is gone. Runs next to the reading
+/// loop of the session: Beast allows one read and one write at the same time.
+asio::awaitable<void> write_messages(std::shared_ptr<WebSocket> ws,
+                                     std::shared_ptr<Outbox> outbox) {
+    while (const SharedBytes message = co_await outbox->next()) {
+        if (auto [ec, n] = co_await ws->async_write(asio::buffer(*message), kUseTuple); ec) {
+            break;
+        }
+    }
+    // Ends the reading loop, if it is still running.
+    beast::error_code ignored;
+    beast::get_lowest_layer(*ws).socket().close(ignored);
+}
+
 asio::awaitable<void> run_websocket(beast::tcp_stream stream, Request req, ContextPtr ctx) {
     if (!origin_allowed(req[http::field::origin], ctx->port, ctx->config.extra_origins)) {
         // The Origin value itself is not logged: it is attacker-chosen text.
@@ -177,7 +193,9 @@ asio::awaitable<void> run_websocket(beast::tcp_stream stream, Request req, Conte
         co_return;
     }
 
-    websocket::stream<beast::tcp_stream> ws{std::move(stream)};
+    // Shared, because the writing coroutine may outlive this one by a moment.
+    const auto shared = std::make_shared<WebSocket>(std::move(stream));
+    WebSocket& ws = *shared;
     // One deadline on the TCP stream covers the handshake and the Auth message. When it passes,
     // Beast closes the socket and the pending read fails with beast::error::timeout.
     beast::get_lowest_layer(ws).expires_after(ctx->config.auth_timeout);
@@ -220,21 +238,26 @@ asio::awaitable<void> run_websocket(beast::tcp_stream stream, Request req, Conte
     if (auto [ec, n] = co_await ws.async_write(asio::buffer(hello), kUseTuple); ec) {
         co_return;
     }
-    if (auto [ec, n] = co_await ws.async_write(asio::buffer(*ctx->keyframe), kUseTuple); ec) {
-        co_return;
-    }
 
-    // M0 clients send nothing after Auth, but anything they do send is still verified.
+    const auto outbox =
+        std::make_shared<Outbox>(ws.get_executor(), ctx->config.max_queued_bytes,
+                                 [stream = ctx->stream](std::shared_ptr<Outbox> self) {
+                                     stream->subscribe(std::move(self));
+                                 });
+    asio::co_spawn(ws.get_executor(), write_messages(shared, outbox), rethrow_if_failed);
+
+    // Clients send nothing after Auth, but anything they do send is still verified.
     for (;;) {
         buffer.clear();
         if (auto [ec, n] = co_await ws.async_read(buffer, kUseTuple); ec) {
-            co_return; // Closed by the client, timed out, or too big.
+            break; // closed by the client, timed out, or too big
         }
         if (!ws.got_binary() || !proto::decode(bytes_of(buffer), proto::kMaxClientMessageBytes)) {
             co_await ws.async_close(websocket::close_code::policy_error, kUseTuple);
-            co_return;
+            break;
         }
     }
+    outbox->close();
 }
 
 asio::awaitable<void> run_session(tcp::socket socket, ContextPtr ctx) {
@@ -294,18 +317,17 @@ asio::awaitable<void> accept_loop(std::shared_ptr<detail::ServerState> state, Co
 
 } // namespace
 
-Server::Server(asio::io_context& ioc, ServerConfig config, StaticFiles files,
-               std::shared_ptr<const proto::Bytes> keyframe)
+Server::Server(asio::io_context& ioc, ServerConfig config, StaticFiles files, WorldStream& stream)
     : state_{std::make_shared<detail::ServerState>(ioc, std::move(config), std::move(files),
-                                                   std::move(keyframe))} {}
+                                                   stream)} {}
 
 common::Result<std::uint16_t> Server::start() {
     auto& acceptor = state_->acceptor;
     if (acceptor.is_open()) {
         throw std::logic_error("procpolis: Server::start() called twice");
     }
-    if (state_->config.token.empty() || !state_->keyframe) {
-        throw std::logic_error("procpolis: Server needs a token and a keyframe");
+    if (state_->config.token.empty()) {
+        throw std::logic_error("procpolis: Server needs a token");
     }
 
     // Loopback only: other machines on the network can't even open a TCP connection.
@@ -335,7 +357,7 @@ common::Result<std::uint16_t> Server::start() {
         SessionContext{.config = std::move(state_->config),
                        .port = port,
                        .files = std::move(state_->files),
-                       .keyframe = std::move(state_->keyframe),
+                       .stream = state_->stream,
                        .csp = content_security_policy(port)});
     asio::co_spawn(acceptor.get_executor(), accept_loop(state_, std::move(ctx)), rethrow_if_failed);
     return port;

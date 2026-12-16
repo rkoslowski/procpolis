@@ -1,0 +1,179 @@
+import type { CityLayout } from '../layout/treemap';
+import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
+import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
+import { displayName } from '../sanitize/name';
+import { capabilityNames, type Capabilities } from '../store/capabilities';
+import type { FsStore } from '../store/fs-store';
+import { isSparse } from '../store/lens';
+import {
+  fileType,
+  FileType,
+  permissions,
+  SETGID,
+  SETUID,
+  STICKY,
+  typeName,
+  WRITE_BY_OTHERS,
+} from '../store/mode';
+import { mountAt, type Mount } from '../store/mounts';
+import { formatCount, formatSize, formatTime, formatUsage } from './format';
+
+const MAX_PATH = 400;
+
+/** What is special about an entity, in plain words. */
+function remarks(mode: number, attrs: number, isDir: boolean, onImage: boolean): string[] {
+  const result: string[] = [];
+  if (attrs & FsAttrs.Unreadable) {
+    result.push('You may not look inside, so its contents are unknown.');
+  }
+  if (attrs & FsAttrs.MountPoint) {
+    result.push('Another filesystem is mounted here. The city does not include it.');
+  }
+  if (attrs & FsAttrs.Immutable) {
+    result.push(
+      onImage
+        ? 'Immutable: it is part of a read-only filesystem, which nobody can change.'
+        : 'Immutable (chattr +i): nobody can change or delete it, not even root.',
+    );
+  }
+  if (attrs & FsAttrs.AppendOnly) {
+    result.push('Append-only (chattr +a): it can grow, but what is in it stays.');
+  }
+  if (attrs & FsAttrs.BrokenLink) {
+    result.push(
+      'Broken link: its target did not exist when the collector last looked at the link.',
+    );
+  }
+  if (mode & SETUID && !isDir) {
+    result.push('setuid: runs with the rights of its owner, whoever starts it.');
+  }
+  if (mode & SETGID) {
+    result.push(
+      isDir
+        ? 'setgid: new files in it get its group.'
+        : 'setgid: runs with the rights of its group, whoever starts it.',
+    );
+  }
+  if (mode & STICKY && isDir) {
+    result.push('Sticky: only the owner of a file may delete it here.');
+  }
+  if (mode & WRITE_BY_OTHERS && fileType(mode) !== FileType.Symlink) {
+    result.push('Every user on this system may write to it.');
+  }
+  return result;
+}
+
+function describeCapabilities(granted: Capabilities): [string, string][] {
+  const facts: [string, string][] = [];
+  const permitted = capabilityNames(granted.permitted).join(', ');
+  if (permitted !== '') {
+    const mode = granted.effective ? 'active from the start' : 'the program has to switch them on';
+    facts.push(['Capabilities', `${permitted} (${mode})`]);
+  }
+  const inheritable = capabilityNames(granted.inheritable).join(', ');
+  if (inheritable !== '') {
+    facts.push(['Inheritable', `${inheritable} (only if whoever starts it has them too)`]);
+  }
+  if (granted.rootUid !== 0) {
+    facts.push([
+      'Note',
+      `Counts only in containers whose root is user ${String(granted.rootUid)}.`,
+    ]);
+  }
+  return facts;
+}
+
+/** All facts about one row, as label and text. The texts are safe to display. */
+export function inspect(
+  store: FsStore,
+  layout: CityLayout,
+  mounts: readonly Mount[],
+  row: number,
+): [string, string][] {
+  const mode = store.modes[row] ?? 0;
+  const isDir = store.kinds[row] === EntityKind.Dir;
+  const path = store.pathOf(row);
+  const facts: [string, string][] = [
+    ['Path', displayName(path, MAX_PATH)],
+    ['Type', typeName(mode)],
+  ];
+  const target = store.targets.get(row);
+  if (target !== undefined) {
+    facts.push(['Points to', displayName(target, MAX_PATH)]);
+  }
+  if (isDir) {
+    facts.push(['Contains', `${formatCount(layout.entries[row] ?? 0)} files and folders`]);
+  } else {
+    facts.push(
+      ['Size', formatSize(store.sizes[row] ?? 0)],
+      ['On disk', formatSize(store.allocated[row] ?? 0)],
+    );
+  }
+  facts.push(
+    ['Permissions', `${permissions(mode)} (${(mode & 0o7777).toString(8).padStart(4, '0')})`],
+    ['Owner', `user ${String(store.uids[row])}, group ${String(store.gids[row])}`],
+    ['Modified', formatTime((store.mtimes[row] ?? 0) * 1000)],
+    ['Inode', String(store.inodes[row])],
+  );
+  if (!isDir) {
+    facts.push(['Names', `${formatCount(store.links[row] ?? 0)} (hard links)`]);
+  }
+  const mount = mountAt(mounts, path);
+  if (mount !== undefined) {
+    const access = mount.readOnly ? ', read-only' : '';
+    facts.push([
+      'Filesystem',
+      `${displayName(mount.fsType)} on ${displayName(mount.point)}${access}`,
+    ]);
+    const usage = formatUsage(mount.total, mount.free, mount.available);
+    if (usage !== null) {
+      facts.push(['Disk space', usage]);
+    }
+  }
+  const granted = store.capabilities.get(row);
+  if (granted !== undefined) {
+    facts.push(...describeCapabilities(granted));
+  }
+  for (const remark of remarks(mode, store.attrs[row] ?? 0, isDir, mount?.fsReadOnly ?? false)) {
+    facts.push(['Note', remark]);
+  }
+  if (isSparse(store, row)) {
+    const holes = (store.sizes[row] ?? 0) - (store.allocated[row] ?? 0);
+    facts.push(['Note', `Sparse: ${formatSize(holes)} of it are holes, which take no space.`]);
+  }
+  return facts;
+}
+
+/** The panel with everything known about the selected building. */
+export class Inspector {
+  private shown = '';
+
+  constructor(
+    private readonly panel: HTMLElement,
+    private readonly title: HTMLElement,
+    private readonly facts: HTMLElement,
+  ) {}
+
+  hide(): void {
+    this.panel.hidden = true;
+  }
+
+  show(title: string, facts: readonly [string, string][]): void {
+    this.panel.hidden = false;
+    const key = JSON.stringify([title, facts]);
+    if (key === this.shown) {
+      return; // leaves alone what the user may be selecting to copy
+    }
+    this.shown = key;
+    this.title.textContent = title;
+    this.facts.replaceChildren(
+      ...facts.flatMap(([label, text]) => {
+        const term = document.createElement('dt');
+        term.textContent = label;
+        const value = document.createElement('dd');
+        value.textContent = text;
+        return [term, value];
+      }),
+    );
+  }
+}

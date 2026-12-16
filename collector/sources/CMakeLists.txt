@@ -1,0 +1,12 @@
+add_library(procpolis_sources
+    src/capabilities.cpp
+    src/fs_ops.cpp
+    src/fs_source.cpp
+    src/inotify.cpp
+    src/mounts.cpp)
+add_library(procpolis::sources ALIAS procpolis_sources)
+
+target_include_directories(procpolis_sources PUBLIC include)
+target_link_libraries(procpolis_sources
+    PUBLIC procpolis::options procpolis::model procpolis::common Boost::headers Threads::Threads)
+target_compile_definitions(procpolis_sources PUBLIC BOOST_ASIO_NO_DEPRECATED)

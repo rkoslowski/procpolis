@@ -1,0 +1,289 @@
+#include <procpolis/model/world.hpp>
+#include <procpolis/record/reader.hpp>
+#include <procpolis/record/replay.hpp>
+#include <procpolis/record/snapshot.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace model = procpolis::model;
+namespace proto = procpolis::proto;
+using namespace procpolis::record;
+
+namespace {
+
+std::string canonical(Snapshot snapshot) {
+    std::string text;
+    write_canonical(std::move(snapshot), [&](std::string_view line) { text += line; });
+    return text;
+}
+
+std::string canonical(const model::World& world) {
+    return canonical(
+        {.entities = world.entities(), .coverage = world.coverage(), .mounts = world.mounts()});
+}
+
+void append(proto::Bytes& file, const proto::Bytes& message) {
+    file.insert(file.end(), message.begin(), message.end());
+}
+
+/// Replays a recording up to the first error, if there is one.
+std::expected<void, ReplayError> play(Replay& replay, std::span<const std::uint8_t> file) {
+    RecordingReader reader{file};
+    while (const auto message = reader.next()) {
+        if (auto applied = replay.apply(*message); !applied) {
+            return applied;
+        }
+    }
+    return {};
+}
+
+proto::FsEntity entity(std::uint32_t id, std::uint32_t parent, std::string_view name) {
+    return {.id = id, .parent = parent, .meta = {}, .name = name};
+}
+
+proto::FsDelta change(proto::FsEntity changed) {
+    proto::FsDelta delta;
+    delta.changed.push_back(std::move(changed));
+    return delta;
+}
+
+/// Writes a recording message by message.
+struct Tape {
+    proto::Bytes file = proto::encode_hello();
+
+    Tape& keyframe(std::uint64_t tick, std::vector<proto::FsEntity> entities) {
+        for (const auto& chunk : proto::encode_keyframe(tick, entities)) {
+            append(file, chunk);
+        }
+        return *this;
+    }
+    Tape& live(std::uint64_t tick, const proto::FsDelta& delta) {
+        append(file, proto::encode_delta(tick, delta));
+        return *this;
+    }
+};
+
+ReplayError error_of(const Tape& tape) {
+    Replay replay;
+    const auto result = play(replay, tape.file);
+    REQUIRE_FALSE(result.has_value());
+    return result.error();
+}
+
+} // namespace
+
+TEST_CASE("RecordingReader returns every message and stops where the file is cut off") {
+    const auto file =
+        Tape{}.keyframe(1, {entity(1, 0, "/r")}).live(2, change(entity(2, 1, "a"))).file;
+    const auto count = [](std::span<const std::uint8_t> bytes) {
+        RecordingReader reader{bytes};
+        std::size_t messages = 0;
+        while (reader.next()) {
+            ++messages;
+        }
+        return std::pair{messages, reader.rest().size()};
+    };
+    CHECK(count(file) == std::pair{std::size_t{3}, std::size_t{0}});
+    CHECK(count({}) == std::pair{std::size_t{0}, std::size_t{0}});
+    const std::span<const std::uint8_t> whole{file};
+    for (std::size_t cut = 1; cut < 60; ++cut) {
+        const auto [messages, rest] = count(whole.first(whole.size() - cut));
+        CHECK(messages == 2);
+        CHECK(rest > 0);
+    }
+}
+
+TEST_CASE("RecordingReader never trusts a size prefix") {
+    for (const std::uint32_t size : {0U, 3U, 5U, 0x7fffffffU, 0xffffffffU, 0xfffffffcU}) {
+        std::vector<std::uint8_t> bytes(64);
+        for (unsigned i = 0; i < 4; ++i) {
+            bytes[i] = static_cast<std::uint8_t>(size >> (8 * i));
+        }
+        RecordingReader reader{bytes};
+        CHECK_FALSE(reader.next().has_value());
+        CHECK(reader.rest().size() == bytes.size());
+    }
+}
+
+TEST_CASE("The canonical text is sorted, exact and safe to print") {
+    Snapshot snapshot;
+    snapshot.coverage = {.scanning = true, .unwatched = 3};
+    snapshot.mounts = {{.id = 5,
+                        .parent = 1,
+                        .point = "/m t",
+                        .root = "/",
+                        .fs_type = "ext4",
+                        .source = "",
+                        .options = "rw",
+                        .read_only = true,
+                        .total = 1e12,
+                        .free = 2e11,
+                        .available = 1e11}};
+    snapshot.entities = {{.id = 7,
+                          .parent = 2,
+                          .meta = {.kind = proto::EntityKind::File,
+                                   .attrs = proto::FsAttrs::Immutable,
+                                   .mode = 0120777,
+                                   .uid = 1,
+                                   .gid = 2,
+                                   .links = 3,
+                                   .size = 9007199254740991,
+                                   .allocated = 512,
+                                   .mtime = -1.25,
+                                   .inode = 1e15,
+                                   .target = "\xff",
+                                   .capabilities = {.permitted = 1ULL << 40U,
+                                                    .inheritable = 2,
+                                                    .root_uid = 9,
+                                                    .effective = true}},
+                          .name = "a\"\\\n\x1b[31m"},
+                         entity(2, 0, "/r")};
+    CHECK(canonical(snapshot) ==
+          "coverage scanning=1 unwatched=3\n"
+          "mount 5 parent=1 \"/m t\" root=\"/\" type=\"ext4\" source=\"\" options=\"rw\" ro=1 "
+          "fs_ro=0 total=1000000000000 free=200000000000 available=100000000000\n"
+          "2 parent=0 kind=0 mode=0 attrs=0 uid=0 gid=0 links=0 size=0 allocated=0 "
+          "mtime=0.000000000 inode=0 \"/r\"\n"
+          "7 parent=2 kind=2 mode=120777 attrs=4 uid=1 gid=2 links=3 size=9007199254740991 "
+          "allocated=512 mtime=-1.250000000 inode=1000000000000000 \"a\\x22\\x5c\\x0a\\x1b[31m\" "
+          "-> \"\\xff\" caps=10000000000/2/1/9\n");
+    const auto hash = state_hash(snapshot);
+    snapshot.entities[0].meta.uid = 2;
+    CHECK(state_hash(snapshot) != hash);
+}
+
+TEST_CASE("Replay refuses streams that can't be right") {
+    const auto root = entity(1, 0, "/r");
+    const auto more = change(entity(2, 1, "a"));
+
+    Tape headless;
+    headless.file = proto::encode_delta(1, more);
+    CHECK(error_of(headless) == ReplayError::NotARecording);
+    CHECK(error_of(Tape{}.live(1, more)) == ReplayError::MissingFrames); // no keyframe yet
+    CHECK(error_of(Tape{}.keyframe(1, {root}).live(3, more)) == ReplayError::MissingFrames);
+    CHECK(error_of(Tape{}.keyframe(1, {root}).live(1, more)) == ReplayError::MissingFrames);
+    CHECK(error_of(Tape{}.keyframe(5, {root}).keyframe(4, {root})) == ReplayError::Unexpected);
+
+    Tape twice;
+    append(twice.file, proto::encode_hello());
+    CHECK(error_of(twice) == ReplayError::Unexpected);
+    Tape from_client;
+    append(from_client.file, proto::encode_auth("12345678"));
+    Replay replay;
+    CHECK_FALSE(replay.apply(from_client.file).has_value()); // two messages at once
+
+    proto::Bytes garbage(64, 0x41);
+    CHECK(Replay{}.apply(garbage).error() == ReplayError::NotARecording);
+}
+
+TEST_CASE("Replay notices gaps and keyframes that contradict the frames before them") {
+    const auto root = entity(1, 0, "/r");
+    const auto a = entity(2, 1, "a");
+    Replay replay;
+    REQUIRE(
+        play(replay, Tape{}.keyframe(1, {root}).live(2, change(a)).keyframe(2, {a, root}).file));
+    CHECK(replay.summary().keyframes == 2);
+    CHECK(replay.summary().live_frames == 1);
+    CHECK(replay.summary().gaps == 0);
+    CHECK(replay.summary().contradictions == 0);
+
+    Replay gap;
+    REQUIRE(play(gap, Tape{}.keyframe(1, {root}).keyframe(9, {root, a}).live(10, {}).file));
+    CHECK(gap.summary().gaps == 1);
+    CHECK(gap.summary().contradictions == 0);
+
+    Replay wrong;
+    REQUIRE(play(wrong, Tape{}.keyframe(1, {root}).live(2, change(a)).keyframe(2, {root}).file));
+    CHECK(wrong.summary().contradictions == 1);
+}
+
+TEST_CASE("Replay keeps the last complete state when a keyframe is cut off") {
+    const std::string name(255, 'n');
+    std::vector<proto::FsEntity> many(10'000, entity(0, 1, name));
+    for (std::uint32_t i = 0; i < many.size(); ++i) {
+        many[i].id = i + 1;
+    }
+    auto tape = Tape{}.keyframe(1, {entity(1, 0, "/r")}).keyframe(5, many);
+    tape.file.resize(tape.file.size() - 8);
+    Replay replay;
+    REQUIRE(play(replay, tape.file));
+    CHECK(replay.snapshot().entities.size() == 1);
+    CHECK(replay.summary().keyframes == 1);
+}
+
+TEST_CASE("Replaying a recording gives the state of the model") {
+    const auto seed = GENERATE(range(1U, 21U));
+    CAPTURE(seed);
+    std::mt19937 rng{seed};
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    const auto key = [](std::uint64_t ino) { return model::FileKey{.dev = 1, .ino = ino}; };
+    const auto directory = [&](std::string name, std::uint64_t ino) {
+        return model::Entry{.name = std::move(name),
+                            .key = key(ino),
+                            .meta = {.kind = proto::EntityKind::Dir, .mode = 040755}};
+    };
+    model::World world;
+    Tape tape;
+    std::uint64_t tick = 0;
+    const auto keyframe = [&] {
+        for (const auto& chunk :
+             proto::encode_keyframe(tick, world.entities(), world.coverage(), world.mounts())) {
+            append(tape.file, chunk);
+        }
+    };
+    keyframe(); // of an empty world
+    for (int step = 0; step < 200; ++step) {
+        model::Batch batch;
+        batch.roots.push_back(directory("/r", 1));
+        for (std::uint32_t i = pick(5); i > 0; --i) {
+            // Directories 2 to 4 are always directly below the root, so none contains itself.
+            const bool is_dir = pick(5) == 0;
+            const std::uint64_t in = is_dir ? 1 : 1 + pick(4);
+            auto entry = is_dir ? directory("d" + std::to_string(pick(4)), 2 + pick(3))
+                                : model::Entry{.name = std::string(1, static_cast<char>(pick(256))),
+                                               .key = key(10 + pick(30)),
+                                               .meta = {.kind = proto::EntityKind::File,
+                                                        .size = static_cast<double>(pick(1000)),
+                                                        .mtime = pick(1U << 31U) / 7.0,
+                                                        .target = std::string(pick(3), 't')}};
+            batch.sightings.push_back(
+                {.dir = key(in), .entry = std::move(entry), .gone = pick(3) == 0});
+        }
+        if (pick(10) == 0) {
+            batch.coverage = {.scanning = pick(2) == 0, .unwatched = pick(3)};
+            batch.mounts = {{.id = pick(5),
+                             .parent = 0,
+                             .point = "/",
+                             .root = "/",
+                             .fs_type = "x",
+                             .source = "",
+                             .options = "",
+                             .free = static_cast<double>(pick(100))}};
+        }
+        world.apply(std::move(batch));
+        if (world.has_changes() && pick(3) == 0) {
+            append(tape.file, proto::encode_delta(++tick, world.take_delta()));
+            if (pick(4) == 0) {
+                keyframe();
+            }
+        }
+    }
+    append(tape.file, proto::encode_delta(++tick, world.take_delta()));
+
+    Replay replay;
+    REQUIRE(play(replay, tape.file));
+    CHECK(replay.summary().keyframes > 3);
+    CHECK(replay.summary().gaps == 0);
+    CHECK(replay.summary().contradictions == 0);
+    CHECK(canonical(replay.snapshot()) == canonical(world));
+}

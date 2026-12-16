@@ -1,0 +1,170 @@
+#include <procpolis/proto/messages.hpp>
+
+#include <boost/unordered/unordered_flat_map.hpp>
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace procpolis::proto {
+
+namespace {
+
+// The Verifier has checked that every vector lies inside the message. What it can't know is how the
+// vectors relate to each other, so that is checked here. readFsColumns() in
+// web/src/protocol/reader.ts applies the same rules.
+
+/// Whether the column has `n` elements that can be read. The Verifier checks the alignment of a
+/// vector's length, but not of 8-byte elements after it: reading those would be undefined behavior.
+template <typename T>
+bool is_valid(const flatbuffers::Vector<T>* column, std::size_t n) {
+    return column == nullptr ||
+           (column->size() == n && std::bit_cast<std::uintptr_t>(column->data()) % alignof(T) == 0);
+}
+
+/// A column that is missing holds zeros: the recording is older than the column.
+template <typename T>
+T at(const flatbuffers::Vector<T>* column, flatbuffers::uoffset_t i) {
+    return column == nullptr ? T{} : column->Get(i);
+}
+
+std::string_view text(const flatbuffers::Vector<std::uint8_t>* bytes) {
+    if (bytes == nullptr) {
+        return {};
+    }
+    return {reinterpret_cast<const char*>(bytes->data()),
+            bytes->size()}; // NOLINT(*-reinterpret-cast)
+}
+
+/// `n` pieces of text in one blob: piece i goes from offset i to offset i + 1.
+class Pieces {
+public:
+    Pieces(const flatbuffers::Vector<std::uint32_t>* offsets,
+           const flatbuffers::Vector<std::uint8_t>* blob)
+        : offsets_{offsets}, blob_{text(blob)} {}
+
+    /// Whether the offsets start at 0, never decrease and end at the end of the blob.
+    [[nodiscard]] bool are_valid(std::size_t n) const {
+        if (offsets_ == nullptr) {
+            return blob_.empty();
+        }
+        if (offsets_->size() != n + 1 || offsets_->Get(0) != 0) {
+            return false;
+        }
+        for (flatbuffers::uoffset_t i = 0; i < n; ++i) {
+            if (offsets_->Get(i + 1) < offsets_->Get(i)) {
+                return false;
+            }
+        }
+        return offsets_->Get(static_cast<flatbuffers::uoffset_t>(n)) == blob_.size();
+    }
+
+    [[nodiscard]] std::string_view operator[](flatbuffers::uoffset_t i) const {
+        if (offsets_ == nullptr) {
+            return {};
+        }
+        return blob_.substr(offsets_->Get(i), offsets_->Get(i + 1) - offsets_->Get(i));
+    }
+
+private:
+    const flatbuffers::Vector<std::uint32_t>* offsets_;
+    std::string_view blob_;
+};
+
+std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
+    const std::size_t n = fs.ids() == nullptr ? 0 : fs.ids()->size();
+    const Pieces names{fs.name_offsets(), fs.names()};
+    const Pieces targets{fs.target_offsets(), fs.targets()};
+    if (!is_valid(fs.parents(), n) || !is_valid(fs.kinds(), n) || !is_valid(fs.sizes(), n) ||
+        !is_valid(fs.modes(), n) || !is_valid(fs.uids(), n) || !is_valid(fs.gids(), n) ||
+        !is_valid(fs.links(), n) || !is_valid(fs.mtimes(), n) || !is_valid(fs.allocated(), n) ||
+        !is_valid(fs.inodes(), n) || !is_valid(fs.attrs(), n) || !names.are_valid(n) ||
+        !targets.are_valid(n)) {
+        return std::nullopt;
+    }
+    boost::unordered_flat_map<std::uint32_t, Capabilities> capabilities;
+    if (fs.capabilities() != nullptr) {
+        for (const FileCapabilities* granted : *fs.capabilities()) {
+            capabilities.insert_or_assign(granted->id(),
+                                          Capabilities{.permitted = granted->permitted(),
+                                                       .inheritable = granted->inheritable(),
+                                                       .root_uid = granted->root_uid(),
+                                                       .effective = granted->effective()});
+        }
+    }
+    std::vector<FsEntity> entities;
+    entities.reserve(n);
+    for (flatbuffers::uoffset_t i = 0; i < n; ++i) {
+        const std::uint32_t id = fs.ids()->Get(i);
+        const auto granted = capabilities.find(id);
+        entities.push_back(
+            {.id = id,
+             .parent = at(fs.parents(), i),
+             .meta = {.kind = at(fs.kinds(), i),
+                      .attrs = at(fs.attrs(), i),
+                      .mode = at(fs.modes(), i),
+                      .uid = at(fs.uids(), i),
+                      .gid = at(fs.gids(), i),
+                      .links = at(fs.links(), i),
+                      .size = at(fs.sizes(), i),
+                      .allocated = at(fs.allocated(), i),
+                      .mtime = at(fs.mtimes(), i),
+                      .inode = at(fs.inodes(), i),
+                      .target = std::string{targets[i]},
+                      .capabilities =
+                          granted == capabilities.end() ? Capabilities{} : granted->second},
+             .name = names[i]});
+    }
+    return entities;
+}
+
+MountEntry read_mount(const Mount& mount) {
+    return {.id = mount.id(),
+            .parent = mount.parent(),
+            .point = std::string{text(mount.point())},
+            .root = std::string{text(mount.root())},
+            .fs_type = std::string{text(mount.fs_type())},
+            .source = std::string{text(mount.source())},
+            .options = std::string{text(mount.options())},
+            .read_only = mount.read_only(),
+            .total = mount.total(),
+            .free = mount.free(),
+            .available = mount.available(),
+            .fs_read_only = mount.fs_read_only()};
+}
+
+} // namespace
+
+std::optional<FrameContent> read_frame(const Frame& frame) {
+    FrameContent content{.tick = frame.tick(),
+                         .mono_ns = frame.mono_ns(),
+                         .wall_ns = frame.wall_ns(),
+                         .flags = FrameFlags{frame.flags()},
+                         .delta = {}};
+    if (frame.fs_creates() != nullptr) {
+        auto entities = read_creates(*frame.fs_creates());
+        if (!entities) {
+            return std::nullopt;
+        }
+        content.delta.changed = std::move(*entities);
+    }
+    if (frame.fs_deletes() != nullptr) {
+        content.delta.deleted.assign(frame.fs_deletes()->begin(), frame.fs_deletes()->end());
+    }
+    if (const FsCoverage* coverage = frame.fs_coverage()) {
+        content.delta.coverage =
+            Coverage{.scanning = coverage->scanning(), .unwatched = coverage->unwatched()};
+    }
+    if (frame.mounts() != nullptr && !frame.mounts()->empty()) {
+        auto& mounts = content.delta.mounts.emplace();
+        mounts.reserve(frame.mounts()->size());
+        for (const Mount* mount : *frame.mounts()) {
+            mounts.push_back(read_mount(*mount));
+        }
+    }
+    return content;
+}
+
+} // namespace procpolis::proto

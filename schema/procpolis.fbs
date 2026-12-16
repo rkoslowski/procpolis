@@ -27,6 +27,21 @@ enum FrameFlags : ubyte (bit_flags) {
   Coalesced,
 }
 
+/// Facts about a filesystem entity that its st_mode does not show (FsCreates.attrs).
+enum FsAttrs : ushort (bit_flags) {
+  /// A directory the collector may not read. Its contents are unknown, not empty.
+  Unreadable,
+  /// Another filesystem is mounted here. The collector does not cross into it.
+  MountPoint,
+  /// Nobody can change, rename or delete it, not even root. Either someone set the flag with
+  /// chattr +i, or the filesystem is an image that can't change at all, such as EROFS below /usr.
+  Immutable,
+  /// chattr +a: it can only grow.
+  AppendOnly,
+  /// A symlink whose target did not exist when the collector looked at the link.
+  BrokenLink,
+}
+
 enum ErrorCode : ushort {
   Unknown = 0,
   BadMessage = 1,
@@ -51,8 +66,24 @@ table Error {
   message: string;
 }
 
-/// Filesystem entities created in a frame (or present, inside a keyframe), as columns.
-/// All vectors have the same length n, except `name_offsets` (n + 1) and `names`.
+/// Privileges an executable file grants to whoever starts it (the xattr security.capability).
+/// Capability n is bit n of a mask, numbered as in linux/capability.h.
+table FileCapabilities {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  permitted: ulong;
+  /// Granted only if the starting process has them in its own inheritable set too.
+  inheritable: ulong;
+  /// The program has them from the start, instead of having to switch them on.
+  effective: bool;
+  /// Not 0: they count only in user namespaces (containers) whose root is this user.
+  root_uid: uint;
+}
+
+/// Filesystem entities that appeared or changed in a frame (or are present, inside a keyframe), as
+/// columns. An ID the client knows already is replaced: a change carries the complete entity.
+/// All vectors have the same length n, except the offsets (n + 1), the bytes they point into, and
+/// `capabilities`.
 table FsCreates {
   ids: [uint];
   /// ID of the parent directory; 0 for a root.
@@ -67,6 +98,61 @@ table FsCreates {
   /// Name i is names[name_offsets[i] .. name_offsets[i + 1]]: raw bytes, not necessarily UTF-8.
   name_offsets: [uint];
   names: [ubyte];
+  uids: [uint];
+  gids: [uint];
+  /// Number of names (hard links) the inode has.
+  links: [uint];
+  /// Last modification, in seconds since the Unix epoch.
+  mtimes: [double];
+  /// Bytes actually allocated on disk: less than `sizes` for a sparse or compressed file.
+  allocated: [double];
+  /// For display only: overlayfs uses the high bits, which a double can't hold exactly.
+  inodes: [double];
+  attrs: [FsAttrs];
+  /// Where symlink i points is targets[target_offsets[i] .. target_offsets[i + 1]]: raw bytes, as the
+  /// link stores them. Empty for everything else.
+  target_offsets: [uint];
+  targets: [ubyte];
+  /// Only for the few entities that have any.
+  capabilities: [FileCapabilities];
+}
+
+/// How much of the filesystem is followed live.
+table FsCoverage {
+  /// The first scan is still running, so the city is incomplete.
+  scanning: bool;
+  /// Directories that are not followed, because the kernel ran out of inotify watches or the
+  /// process out of file descriptors. Read-only filesystems don't count: they can't change.
+  unwatched: uint;
+}
+
+/// One mounted filesystem. Paths are raw bytes, like names.
+table Mount {
+  /// The kernel's mount ID.
+  id: uint;
+  /// ID of the mount this one stands on. The topmost mount names one that isn't in the table.
+  parent: uint;
+  /// Where it is mounted.
+  point: [ubyte];
+  /// The directory of the filesystem that is visible there: "/", a subvolume or a bind mount.
+  root: [ubyte];
+  fs_type: [ubyte];
+  /// A device, a share or just a word, depending on the filesystem.
+  source: [ubyte];
+  /// Options of this mount, such as "rw,nosuid,noexec". Options of the filesystem are left out:
+  /// network filesystems put user names there.
+  options: [ubyte];
+  /// The mount or its filesystem is read-only.
+  read_only: bool;
+  /// Size of the filesystem in bytes. 0 if it has none (such as proc), or if the collector did not
+  /// ask, because a network or FUSE filesystem may never answer.
+  total: double;
+  free: double;
+  /// What is left for users: `free` without the part that is reserved for root.
+  available: double;
+  /// The filesystem itself is read-only, as an image is. If only `read_only` is set, this is a
+  /// read-only view of a filesystem that can change in other places.
+  fs_read_only: bool;
 }
 
 /// One model tick (ADR 0003).
@@ -76,8 +162,17 @@ table Frame {
   mono_ns: ulong;
   /// Wall clock (Unix time) at the end of the tick, in nanoseconds.
   wall_ns: long;
-  flags: FrameFlags;
+  /// FrameFlags bits. A plain integer on purpose: 0 is not sent, and for a bit_flags type flatc's
+  /// TypeScript code then returns the first flag instead of 0.
+  flags: ubyte;
+  /// Absent if no entity appeared or changed.
   fs_creates: FsCreates;
+  /// IDs that are gone. They are never used again. Includes everything inside a deleted directory.
+  fs_deletes: [uint];
+  /// Present in keyframes and when it changed.
+  fs_coverage: FsCoverage;
+  /// The complete mount table. Present in keyframes and when it changed.
+  mounts: [Mount];
 }
 
 union Body {

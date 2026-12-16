@@ -17,14 +17,214 @@ body {
   touch-action: none;
 }
 
-#status {
+#labels {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#labels div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(10 16 32 / 65%);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre;
+}
+
+#labels div[hidden] {
+  display: none;
+}
+
+/* Two columns of panels over the city. The gaps between them let clicks through. */
+.column {
   position: fixed;
   top: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(340px, 45vw);
+  pointer-events: none;
+}
+
+#left {
   left: 12px;
-  max-width: calc(100vw - 48px);
+}
+
+#right {
+  right: 12px;
+  align-items: stretch;
+}
+
+.panel {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 0;
   padding: 6px 10px;
+  overflow: auto;
   border-radius: 6px;
-  background: rgb(10 16 32 / 80%);
+  background: rgb(10 16 32 / 85%);
+  pointer-events: auto;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+/* The status line and the lens stay readable; the long lists give way. */
+#status {
+  flex: none;
+}
+
+details.panel[open] {
+  width: 100%;
+}
+
+#changes-panel {
+  flex: none;
+  max-height: 50vh;
+}
+
+#changes:empty::after {
+  color: #93a0c8;
+  content: 'Nothing yet';
+}
+
+summary {
+  cursor: pointer;
+}
+
+button,
+select {
+  border: 1px solid #3b4670;
+  border-radius: 4px;
+  background: #17203c;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  background: #24305a;
+}
+
+ol,
+ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+small {
+  display: block;
+  color: #93a0c8;
+  font-size: 12px;
+}
+
+.entities button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 4px;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.entities button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.entities span,
+.entities small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#matches {
+  max-height: 30vh;
+  overflow: auto;
+}
+
+#legend {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+#legend:empty {
+  display: none;
+}
+
+#legend button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 1px 6px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+#legend button[aria-pressed='true'] {
+  border-color: #6b7ab5;
+}
+
+#legend i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+#legend b {
+  margin-left: auto;
+}
+
+#inspector header {
+  display: flex;
+  gap: 6px;
+  align-items: start;
+}
+
+#inspector h2 {
+  flex: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+
+#inspector dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 6px 0 0;
+}
+
+#inspector dt {
+  color: #93a0c8;
+}
+
+#inspector dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#mounts li {
+  overflow-wrap: anywhere;
 }
 
 #status[data-level='ok'] {

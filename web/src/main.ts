@@ -1,14 +1,28 @@
 import './style.css';
 
-import { layoutCity } from './layout/district';
+import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
+import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { FrameFlags } from './protocol/generated/procpolis/proto/frame-flags.js';
 import { SCHEMA_HASH } from './protocol/generated/schema-hash';
-import { PROTOCOL_VERSION, readServerMessage, type ServerMessage } from './protocol/reader';
+import {
+  PROTOCOL_VERSION,
+  readServerMessage,
+  type Coverage,
+  type ServerMessage,
+} from './protocol/reader';
 import { displayName } from './sanitize/name';
-import { City } from './scene/city';
+import { City, LENS_COLORS } from './scene/city';
+import { ChangeLog } from './store/changes';
 import { FsStore } from './store/fs-store';
+import { LENSES, LensView, MOUNT_LENSES } from './store/lens';
+import { samePlaces, type Mount } from './store/mounts';
+import { EntityList, type ListItem } from './ui/entity-list';
+import { formatCount, formatSize, formatTime } from './ui/format';
+import { inspect, Inspector } from './ui/inspector';
+import { Legend } from './ui/lens-panel';
+import { showMounts } from './ui/mount-panel';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -19,35 +33,205 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
   return found;
 }
 
-function formatSize(bytes: number): string {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
+/** At most this share of the time goes into updating the city, so it stays smooth to look at. */
+const UPDATE_SHARE = 0.25;
+/** How often the panels follow the city. */
+const PANEL_INTERVAL_MS = 500;
+const MAX_CHANGES = 12;
+const MAX_MATCHES = 100;
+/** A press that moves further than this is a drag, not a click. */
+const CLICK_TOLERANCE_PX = 5;
+
+function describeCoverage({ scanning, unwatched }: Coverage): string {
+  if (scanning) {
+    return 'scanning…';
   }
-  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit] ?? ''}`;
+  return unwatched === 0
+    ? 'live'
+    : `live, except for ${formatCount(unwatched)} folders (system limit reached)`;
+}
+
+/** Two lines for the tooltip: what it is, then where it is. */
+function describe(store: FsStore, layout: CityLayout, row: number): string {
+  const detail =
+    store.kinds[row] === EntityKind.Dir
+      ? `${formatCount(layout.entries[row] ?? 0)} files and folders`
+      : formatSize(store.sizes[row] ?? 0);
+  const name = displayName(store.names[row] ?? '');
+  return `${name}  ${detail}\n${displayName(store.pathOf(row), 200)}`;
 }
 
 function run(token: string, status: StatusLine): void {
   const canvas = element('city', HTMLCanvasElement);
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
-  const city = new City(canvas);
-  city.start();
+  const city = new City(canvas, element('labels', HTMLDivElement));
+  const log = new ChangeLog(MAX_CHANGES);
+  let layout = new CityLayout();
+  let mounts: readonly Mount[] = [];
+  let coverage: Coverage = { scanning: true, unwatched: 0 };
+  let inKeyframe = true; // nothing to show before the first one is complete
+  let connected = false;
+  let updateDue = 0;
+  let panelsDue = 0;
+
+  // Selected by ID, not by row: a row belongs to another file once this one is deleted.
+  let selected: number | null = null;
+  const inspector = new Inspector(
+    element('inspector', HTMLElement),
+    element('inspector-title', HTMLElement),
+    element('inspector-facts', HTMLElement),
+  );
+  const showSelected = (): void => {
+    const row = selected === null ? undefined : store.indexOf(selected);
+    city.select(row ?? null);
+    if (row !== undefined) {
+      const title = displayName(store.names[row] ?? '', 120);
+      inspector.show(title, inspect(store, layout, mounts, row));
+    } else {
+      selected = null;
+      inspector.hide();
+    }
+  };
+  const select = (id: number | null): void => {
+    selected = id;
+    showSelected();
+  };
+  const goTo = (id: number): void => {
+    const row = store.indexOf(id);
+    if (row !== undefined) {
+      select(id);
+      city.flyTo(row);
+    }
+  };
+  element('inspector-go', HTMLButtonElement).addEventListener('click', () => {
+    if (selected !== null) {
+      goTo(selected);
+    }
+  });
+  element('inspector-close', HTMLButtonElement).addEventListener('click', () => {
+    select(null);
+  });
+
+  const changeList = new EntityList(element('changes', HTMLElement), goTo);
+  const matchList = new EntityList(element('matches', HTMLElement), goTo);
+  const lensChoice = element('lens', HTMLSelectElement);
+  let lens: LensView | null = null;
+  const legend = new Legend(element('legend', HTMLElement), LENS_COLORS, () => {
+    showMatches();
+  });
+  const showMatches = (): void => {
+    legend.refresh(lens);
+    const rows = lens?.matches(legend.category, MAX_MATCHES) ?? [];
+    matchList.show(
+      rows.map((row): ListItem => ({
+        id: store.ids[row] ?? null,
+        name: displayName(store.names[row] ?? ''),
+        detail: displayName(store.pathOf(row), 200),
+      })),
+    );
+  };
+  /** Applies the chosen lens to the store as it is now. */
+  const openLens = (): void => {
+    const { value } = lensChoice;
+    const chosen =
+      MOUNT_LENSES.find(({ label }) => label === value)?.create(store, mounts) ??
+      LENSES.find(({ label }) => label === value);
+    lens = chosen === undefined ? null : new LensView(chosen, store);
+    city.setLens(lens);
+    legend.open(lens);
+    showMatches();
+  };
+  lensChoice.add(new Option('File size'));
+  for (const { label } of [...LENSES, ...MOUNT_LENSES]) {
+    lensChoice.add(new Option(label));
+  }
+  lensChoice.addEventListener('change', openLens);
+
+  const updateCity = (now: number): void => {
+    const touched = store.takeTouched();
+    if (touched.length === 0) {
+      return;
+    }
+    const start = performance.now();
+    const first = layout.side === 0;
+    city.update(layout, store, layout.update(store, touched));
+    if (first) {
+      openLens(); // every row is new
+    } else if (lens !== null) {
+      city.recolor(lens.update(touched));
+    }
+    if (!first && !coverage.scanning) {
+      // Directories change with everything inside them; lighting them up would say nothing.
+      const files = touched.filter((row) => store.kinds[row] === EntityKind.File);
+      city.highlight(files, now);
+    }
+    const took = performance.now() - start;
+    updateDue = now + took / UPDATE_SHARE;
+    if (first) {
+      console.info(`procpolis: the first layout took ${took.toFixed(0)} ms`);
+    }
+  };
+
+  const updatePanels = (): void => {
+    status.set(
+      'ok',
+      `${formatCount(store.size)} files and folders · ${describeCoverage(coverage)}`,
+    );
+    showSelected();
+    if (lens !== null && !matchList.busy) {
+      showMatches();
+    }
+    if (!changeList.busy) {
+      changeList.show(
+        log.recent.map(({ id, kind, path, at }) => ({
+          id: kind === 'deleted' ? null : id,
+          name: `${kind}: ${displayName(path.slice(path.lastIndexOf('/') + 1), 60)}`,
+          detail: `${formatTime(at).slice(-8)}  ${displayName(path, 200)}`,
+        })),
+      );
+    }
+  };
+
+  city.start((now) => {
+    if (inKeyframe) {
+      return;
+    }
+    if (now >= updateDue) {
+      updateCity(now);
+    }
+    if (connected && now >= panelsDue) {
+      updatePanels();
+      panelsDue = now + PANEL_INTERVAL_MS;
+    }
+  });
 
   canvas.addEventListener('pointermove', (event) => {
-    const index = city.pick(event.clientX, event.clientY);
-    const text =
-      index === null
-        ? null
-        : `${displayName(store.names[index] ?? '')}  ${formatSize(store.sizes[index] ?? 0)}`;
+    // No picking while a button is down: that is a camera move.
+    const index =
+      event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
+    const text = index === null ? null : describe(store, layout, index);
     tooltip.show(text, event.clientX, event.clientY);
+  });
+  canvas.addEventListener('pointerleave', () => {
+    tooltip.show(null, 0, 0);
+  });
+
+  let pressed = { x: 0, y: 0 };
+  canvas.addEventListener('pointerdown', (event) => {
+    pressed = { x: event.clientX, y: event.clientY };
+  });
+  canvas.addEventListener('click', (event) => {
+    const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
+    if (!inKeyframe && moved <= CLICK_TOLERANCE_PX) {
+      const row = city.pick(event.clientX, event.clientY);
+      select(row === null ? null : (store.ids[row] ?? null));
+    }
   });
 
   const source = new WebSocketSource(webSocketUrl(window.location), token);
   let greeted = false;
+  let keyframeStarted = false;
   let dropped = 0;
 
   const handle = (message: ServerMessage): void => {
@@ -68,15 +252,39 @@ function run(token: string, status: StatusLine): void {
         if (!greeted) {
           return; // Frames only count after a matching Hello.
         }
-        if (message.flags & FrameFlags.Keyframe) {
+        // A keyframe arrives in several chunks; only the first one starts from scratch.
+        if (message.flags & FrameFlags.Keyframe && !keyframeStarted) {
+          keyframeStarted = true;
+          inKeyframe = true;
           store.clear();
+          layout = new CityLayout();
         }
-        if (message.fsCreates !== null) {
-          store.applyCreates(message.fsCreates);
+        if (inKeyframe || coverage.scanning) {
+          // Nothing is news yet.
+          if (message.fsDeletes !== null) {
+            store.applyDeletes(message.fsDeletes); // first, so that new entities reuse the rows
+          }
+          if (message.fsCreates !== null) {
+            store.applyCreates(message.fsCreates);
+          }
+        } else {
+          log.apply(store, message.fsCreates, message.fsDeletes, Date.now());
+        }
+        if (message.coverage !== null) {
+          coverage = message.coverage;
+        }
+        if (message.mounts !== null) {
+          const moved = !samePlaces(mounts, message.mounts);
+          mounts = message.mounts;
+          showMounts(element('mounts-title', HTMLElement), element('mounts', HTMLElement), mounts);
+          if (moved && !inKeyframe && MOUNT_LENSES.some((l) => l.label === lensChoice.value)) {
+            openLens();
+          }
         }
         if (message.flags & FrameFlags.KeyframeEnd) {
-          city.show(layoutCity(store));
-          status.set('ok', `Live: ${String(store.count)} entities`);
+          keyframeStarted = false;
+          inKeyframe = false;
+          connected = true;
         }
         return;
     }
@@ -96,6 +304,7 @@ function run(token: string, status: StatusLine): void {
       handle(message);
     },
     onClose: (reason) => {
+      connected = false;
       status.set('error', `Disconnected: ${reason}`);
     },
   });

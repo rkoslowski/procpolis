@@ -1,0 +1,100 @@
+#pragma once
+
+#include <procpolis/model/observation.hpp>
+
+#include <boost/unordered/unordered_flat_map.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace procpolis::model {
+
+/// The world model: which entities exist right now, under stable IDs (ADR 0003).
+///
+/// It is built like a filesystem. Entities are inodes; names are separate and point to them. An
+/// entity stands where its first name is, and disappears with its last one. Renames and hard links
+/// need no special treatment that way: a rename is one more name, and one less.
+///
+/// Not thread-safe on purpose. One thread owns it, so it needs no locks (ADR 0005).
+class World {
+public:
+    /// Applies observations. Those about a directory the model doesn't know are ignored, because
+    /// the directory vanished in the meantime.
+    void apply(Batch batch);
+
+    [[nodiscard]] std::size_t size() const noexcept { return row_by_key_.size(); }
+    [[nodiscard]] proto::Coverage coverage() const noexcept { return coverage_; }
+
+    [[nodiscard]] const std::vector<proto::MountEntry>& mounts() const noexcept { return mounts_; }
+
+    /// Every entity. The names point into the model, so the result is valid only until the next
+    /// change. Parents don't necessarily come before their children.
+    [[nodiscard]] std::vector<proto::FsEntity> entities() const;
+
+    [[nodiscard]] bool has_changes() const noexcept {
+        return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_;
+    }
+
+    /// Everything that changed since the last call. The names point into the model, as above.
+    [[nodiscard]] proto::FsDelta take_delta();
+
+private:
+    using Row = std::uint32_t;
+    static constexpr Row kNoRow = ~Row{0};
+
+    /// A name, and the directory it is in. Roots have no directory.
+    struct Place {
+        Row dir{kNoRow};
+        std::string name;
+
+        bool operator==(const Place&) const = default;
+    };
+    using Children = boost::unordered_flat_map<std::string, Row>;
+
+    // An array of structs, not a struct of arrays: every operation here reads or writes most
+    // fields of one entity, and only the wire format benefits from columns.
+    struct Entity {
+        std::uint32_t id{}; ///< 0 marks a free row.
+        FileKey key;
+        proto::FsMeta meta;
+        /// The names of this inode. The first one decides where it stands.
+        std::vector<Place> places;
+        /// Only for directories.
+        std::unique_ptr<Children> children;
+        bool dirty{false};
+        /// Clients have heard of this entity, so they must hear about its end.
+        bool announced{false};
+    };
+
+    void apply(Listing listing);
+    /// Makes `place` refer to the inode in `entry`, whatever it referred to before.
+    void link(Place place, const FileKey& key, const proto::FsMeta& meta);
+    void unlink(Row dir, const std::string& name);
+    Row find_or_add(const FileKey& key, const proto::FsMeta& meta);
+    void set_meta(Row row, proto::FsMeta meta);
+    void drop_place(Row row, const Place& place);
+    /// Deletes every entity that lost its last name, with everything inside it.
+    void delete_orphans();
+    void mark_dirty(Row row);
+    [[nodiscard]] proto::FsEntity describe(const Entity& entity) const;
+
+    std::vector<Entity> entities_;
+    std::vector<Row> free_rows_;
+    boost::unordered_flat_map<FileKey, Row> row_by_key_;
+    std::uint32_t last_id_{0};
+
+    std::vector<Row> orphans_;
+    std::vector<Row> dirty_;
+    std::vector<std::uint32_t> deleted_;
+    proto::Coverage coverage_;
+    bool coverage_changed_{false};
+    // Kept as a whole, not as entities: it is small, changes rarely, and the kernel never says
+    // which mount changed.
+    std::vector<proto::MountEntry> mounts_;
+    bool mounts_changed_{false};
+};
+
+} // namespace procpolis::model

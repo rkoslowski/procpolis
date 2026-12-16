@@ -33,6 +33,11 @@ if(PROCPOLIS_SANITIZE)
     target_link_options(procpolis_options INTERFACE -fsanitize=${sanitizers})
 endif()
 
+# Only for programs that run on the host, never for the tests: Catch2 is a shared library and brings
+# the shared libstdc++. With a second, static one in the same process, an exception thrown by one
+# can't be caught through the other, so a SKIP or a failed REQUIRE ends in abort().
+add_library(procpolis_host_program INTERFACE)
+add_library(procpolis::host_program ALIAS procpolis_host_program)
 if(PROCPOLIS_STATIC_LIBSTDCXX)
-    target_link_options(procpolis_options INTERFACE -static-libstdc++ -static-libgcc)
+    target_link_options(procpolis_host_program INTERFACE -static-libstdc++ -static-libgcc)
 endif()

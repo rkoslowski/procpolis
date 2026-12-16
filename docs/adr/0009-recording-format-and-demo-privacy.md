@@ -1,7 +1,7 @@
 # 9. Recording format and privacy of public demos
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0014](0014-recordings.md) replaces the format
 
 ## Context
 
@@ -20,7 +20,7 @@ user names, command lines (which often contain secrets) and remote IP addresses.
   recording and feeds the same decoder as the live WebSocket.
 - **Privacy**:
   - Public recordings come from a **demo VM** with a staged scenario, never from the personal machine.
-    The first public demo (M2) is Bluefin's `/usr`, which is public image content.
+    The first public demo (M6) is Bluefin's `/usr`, which is public image content.
   - Every public recording also goes through **`procpolis-redact`**: paths are kept only if they
     match an allow-list and replaced by hashed placeholders otherwise; command lines are reduced to
     the argv[0] basename; users become placeholders; IP addresses become a prefix or a country.
@@ -41,5 +41,5 @@ user names, command lines (which often contain secrets) and remote IP addresses.
 ## Consequences
 
 - The redaction tool is a security feature: allow-list based, tested and fuzzed.
-- The demo VM is set up in M4, before the build-storm recording.
+- The demo VM is set up in M6, before the first public recording.
 - Schema evolution (ADR 0004) must keep old recordings replayable.

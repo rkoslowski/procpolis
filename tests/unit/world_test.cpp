@@ -1,0 +1,449 @@
+#include <procpolis/model/world.hpp>
+
+#include "world_paths.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace model = procpolis::model;
+namespace proto = procpolis::proto;
+using procpolis::test::Client;
+
+namespace {
+
+constexpr model::FileKey kRoot{.dev = 1, .ino = 1};
+
+model::FileKey key(std::uint64_t ino) {
+    return {.dev = 1, .ino = ino};
+}
+
+model::Entry file(std::string name, std::uint64_t ino, double size = 0) {
+    return {.name = std::move(name),
+            .key = key(ino),
+            .meta = {.kind = proto::EntityKind::File, .size = size}};
+}
+
+model::Entry dir(std::string name, std::uint64_t ino) {
+    return {.name = std::move(name), .key = key(ino), .meta = {.kind = proto::EntityKind::Dir}};
+}
+
+model::Sighting found(std::uint64_t in, model::Entry entry) {
+    return {.dir = key(in), .entry = std::move(entry)};
+}
+
+model::Sighting gone(std::uint64_t in, std::string name) {
+    return {
+        .dir = key(in), .entry = {.name = std::move(name), .key = {}, .meta = {}}, .gone = true};
+}
+
+/// A world with the root directory "/r" (inode 1) and these entries in it.
+model::World world_with(std::vector<model::Entry> entries) {
+    model::World world;
+    model::Batch batch;
+    batch.roots.push_back(dir("/r", 1));
+    batch.listings.push_back({.dir = kRoot, .meta = {}, .entries = std::move(entries)});
+    world.apply(std::move(batch));
+    return world;
+}
+
+void see(model::World& world, std::vector<model::Sighting> sightings) {
+    model::Batch batch;
+    batch.sightings = std::move(sightings);
+    world.apply(std::move(batch));
+}
+
+void list(model::World& world, std::uint64_t ino, std::vector<model::Entry> entries,
+          bool unreadable = false) {
+    model::Batch batch;
+    batch.listings.push_back(
+        {.dir = key(ino), .meta = {}, .unreadable = unreadable, .entries = std::move(entries)});
+    world.apply(std::move(batch));
+}
+
+Client client_of(const model::World& world) {
+    Client client;
+    procpolis::test::apply(client, world.entities());
+    return client;
+}
+
+std::vector<std::string> paths(const model::World& world) {
+    std::vector<std::string> result;
+    for (const auto& [path, meta] : procpolis::test::by_path(client_of(world))) {
+        result.push_back(path);
+    }
+    return result;
+}
+
+using Paths = std::vector<std::string>;
+
+std::uint32_t id_of(const model::World& world, const std::string& name) {
+    for (const auto& entity : world.entities()) {
+        if (entity.name == name) {
+            return entity.id;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("World links entities to their directory") {
+    auto world = world_with({dir("sub", 2), file("a", 3)});
+    list(world, 2, {file("b", 4)});
+    CHECK(paths(world) == Paths{"/r", "/r/a", "/r/sub", "/r/sub/b"});
+    CHECK(world.size() == 4);
+}
+
+TEST_CASE("World keeps the ID of a renamed file, whatever is reported first") {
+    auto world = world_with({dir("sub", 2), file("a", 3)});
+    const auto id = id_of(world, "a");
+
+    SECTION("the old name first") {
+        see(world, {gone(1, "a"), found(2, file("b", 3))});
+    }
+    SECTION("the new name first") {
+        see(world, {found(2, file("b", 3)), gone(1, "a")});
+    }
+    CHECK(paths(world) == Paths{"/r", "/r/sub", "/r/sub/b"});
+    CHECK(id_of(world, "b") == id);
+}
+
+TEST_CASE("World moves a directory with its contents as one change") {
+    auto world = world_with({dir("from", 2), dir("to", 3)});
+    list(world, 2, {file("x", 4), file("y", 5)});
+    (void)world.take_delta();
+    see(world, {gone(1, "from"), found(3, dir("moved", 2))});
+    CHECK(paths(world) == Paths{"/r", "/r/to", "/r/to/moved", "/r/to/moved/x", "/r/to/moved/y"});
+    const auto delta = world.take_delta();
+    CHECK(delta.changed.size() == 1);
+    CHECK(delta.deleted.empty());
+}
+
+TEST_CASE("World keeps a hard-linked file until its last name is gone") {
+    auto world = world_with({file("first", 2), file("second", 2)});
+    CHECK(paths(world) == Paths{"/r", "/r/first"});
+    const auto id = id_of(world, "first");
+    see(world, {gone(1, "first")});
+    CHECK(paths(world) == Paths{"/r", "/r/second"});
+    CHECK(id_of(world, "second") == id);
+    see(world, {gone(1, "second")});
+    CHECK(paths(world) == Paths{"/r"});
+}
+
+TEST_CASE("World replaces a file when its name is given to another one") {
+    auto world = world_with({file("config", 2), file("config.tmp", 3)});
+    const auto old_id = id_of(world, "config");
+    const auto new_id = id_of(world, "config.tmp");
+    (void)world.take_delta();
+    see(world, {gone(1, "config.tmp"), found(1, file("config", 3))});
+    CHECK(paths(world) == Paths{"/r", "/r/config"});
+    CHECK(id_of(world, "config") == new_id);
+    CHECK(world.take_delta().deleted == std::vector{old_id});
+}
+
+TEST_CASE("World tells a reused inode number apart by its birth time") {
+    auto world = world_with({file("a", 2)});
+    const auto id = id_of(world, "a");
+    auto reborn = file("a", 2);
+    reborn.key.birth_ns = 5;
+    see(world, {found(1, reborn)});
+    CHECK(paths(world) == Paths{"/r", "/r/a"});
+    CHECK(id_of(world, "a") != id);
+}
+
+TEST_CASE("World deletes everything inside a deleted directory") {
+    auto world = world_with({dir("d", 2)});
+    list(world, 2, {dir("e", 3)});
+    list(world, 3, {file("f", 4)});
+    (void)world.take_delta();
+    see(world, {gone(1, "d")});
+    CHECK(paths(world) == Paths{"/r"});
+    CHECK(world.take_delta().deleted.size() == 3);
+}
+
+TEST_CASE("A listing removes what it doesn't mention") {
+    auto world = world_with({file("a", 2), file("b", 3)});
+    list(world, 1, {file("b", 3), file("c", 4)});
+    CHECK(paths(world) == Paths{"/r", "/r/b", "/r/c"});
+}
+
+TEST_CASE("World marks a directory unreadable, and readable again") {
+    auto world = world_with({dir("d", 2)});
+    const auto attrs = [&] {
+        for (const auto& entity : world.entities()) {
+            if (entity.name == "d") {
+                return entity.meta.attrs;
+            }
+        }
+        return proto::FsAttrs{};
+    };
+    list(world, 2, {}, true);
+    CHECK(attrs() == proto::FsAttrs::Unreadable);
+    see(world, {found(1, dir("d", 2))}); // seeing its name says nothing about its contents
+    CHECK(attrs() == proto::FsAttrs::Unreadable);
+    list(world, 2, {file("x", 3)});
+    CHECK(attrs() == proto::FsAttrs{});
+}
+
+TEST_CASE("World ignores observations about things it doesn't know") {
+    auto world = world_with({file("a", 2)});
+    list(world, 77, {file("lost", 78)});
+    see(world,
+        {found(77, file("lost", 78)), gone(1, "never-there"), found(2, file("in-a-file", 9))});
+    CHECK(paths(world) == Paths{"/r", "/r/a"});
+}
+
+TEST_CASE("Clients never hear of a file that came and went within a tick") {
+    auto world = world_with({});
+    (void)world.take_delta();
+    see(world, {found(1, file("tmp", 2))});
+    see(world, {gone(1, "tmp")});
+    CHECK(world.take_delta().empty());
+}
+
+TEST_CASE("World reports a new mount table once, and only if it is different") {
+    auto world = world_with({});
+    (void)world.take_delta();
+    const auto mount_table = [&](std::string point) {
+        model::Batch batch;
+        batch.mounts.emplace(1).front().point = std::move(point);
+        world.apply(std::move(batch));
+    };
+    mount_table("/a");
+    CHECK(world.take_delta().mounts == world.mounts());
+    mount_table("/a");
+    CHECK_FALSE(world.has_changes());
+    mount_table("/b");
+    CHECK(world.has_changes());
+}
+
+TEST_CASE("An observation that changes nothing produces no delta") {
+    auto world = world_with({file("a", 2, 5)});
+    (void)world.take_delta();
+    see(world, {found(1, file("a", 2, 5))});
+    CHECK_FALSE(world.has_changes());
+}
+
+namespace {
+
+/// A filesystem in memory: the truth that the model has to follow.
+class FakeFs {
+public:
+    explicit FakeFs(std::uint32_t seed) : rng_{seed} { nodes_[1].is_dir = true; }
+
+    /// Performs one random operation and remembers which names it touched.
+    void mutate() {
+        const auto parent = random_dir();
+        switch (pick(8)) {
+        case 0:
+        case 1:
+            create(parent, pick(4) == 0);
+            break;
+        case 2: // change a file
+            if (const auto name = random_name(parent); !name.empty()) {
+                nodes_[nodes_[parent].children[name]].size = static_cast<double>(pick(1000));
+                touch(parent, name);
+            }
+            break;
+        case 3: // hard link
+            if (const auto name = random_name(parent); !name.empty()) {
+                const auto ino = nodes_[parent].children[name];
+                if (!nodes_[ino].is_dir) {
+                    place(random_dir(), fresh_name(), ino);
+                }
+            }
+            break;
+        case 4: // delete, recursively
+            if (const auto name = random_name(parent); !name.empty()) {
+                remove(parent, name);
+            }
+            break;
+        default: // rename, often over something that exists
+            if (const auto name = random_name(parent); !name.empty()) {
+                const auto target = random_dir();
+                const auto ino = nodes_[parent].children[name];
+                if (nodes_[ino].is_dir && is_inside(target, ino)) {
+                    break;
+                }
+                auto new_name = pick(2) == 0 ? random_name(target) : fresh_name();
+                if (new_name.empty() || (target == parent && new_name == name)) {
+                    break;
+                }
+                if (nodes_[target].children.contains(new_name)) {
+                    if (is_inside(parent, nodes_[target].children[new_name])) {
+                        break;
+                    }
+                    remove(target, new_name);
+                }
+                nodes_[parent].children.erase(name);
+                touch(parent, name);
+                place(target, new_name, ino);
+            }
+        }
+    }
+
+    /// What a source reports for the touched names, in random order.
+    model::Batch observe() {
+        model::Batch batch;
+        std::ranges::shuffle(touched_, rng_);
+        for (const auto& [parent, name] : std::exchange(touched_, {})) {
+            if (!nodes_.contains(parent)) {
+                continue;
+            }
+            const auto child = nodes_[parent].children.find(name);
+            if (child == nodes_[parent].children.end()) {
+                batch.sightings.push_back(gone(parent, name));
+                continue;
+            }
+            batch.sightings.push_back(found(parent, entry(name, child->second)));
+            if (nodes_[child->second].is_dir) {
+                list_tree(batch, child->second);
+            }
+        }
+        return batch;
+    }
+
+    /// The complete state, as a scan would report it.
+    model::Batch scan() {
+        model::Batch batch;
+        batch.roots.push_back(dir("/r", 1));
+        list_tree(batch, 1);
+        return batch;
+    }
+
+private:
+    struct Node {
+        bool is_dir{false};
+        double size{0};
+        std::map<std::string, std::uint64_t> children;
+    };
+
+    std::size_t pick(std::size_t n) {
+        return std::uniform_int_distribution<std::size_t>{0, n - 1}(rng_);
+    }
+    std::string fresh_name() { return "n" + std::to_string(pick(40)); }
+    std::uint64_t random_dir() {
+        std::vector<std::uint64_t> dirs;
+        for (const auto& [ino, node] : nodes_) {
+            if (node.is_dir) {
+                dirs.push_back(ino);
+            }
+        }
+        return dirs[pick(dirs.size())];
+    }
+    std::string random_name(std::uint64_t parent) {
+        const auto& children = nodes_[parent].children;
+        return children.empty()
+                   ? std::string{}
+                   : std::next(children.begin(), static_cast<std::ptrdiff_t>(pick(children.size())))
+                         ->first;
+    }
+    void touch(std::uint64_t parent, const std::string& name) {
+        touched_.emplace_back(parent, name);
+    }
+    void create(std::uint64_t parent, bool is_dir) {
+        const auto name = fresh_name();
+        if (!nodes_[parent].children.contains(name)) {
+            nodes_[++last_ino_].is_dir = is_dir;
+            place(parent, name, last_ino_);
+        }
+    }
+    void place(std::uint64_t parent, const std::string& name, std::uint64_t ino) {
+        if (nodes_[parent].children.try_emplace(name, ino).second) {
+            touch(parent, name);
+        }
+    }
+    void remove(std::uint64_t parent, const std::string& name) {
+        const auto ino = nodes_[parent].children[name];
+        while (nodes_[ino].is_dir && !nodes_[ino].children.empty()) {
+            remove(ino, std::string{nodes_[ino].children.begin()->first});
+        }
+        nodes_[parent].children.erase(name);
+        touch(parent, name);
+        const bool linked = std::ranges::any_of(nodes_, [&](const auto& item) {
+            return std::ranges::any_of(item.second.children,
+                                       [&](const auto& child) { return child.second == ino; });
+        });
+        if (!linked) {
+            nodes_.erase(ino);
+        }
+    }
+    bool is_inside(std::uint64_t ino, std::uint64_t ancestor) {
+        return ino == ancestor || std::ranges::any_of(nodes_[ancestor].children, [&](auto& child) {
+                   return nodes_[child.second].is_dir && is_inside(ino, child.second);
+               });
+    }
+    model::Entry entry(const std::string& name, std::uint64_t ino) {
+        return nodes_[ino].is_dir ? dir(name, ino) : file(name, ino, nodes_[ino].size);
+    }
+    void list_tree(model::Batch& batch, std::uint64_t ino) {
+        model::Listing listing;
+        listing.dir = key(ino);
+        for (const auto& [name, child] : nodes_[ino].children) {
+            listing.entries.push_back(entry(name, child));
+        }
+        batch.listings.push_back(std::move(listing));
+        for (const auto& [name, child] : nodes_[ino].children) {
+            if (nodes_[child].is_dir) {
+                list_tree(batch, child);
+            }
+        }
+    }
+
+    std::mt19937 rng_;
+    std::map<std::uint64_t, Node> nodes_;
+    std::uint64_t last_ino_{1};
+    std::vector<std::pair<std::uint64_t, std::string>> touched_;
+};
+
+} // namespace
+
+TEST_CASE("Invariants of ADR 0003 hold for random changes") {
+    const auto seed = GENERATE(range(1U, 40U));
+    CAPTURE(seed);
+    FakeFs fs{seed};
+    std::mt19937 rng{seed};
+    model::World world;
+    world.apply(fs.scan());
+    Client from_start;   // joined before the first frame
+    Client joined_later; // joins at tick 25 with a keyframe
+    for (int tick = 0; tick < 60; ++tick) {
+        const auto operations = std::uniform_int_distribution{0, 6}(rng);
+        for (int i = 0; i < operations; ++i) {
+            fs.mutate();
+        }
+        world.apply(fs.observe());
+        const auto delta = world.take_delta();
+        procpolis::test::apply(from_start, delta);
+        if (tick == 25) {
+            joined_later = client_of(world);
+        } else if (tick > 25) {
+            procpolis::test::apply(joined_later, delta);
+        }
+
+        // 1. All frames from the start give the state. 2. So do a keyframe and the frames after it.
+        const auto state = client_of(world);
+        REQUIRE(from_start == state);
+        REQUIRE((tick < 25 || joined_later == state));
+    }
+    // And the state is the truth: the same files as a model that scans the result from scratch. A
+    // file with several names may stand at another one of them, so only the count is compared.
+    model::World fresh;
+    fresh.apply(fs.scan());
+    CHECK(world.size() == fresh.size());
+    // A rescan finds nothing to add or delete.
+    world.apply(fs.scan());
+    const auto delta = world.take_delta();
+    CHECK(delta.changed.empty());
+    CHECK(delta.deleted.empty());
+}

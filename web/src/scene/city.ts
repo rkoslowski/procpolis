@@ -1,17 +1,43 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
-import type { CityLayout } from '../layout/district';
+import { pickRow, type CityLayout } from '../layout/treemap';
+import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
+import { displayName } from '../sanitize/name';
+import type { FsStore } from '../store/fs-store';
+import { NONE, type LensView } from '../store/lens';
+import { Labels } from './labels';
 
 const BACKGROUND = 0x0b1020;
-const DISTRICT_HEIGHT = 0.4;
+/** Choosing labels looks at many directories; moving the chosen ones is cheap. */
+const LABEL_INTERVAL_MS = 200;
 /** Buildings at least this tall get the warmest color. */
 const TALLEST = 45;
+/** How long a building that changed stays lit, and how brightly. Above 1 is brighter than white. */
+const GLOW_MS = 1500;
+const GLOW = 2.5;
+/** Colors of lens categories, in order. */
+export const LENS_COLORS = [0xff6b6b, 0xffa94d, 0xffe066, 0x69db7c, 0x4dd0e1, 0x748ffc, 0xe599f7];
+/** Buildings a lens has nothing to say about. */
+const LENS_OTHER = 0x2b3350;
+const MARKER = 0xffffff;
+const FLIGHT_MS = 700;
+/** With more changed rows than this, one upload of the whole buffer beats many small ones. */
+const MAX_UPDATE_RANGES = 2000;
+
+/** A camera movement in progress. */
+interface Flight {
+  readonly start: number;
+  readonly fromTarget: THREE.Vector3;
+  readonly toTarget: THREE.Vector3;
+  readonly fromPosition: THREE.Vector3;
+  readonly toPosition: THREE.Vector3;
+}
 
 /**
- * The Three.js scene. One InstancedMesh draws all buildings in a single draw call, with a matrix
- * (position and size) and a color per instance. The alternative, one Mesh per building, costs a
- * draw call each and stops scaling at a few thousand buildings; M1 needs hundreds of thousands.
+ * The Three.js scene. One InstancedMesh draws the whole city in a single draw call: instance n is
+ * store row n, a flat slab for a directory and a tower for a file. The alternative, one Mesh per
+ * building, costs a draw call each and stops scaling at a few thousand buildings.
  */
 export class City {
   private readonly renderer: THREE.WebGLRenderer;
@@ -20,44 +46,60 @@ export class City {
   private readonly controls: MapControls;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  /** A unit cube standing on y = 0, so scaling y makes it taller without sinking into the ground. */
-  private readonly unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  private readonly buildingMaterial = new THREE.MeshStandardMaterial({
-    roughness: 0.55,
-    metalness: 0.1,
-  });
-  private readonly districtMaterial = new THREE.MeshStandardMaterial({
-    color: 0x1d2a44,
-    roughness: 0.9,
-  });
-  private buildings: THREE.InstancedMesh | null = null;
-  private districts: THREE.InstancedMesh | null = null;
-  /** Instance number → store index. */
-  private buildingEntities: number[] = [];
+  /** A unit cube with its corner at the origin, like the boxes in CityLayout. */
+  private readonly unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
+  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+  private readonly labels: Labels;
+  private labelsDue = 0;
+  private mesh: THREE.InstancedMesh | null = null;
+  private layout: CityLayout | null = null;
+  private store: FsStore | null = null;
+  private readonly color = new THREE.Color();
+  /** When each lit building goes back to normal, soonest first. */
+  private readonly glowUntil = new Map<number, number>();
+  /** Attributes that the next frame uploads completely. */
+  private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
+  private side = 0;
+  private cameraMoved = false;
+  private flight: Flight | null = null;
+  private lens: LensView | null = null;
+  private selected: number | null = null;
+  /** The edges of the selected box, and a beam above it that can be seen from far away. */
+  private readonly outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(this.unitBox),
+    new THREE.LineBasicMaterial({ color: MARKER }),
+  );
+  private readonly beam = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+    new THREE.MeshBasicMaterial({ color: MARKER, transparent: true, opacity: 0.7 }),
+  );
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    labelContainer: HTMLElement,
+  ) {
+    this.labels = new Labels(labelContainer);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.scene.background = new THREE.Color(BACKGROUND);
-    this.scene.fog = new THREE.Fog(BACKGROUND, 200, 900);
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.4));
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(80, 160, 60);
     this.scene.add(sun);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(4000, 4000),
-      new THREE.MeshStandardMaterial({ color: 0x10172a, roughness: 1 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.01;
-    this.scene.add(ground);
-
-    this.camera.position.set(60, 70, 90);
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableDamping = true;
+    this.controls.zoomToCursor = true;
     this.controls.maxPolarAngle = Math.PI * 0.47;
+
+    this.controls.addEventListener('start', () => {
+      this.cameraMoved = true;
+      this.flight = null;
+    });
+    this.outline.visible = false;
+    this.beam.visible = false;
+    this.scene.add(this.outline, this.beam);
 
     window.addEventListener('resize', () => {
       this.resize();
@@ -65,57 +107,228 @@ export class City {
     this.resize();
   }
 
-  /** Replaces the whole city. */
-  show(layout: CityLayout): void {
-    this.removeMeshes();
-    const matrix = new THREE.Matrix4();
-    const position = new THREE.Vector3();
-    const scale = new THREE.Vector3();
-    const rotation = new THREE.Quaternion();
-
-    const districts = new THREE.InstancedMesh(
-      this.unitBox,
-      this.districtMaterial,
-      layout.districts.length,
-    );
-    layout.districts.forEach((d, i) => {
-      matrix.compose(
-        position.set(d.x, 0, d.z),
-        rotation,
-        scale.set(d.width, DISTRICT_HEIGHT, d.depth),
-      );
-      districts.setMatrixAt(i, matrix);
-    });
-
-    const buildings = new THREE.InstancedMesh(
-      this.unitBox,
-      this.buildingMaterial,
-      layout.buildings.length,
-    );
-    const color = new THREE.Color();
-    layout.buildings.forEach((b, i) => {
-      matrix.compose(
-        position.set(b.x, DISTRICT_HEIGHT, b.z),
-        rotation,
-        scale.set(b.width, b.height, b.depth),
-      );
-      buildings.setMatrixAt(i, matrix);
-      const t = Math.min(1, b.height / TALLEST);
-      buildings.setColorAt(i, color.setHSL(0.6 - 0.52 * t, 0.65, 0.5 + 0.1 * t));
-    });
-    // Raycasting tests this sphere first; it must cover the new instances.
-    buildings.computeBoundingSphere();
-
-    this.buildingEntities = layout.buildings.map((b) => b.entity);
-    this.districts = districts;
-    this.buildings = buildings;
-    this.scene.add(districts, buildings);
-    this.frame(buildings);
+  /**
+   * Shows the city. `changed` are the rows whose boxes are different since the last call; a new
+   * `layout` object replaces everything.
+   */
+  update(layout: CityLayout, store: FsStore, changed: readonly number[]): void {
+    const previous = this.layout;
+    this.layout = layout;
+    this.store = store;
+    if (layout.side !== this.side) {
+      this.side = layout.side;
+      this.fitCamera();
+    }
+    const capacity = this.mesh?.instanceMatrix.count ?? 0;
+    if (this.mesh === null || layout !== previous || store.rowCount > capacity) {
+      this.rebuild(store.rowCount);
+      return;
+    }
+    this.mesh.count = store.rowCount;
+    for (const row of changed) {
+      this.writeBox(this.mesh, row);
+      this.writeColor(this.mesh, row);
+    }
+    this.upload(this.mesh.instanceMatrix, changed);
+    this.upload(this.mesh.instanceColor, changed);
+    this.placeMarker();
   }
 
-  /** The store index of the building under a screen point, or null. */
+  /** Colors the city by a lens, or by file size if it is null. */
+  setLens(lens: LensView | null): void {
+    this.lens = lens;
+    this.recolor(Array.from({ length: this.store?.rowCount ?? 0 }, (_, row) => row));
+  }
+
+  /** Gives rows their color again after something other than their box changed. */
+  recolor(rows: readonly number[]): void {
+    if (this.mesh === null) {
+      return;
+    }
+    for (const row of rows) {
+      this.writeColor(this.mesh, row);
+    }
+    this.upload(this.mesh.instanceColor, rows);
+  }
+
+  /** Marks a building or district, or nothing. */
+  select(row: number | null): void {
+    this.selected = row;
+    this.placeMarker();
+  }
+
+  /** Moves the camera to a building or district. It keeps its direction of view. */
+  flyTo(row: number): void {
+    const { layout } = this;
+    if (layout === null || (layout.width[row] ?? 0) === 0) {
+      return;
+    }
+    const size = Math.max(layout.width[row] ?? 0, layout.depth[row] ?? 0);
+    const isDir = this.store?.kinds[row] === EntityKind.Dir;
+    // A district fills the view. A building is shown with its neighborhood.
+    const distance = isDir ? size * 1.5 : size * 15 + (layout.height[row] ?? 0) * 2;
+    const toTarget = new THREE.Vector3(
+      (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2,
+      layout.base[row] ?? 0,
+      (layout.z[row] ?? 0) + (layout.depth[row] ?? 0) / 2,
+    );
+    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.cameraMoved = true;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.flight = {
+      start: performance.now() - (still ? FLIGHT_MS : 0),
+      fromTarget: this.controls.target.clone(),
+      toTarget,
+      fromPosition: this.camera.position.clone(),
+      toPosition: toTarget.clone().addScaledVector(direction, distance),
+    };
+  }
+
+  private fly(now: number): void {
+    if (this.flight === null) {
+      return;
+    }
+    const { start, fromTarget, toTarget, fromPosition, toPosition } = this.flight;
+    const t = THREE.MathUtils.smoothstep(now, start, start + FLIGHT_MS);
+    this.controls.target.lerpVectors(fromTarget, toTarget, t);
+    this.camera.position.lerpVectors(fromPosition, toPosition, t);
+    if (t === 1) {
+      this.flight = null;
+    }
+  }
+
+  private placeMarker(): void {
+    const { layout, selected: row } = this;
+    const visible = layout !== null && row !== null && (layout.width[row] ?? 0) > 0;
+    this.outline.visible = visible;
+    this.beam.visible = visible;
+    if (!visible) {
+      return;
+    }
+    const width = layout.width[row] ?? 0;
+    const depth = layout.depth[row] ?? 0;
+    const x = layout.x[row] ?? 0;
+    const z = layout.z[row] ?? 0;
+    this.outline.scale.set(width, layout.height[row] ?? 0, depth);
+    this.outline.position.set(x, layout.base[row] ?? 0, z);
+    this.beam.position.set(x + width / 2, layout.top[row] ?? 0, z + depth / 2);
+  }
+
+  /** Lights up buildings that just changed. */
+  highlight(rows: readonly number[], now: number): void {
+    if (this.mesh === null) {
+      return;
+    }
+    for (const row of rows) {
+      // Deleting first moves the row to the end, so the map stays ordered by time.
+      this.glowUntil.delete(row);
+      this.glowUntil.set(row, now + GLOW_MS);
+      this.writeColor(this.mesh, row);
+    }
+    this.upload(this.mesh.instanceColor, rows);
+  }
+
+  /** Allocates the instances anew, with room for a quarter more, and writes all of them. */
+  private rebuild(rowCount: number): void {
+    if (this.mesh !== null) {
+      this.scene.remove(this.mesh);
+      this.mesh.dispose(); // frees the instance buffers; geometry and material are shared
+    }
+    this.glowUntil.clear();
+    const capacity = Math.ceil(rowCount * 1.25);
+    const mesh = new THREE.InstancedMesh(this.unitBox, this.material, capacity);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    mesh.count = rowCount;
+    // Three.js would compute the bounds from every instance; the city always fills its square.
+    mesh.frustumCulled = false;
+    for (let row = 0; row < rowCount; row++) {
+      this.writeBox(mesh, row);
+      this.writeColor(mesh, row);
+    }
+    this.mesh = mesh;
+    this.scene.add(mesh);
+    this.placeMarker();
+    this.labelsDue = 0;
+  }
+
+  private writeBox(mesh: THREE.InstancedMesh, row: number): void {
+    const layout = this.layout;
+    if (layout === null) {
+      return;
+    }
+    // A 4x4 matrix in column order that only scales and moves. Writing it directly takes a
+    // fraction of the time of Matrix4.compose(), which also handles rotation.
+    const matrices = mesh.instanceMatrix.array;
+    const m = row * 16;
+    matrices[m] = layout.width[row] ?? 0;
+    matrices[m + 5] = layout.height[row] ?? 0;
+    matrices[m + 10] = layout.depth[row] ?? 0;
+    matrices[m + 12] = layout.x[row] ?? 0;
+    matrices[m + 13] = layout.base[row] ?? 0;
+    matrices[m + 14] = layout.z[row] ?? 0;
+    matrices[m + 15] = 1;
+  }
+
+  private writeColor(mesh: THREE.InstancedMesh, row: number): void {
+    const category = this.lens?.category(row) ?? NONE;
+    if (this.glowUntil.has(row)) {
+      this.color.setScalar(GLOW);
+    } else if (category !== NONE) {
+      this.color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? MARKER);
+    } else if (this.store?.kinds[row] === EntityKind.Dir) {
+      // Deeper directories stand higher and are lighter.
+      const base = this.layout?.base[row] ?? 0;
+      this.color.setHSL(0.61, 0.35, Math.min(0.4, 0.12 + 0.05 * base));
+    } else if (this.lens !== null) {
+      this.color.setHex(LENS_OTHER);
+    } else {
+      const t = Math.min(1, (this.layout?.height[row] ?? 0) / TALLEST);
+      this.color.setHSL(0.6 - 0.52 * t, 0.65, 0.5 + 0.1 * t);
+    }
+    if (mesh.instanceColor !== null) {
+      this.color.toArray(mesh.instanceColor.array, row * 3);
+    }
+  }
+
+  /** Sends the given rows to the GPU with the next frame, or everything if there are many. */
+  private upload(attribute: THREE.InstancedBufferAttribute | null, rows: readonly number[]): void {
+    if (attribute === null || rows.length === 0) {
+      return;
+    }
+    attribute.needsUpdate = true;
+    if (attribute.updateRanges.length + rows.length > MAX_UPDATE_RANGES) {
+      this.uploadAll.add(attribute);
+    }
+    if (this.uploadAll.has(attribute)) {
+      attribute.clearUpdateRanges(); // no range means the whole buffer
+      return;
+    }
+    for (const row of rows) {
+      // Three.js merges neighboring ranges itself.
+      attribute.addUpdateRange(row * attribute.itemSize, attribute.itemSize);
+    }
+  }
+
+  private fadeGlow(now: number): void {
+    const done: number[] = [];
+    for (const [row, until] of this.glowUntil) {
+      if (until > now) {
+        break;
+      }
+      this.glowUntil.delete(row);
+      done.push(row);
+    }
+    if (this.mesh !== null && done.length > 0) {
+      for (const row of done) {
+        this.writeColor(this.mesh, row);
+      }
+      this.upload(this.mesh.instanceColor, done);
+    }
+  }
+
+  /** The store row of the building or district under a screen point, or null. */
   pick(clientX: number, clientY: number): number | null {
-    if (this.buildings === null) {
+    if (this.layout === null) {
       return null;
     }
     const rect = this.canvas.getBoundingClientRect();
@@ -124,39 +337,47 @@ export class City {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const instance = this.raycaster.intersectObject(this.buildings, false)[0]?.instanceId;
-    return instance === undefined ? null : (this.buildingEntities[instance] ?? null);
+    return pickRow(this.layout, this.raycaster.ray);
   }
 
-  start(): void {
-    this.renderer.setAnimationLoop(() => {
+  /** Draws continuously. `beforeFrame` runs first; its time is that of performance.now(). */
+  start(beforeFrame: (now: number) => void): void {
+    this.renderer.setAnimationLoop((now) => {
+      beforeFrame(now);
+      this.fadeGlow(now);
+      this.fly(now);
       this.controls.update();
+      // The beam keeps its size on screen, whatever the distance.
+      const distance = this.camera.position.distanceTo(this.beam.position);
+      this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
       this.renderer.render(this.scene, this.camera);
+      this.uploadAll.clear();
+      if (this.layout === null || this.store === null) {
+        return;
+      }
+      if (now >= this.labelsDue) {
+        const { names } = this.store;
+        this.labels.choose(this.layout, this.store.kinds, this.camera, (row) =>
+          displayName(names[row] ?? '', 40),
+        );
+        this.labelsDue = now + LABEL_INTERVAL_MS;
+      }
+      this.labels.place(this.layout, this.camera);
     });
   }
 
-  private frame(mesh: THREE.InstancedMesh): void {
-    const sphere = mesh.boundingSphere;
-    if (sphere === null || mesh.count === 0) {
-      return;
+  /** Adapts the view to the size of the city, which can grow during a scan. */
+  private fitCamera(): void {
+    const distance = Math.max(40, this.side);
+    // The city may be 50 or 10,000 units across, so the view range follows its size.
+    this.camera.near = distance / 5000;
+    this.camera.far = distance * 6;
+    this.camera.updateProjectionMatrix();
+    this.controls.maxDistance = distance * 3;
+    if (!this.cameraMoved) {
+      this.controls.target.set(0, 0, 0);
+      this.camera.position.set(0, distance * 0.95, distance * 0.8);
     }
-    const distance = Math.max(40, sphere.radius * 2.2);
-    this.controls.target.copy(sphere.center).setY(0);
-    this.camera.position
-      .copy(this.controls.target)
-      .add(new THREE.Vector3(0.6, 0.75, 1).multiplyScalar(distance));
-    this.controls.update();
-  }
-
-  private removeMeshes(): void {
-    for (const mesh of [this.buildings, this.districts]) {
-      if (mesh !== null) {
-        this.scene.remove(mesh);
-        mesh.dispose(); // frees the instance buffers; geometry and materials are shared
-      }
-    }
-    this.buildings = null;
-    this.districts = null;
   }
 
   private resize(): void {

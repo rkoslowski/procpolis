@@ -7,6 +7,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 in_box := "tools/dev/in-box"
 server := "build/release/collector/server/procpolis-server"
 vite_origin := "http://127.0.0.1:5173"
+# What the city shows: the system image, the folder this repository is in, and shared memory.
+roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
 
 # List the recipes
 default:
@@ -52,11 +54,23 @@ web-dev: gen
 
 # Build everything (release) and run the server with the web app (host only)
 run *args: (build "release") web-build
-    {{ server }} --web-root web/dist {{ args }}
+    {{ server }} {{ roots }} --web-root web/dist {{ args }}
 
 # Run the server for `just web-dev`: admits the Vite origin (host only, development only)
 run-dev *args: (build "release")
-    {{ server }} --allow-origin {{ vite_origin }} {{ args }}
+    {{ server }} {{ roots }} --allow-origin {{ vite_origin }} {{ args }}
+
+# Record the session to a new file in recordings/ (git-ignored) while running the server (host only)
+record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".ppr") args)
+
+# Check a recording and say what is in it; `--canonical` before the file prints its final state
+inspect *args: (build "release" "procpolis-inspect")
+    build/release/tools/procpolis-inspect {{ args }}
+
+# After a change of the schema or the canonical text: write the expected state of the test recording again
+golden-update: (build "release" "procpolis-inspect")
+    build/release/tools/procpolis-inspect --canonical tests/fixtures/small.ppr > tests/fixtures/small.txt
+    git diff --stat tests/fixtures/small.txt
 
 # Format C++ and web sources in place
 fmt:
@@ -84,10 +98,11 @@ lint-web: gen
 web-test: gen
     {{ in_box }} pnpm --dir web test
 
-# Run a fuzz target for a while, e.g. `just fuzz client_message 60`
+# Run a fuzz target for a while, e.g. `just fuzz client_message 60`. The test recording is a starting
+# point: without a valid one, the fuzzer hardly gets past the first message.
 fuzz target="client_message" seconds="60": (build "fuzz" ("fuzz_" + target))
     mkdir -p build/fuzz/corpus/{{ target }}
-    {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=4096 build/fuzz/corpus/{{ target }}
+    {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=16384 build/fuzz/corpus/{{ target }} tests/fixtures
 
 # flatc and the flatbuffers npm runtime must share a major version (ADR 0004)
 check-versions:

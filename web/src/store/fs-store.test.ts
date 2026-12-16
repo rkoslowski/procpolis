@@ -1,76 +1,119 @@
 import { describe, expect, it } from 'vitest';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
-import type { FsColumns } from '../protocol/reader';
+import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { FsStore } from './fs-store';
-
-function batch(
-  entities: { id: number; parent: number; size: number; name: number[] }[],
-): FsColumns {
-  const nameOffsets = [0];
-  const names: number[] = [];
-  for (const e of entities) {
-    names.push(...e.name);
-    nameOffsets.push(names.length);
-  }
-  return {
-    ids: Uint32Array.from(entities.map((e) => e.id)),
-    parents: Uint32Array.from(entities.map((e) => e.parent)),
-    kinds: Uint8Array.from(entities.map(() => EntityKind.File)),
-    sizes: Float64Array.from(entities.map((e) => e.size)),
-    modes: Uint32Array.from(entities.map(() => 0o100644)),
-    nameOffsets: Uint32Array.from(nameOffsets),
-    names: Uint8Array.from(names),
-  };
-}
-
-const utf8 = (text: string) => [...new TextEncoder().encode(text)];
+import { columns, dir, file } from './testing';
 
 describe('FsStore', () => {
   it('applies creates and finds entities by id', () => {
     const store = new FsStore();
-    store.applyCreates(batch([{ id: 5, parent: 0, size: 10, name: utf8('a') }]));
-    expect(store.count).toBe(1);
-    expect(store.indexOf(5)).toBe(0);
-    expect(store.names[0]).toBe('a');
+    store.applyCreates(columns([file(5, 0, 10, 'a')]));
+    expect(store.size).toBe(1);
+    expect(store.indexOf(5)).toBe(1); // row 0 is the ground
+    expect(store.names[1]).toBe('a');
   });
 
   it('lets the last value win for an id that exists', () => {
     const store = new FsStore();
-    store.applyCreates(batch([{ id: 5, parent: 0, size: 10, name: utf8('old') }]));
-    store.applyCreates(batch([{ id: 5, parent: 0, size: 20, name: utf8('new') }]));
-    expect(store.count).toBe(1);
-    expect(store.sizes[0]).toBe(20);
-    expect(store.names[0]).toBe('new');
+    store.applyCreates(columns([file(5, 0, 10, 'old')]));
+    store.applyCreates(columns([file(5, 0, 20, 'new')]));
+    expect(store.size).toBe(1);
+    expect(store.sizes[1]).toBe(20);
+    expect(store.names[1]).toBe('new');
+  });
+
+  it('gives the row of a deleted entity to the next new one', () => {
+    const store = new FsStore();
+    store.applyCreates(columns([file(1, 0), file(2, 0), file(3, 0)]));
+    store.applyDeletes(Uint32Array.of(2, 99));
+    expect(store.size).toBe(2);
+    expect(store.indexOf(2)).toBeUndefined();
+    expect(store.kinds[2]).toBe(EntityKind.Unknown);
+
+    store.applyCreates(columns([file(4, 0)]));
+    expect(store.indexOf(4)).toBe(2);
+    expect(store.rowCount).toBe(4);
+  });
+
+  it('reports each changed row once', () => {
+    const store = new FsStore();
+    store.applyCreates(columns([file(1, 0), file(2, 0)]));
+    expect(store.takeTouched()).toEqual([1, 2]);
+    expect(store.takeTouched()).toEqual([]);
+    store.applyCreates(columns([file(2, 0, 5), file(2, 0, 6)]));
+    store.applyDeletes(Uint32Array.of(2));
+    expect(store.takeTouched()).toEqual([2]);
+  });
+
+  it('builds paths from the root down, even if parents form a loop', () => {
+    const store = new FsStore();
+    store.applyCreates(
+      columns([
+        dir(1, 0, '/usr'),
+        dir(2, 1, 'bin'),
+        file(3, 2, 0, 'ls'),
+        dir(8, 9, 'x'),
+        dir(9, 8, 'y'),
+      ]),
+    );
+    expect(store.pathOf(3)).toBe('/usr/bin/ls');
+    expect(store.pathOf(4)).toContain('x/y');
+  });
+
+  it('keeps the metadata columns', () => {
+    const store = new FsStore();
+    store.applyCreates(columns([file(5, 0)]));
+    expect([store.uids[1], store.links[1], store.mtimes[1], store.attrs[1]]).toEqual([
+      1000,
+      1,
+      1.5,
+      FsAttrs.MountPoint,
+    ]);
   });
 
   it('ignores id 0, which means "no entity"', () => {
     const store = new FsStore();
-    store.applyCreates(batch([{ id: 0, parent: 0, size: 1, name: utf8('x') }]));
-    expect(store.count).toBe(0);
+    store.applyCreates(columns([file(0, 0)]));
+    store.applyDeletes(Uint32Array.of(0));
+    expect(store.size).toBe(0);
+    expect(store.takeTouched()).toEqual([]);
   });
 
   it('decodes invalid UTF-8 without throwing', () => {
     const store = new FsStore();
-    store.applyCreates(batch([{ id: 1, parent: 0, size: 1, name: [0x66, 0xff, 0x6f] }]));
-    expect(store.names[0]).toBe('f�o');
+    store.applyCreates(columns([file(1, 0, 1, [0x66, 0xff, 0x6f])]));
+    expect(store.names[1]).toBe('f\uFFFDo');
   });
 
   it('grows past its initial capacity and clears', () => {
     const store = new FsStore();
-    const many = Array.from({ length: 5000 }, (_, i) => ({
-      id: i + 1,
-      parent: 0,
-      size: i,
-      name: utf8(`f${String(i)}`),
-    }));
-    store.applyCreates(batch(many));
-    expect(store.count).toBe(5000);
-    expect(store.sizes[4999]).toBe(4999);
-    expect(store.names[4999]).toBe('f4999');
+    store.applyCreates(columns(Array.from({ length: 5000 }, (_, i) => file(i + 1, 0, i))));
+    expect(store.size).toBe(5000);
+    expect(store.sizes[5000]).toBe(4999);
+    expect(store.names[5000]).toBe('f5000');
+    expect(store.takeTouched()).toHaveLength(5000);
 
     store.clear();
-    expect(store.count).toBe(0);
+    expect(store.size).toBe(0);
     expect(store.indexOf(1)).toBeUndefined();
+    expect(store.rowCount).toBe(1);
+  });
+
+  it('forgets link targets and capabilities that are gone', () => {
+    const store = new FsStore();
+    const capabilities = { permitted: 1n, inheritable: 0n, effective: true, rootUid: 0 };
+    const link = { ...file(1, 0), target: '../x' };
+    const tool = { ...file(2, 0), capabilities };
+    store.applyCreates(columns([link, tool, file(3, 0)]));
+    expect([...store.targets]).toEqual([[1, '../x']]);
+    expect([...store.capabilities]).toEqual([[2, capabilities]]);
+
+    store.applyCreates(columns([file(1, 0), file(2, 0)])); // the same inodes, without either
+    expect(store.targets.size + store.capabilities.size).toBe(0);
+
+    store.applyCreates(columns([link, tool]));
+    store.applyDeletes(Uint32Array.of(1, 2));
+    expect(store.targets.size + store.capabilities.size).toBe(0); // their rows get new owners
   });
 });

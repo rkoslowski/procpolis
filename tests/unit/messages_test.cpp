@@ -2,11 +2,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace proto = procpolis::proto;
@@ -44,34 +48,43 @@ TEST_CASE("Hello carries the protocol version and the schema hash") {
 TEST_CASE("A keyframe carries every entity as columns") {
     // Names are bytes: a newline and invalid UTF-8 must survive unchanged.
     constexpr std::string_view kOddName{"odd\n\xff\xfe"};
-    const std::array<proto::FsEntity, 3> entities{{
-        {.id = 1,
-         .parent = 0,
-         .kind = proto::EntityKind::Dir,
-         .size = 0,
-         .mode = 040755,
-         .name = "root"},
-        {.id = 2,
-         .parent = 1,
-         .kind = proto::EntityKind::File,
-         .size = 4096,
-         .mode = 0100644,
-         .name = ""},
-        {.id = 7,
-         .parent = 1,
-         .kind = proto::EntityKind::File,
-         .size = 1e12,
-         .mode = 0100600,
-         .name = kOddName},
-    }};
-    const auto encoded = proto::encode_keyframe(42, entities);
-    const auto message = proto::decode(bytes(encoded), kLarge);
+    std::array<proto::FsEntity, 3> entities{};
+    entities[0] = {.id = 1,
+                   .parent = 0,
+                   .meta = {.kind = proto::EntityKind::Dir, .mode = 040755},
+                   .name = "root"};
+    entities[1] = {.id = 2,
+                   .parent = 1,
+                   .meta = {.kind = proto::EntityKind::File, .mode = 0100644, .size = 4096},
+                   .name = ""};
+    entities[2] = {.id = 7,
+                   .parent = 1,
+                   .meta = {.kind = proto::EntityKind::File,
+                            .attrs = proto::FsAttrs::MountPoint | proto::FsAttrs::Immutable,
+                            .mode = 0100600,
+                            .uid = 1001,
+                            .gid = 1002,
+                            .links = 3,
+                            .size = 1e12,
+                            .allocated = 512,
+                            .mtime = 1.5,
+                            .inode = 99,
+                            .target = "../\xff",
+                            .capabilities = {.permitted = 1ULL << 40U,
+                                             .inheritable = 2,
+                                             .root_uid = 1000,
+                                             .effective = true}},
+                   .name = kOddName};
+    const auto chunks = proto::encode_keyframe(42, entities);
+    REQUIRE(chunks.size() == 1);
+    const auto message = proto::decode(bytes(chunks[0]), kLarge);
     REQUIRE(message.has_value());
 
     const auto* frame = (*message)->body_as_Frame();
     REQUIRE(frame != nullptr);
     CHECK(frame->tick() == 42);
-    CHECK(frame->flags() == (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
+    CHECK(proto::FrameFlags{frame->flags()} ==
+          (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
 
     const auto* fs = frame->fs_creates();
     REQUIRE(fs != nullptr);
@@ -82,6 +95,22 @@ TEST_CASE("A keyframe carries every entity as columns") {
     CHECK(fs->kinds()->Get(0) == proto::EntityKind::Dir);
     CHECK(fs->sizes()->Get(2) == 1e12);
     CHECK(fs->modes()->Get(0) == 040755);
+    CHECK(fs->uids()->Get(2) == 1001);
+    CHECK(fs->gids()->Get(2) == 1002);
+    CHECK(fs->links()->Get(2) == 3);
+    CHECK(fs->allocated()->Get(2) == 512);
+    CHECK(fs->mtimes()->Get(2) == 1.5);
+    CHECK(fs->inodes()->Get(2) == 99);
+    CHECK(fs->attrs()->Get(2) == (proto::FsAttrs::MountPoint | proto::FsAttrs::Immutable));
+    CHECK(std::ranges::equal(*fs->target_offsets(), std::array{0, 0, 0, 4}));
+    CHECK(std::ranges::equal(*fs->targets(), std::array{'.' + 0, '.' + 0, '/' + 0, 0xff}));
+    REQUIRE(fs->capabilities() != nullptr);
+    REQUIRE(fs->capabilities()->size() == 1); // only where there are any
+    CHECK(fs->capabilities()->Get(0)->id() == 7);
+    CHECK(fs->capabilities()->Get(0)->permitted() == 1ULL << 40U);
+    CHECK(fs->capabilities()->Get(0)->inheritable() == 2);
+    CHECK(fs->capabilities()->Get(0)->root_uid() == 1000);
+    CHECK(fs->capabilities()->Get(0)->effective());
 
     const auto name = [&](unsigned i) {
         const auto begin = fs->name_offsets()->Get(i);
@@ -92,6 +121,285 @@ TEST_CASE("A keyframe carries every entity as columns") {
     CHECK(name(0) == "root");
     CHECK(name(1).empty());
     CHECK(name(2) == kOddName);
+}
+
+TEST_CASE("A large keyframe is split into chunks that together hold every entity") {
+    const std::string name(255, 'n'); // the longest name Linux allows
+    std::vector<proto::FsEntity> entities(10'000);
+    for (std::uint32_t i = 0; i < entities.size(); ++i) {
+        entities[i].id = i + 1;
+        entities[i].name = name;
+        // Everything that counts towards the size of a chunk besides the fixed columns.
+        entities[i].meta.target = std::string(i % 500, 't');
+        entities[i].meta.capabilities.permitted = i % 2;
+    }
+    const auto chunks = proto::encode_keyframe(1, entities);
+    REQUIRE(chunks.size() > 1);
+
+    std::uint32_t next_id = 1;
+    for (const auto& chunk : chunks) {
+        CHECK(chunk.size() <= proto::kMaxKeyframeChunkBytes);
+        const auto message = proto::decode(bytes(chunk), proto::kMaxKeyframeChunkBytes);
+        REQUIRE(message.has_value());
+        const auto* frame = (*message)->body_as_Frame();
+        REQUIRE(frame != nullptr);
+        const bool last = &chunk == &chunks.back();
+        CHECK(proto::FrameFlags{frame->flags()} ==
+              (last ? proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd
+                    : proto::FrameFlags::Keyframe));
+        for (const auto id : *frame->fs_creates()->ids()) {
+            CHECK(id == next_id++);
+        }
+    }
+    CHECK(next_id == entities.size() + 1);
+}
+
+TEST_CASE("An empty world still gives a complete keyframe") {
+    const auto chunks = proto::encode_keyframe(0, {});
+    REQUIRE(chunks.size() == 1);
+    const auto message = proto::decode(bytes(chunks[0]), kLarge);
+    REQUIRE(message.has_value());
+    CHECK(proto::FrameFlags{(*message)->body_as_Frame()->flags()} ==
+          (proto::FrameFlags::Keyframe | proto::FrameFlags::KeyframeEnd));
+}
+
+TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe flag") {
+    proto::FsDelta delta;
+    delta.deleted = {3, 4};
+    auto encoded = proto::encode_delta(9, delta);
+    auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    const auto* frame = (*message)->body_as_Frame();
+    REQUIRE(frame != nullptr);
+    CHECK(frame->tick() == 9);
+    CHECK(frame->flags() == 0);
+    REQUIRE(frame->fs_deletes() != nullptr);
+    CHECK(frame->fs_deletes()->size() == 2);
+    CHECK(frame->fs_deletes()->Get(1) == 4);
+    CHECK(frame->fs_coverage() == nullptr); // unchanged
+    // An empty column of doubles would be misaligned, and browsers reject that.
+    CHECK(frame->fs_creates() == nullptr);
+
+    delta.changed.push_back({.id = 5, .parent = 1, .meta = {}, .name = "new"});
+    delta.coverage = proto::Coverage{.scanning = false, .unwatched = 12};
+    encoded = proto::encode_delta(10, delta);
+    message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    frame = (*message)->body_as_Frame();
+    REQUIRE(frame->fs_creates() != nullptr);
+    CHECK(frame->fs_creates()->ids()->Get(0) == 5);
+    REQUIRE(frame->fs_coverage() != nullptr);
+    CHECK(frame->fs_coverage()->unwatched() == 12);
+}
+
+TEST_CASE("The mount table travels in keyframes and deltas") {
+    const std::vector<proto::MountEntry> mounts{{.id = 5,
+                                                 .parent = 1,
+                                                 .point = "/mnt/\xff",
+                                                 .root = "/sub",
+                                                 .fs_type = "btrfs",
+                                                 .source = "",
+                                                 .options = "rw,nosuid",
+                                                 .read_only = true,
+                                                 .total = 1e12,
+                                                 .free = 2e11,
+                                                 .available = 1e11,
+                                                 .fs_read_only = true}};
+    proto::FsDelta delta;
+    delta.mounts = mounts;
+    const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
+    REQUIRE(chunks.size() == 2);
+    for (const auto& encoded : {chunks[0], proto::encode_delta(2, delta)}) {
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value());
+        const auto* table = (*message)->body_as_Frame()->mounts();
+        REQUIRE(table != nullptr);
+        REQUIRE(table->size() == 1);
+        const auto* mount = table->Get(0);
+        CHECK(mount->id() == 5);
+        CHECK(std::ranges::equal(*mount->point(), std::string_view{"/mnt/\xff"}, {}, {},
+                                 [](char c) { return static_cast<std::uint8_t>(c); }));
+        CHECK(mount->source()->empty());
+        CHECK(mount->read_only());
+        CHECK(mount->total() == 1e12);
+        CHECK(mount->free() == 2e11);
+        CHECK(mount->available() == 1e11);
+        CHECK(mount->fs_read_only());
+    }
+}
+
+namespace {
+
+/// Reads an encoded frame back. Fails the test if it is malformed.
+proto::FrameContent content_of(const proto::Bytes& encoded) {
+    const auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    REQUIRE((*message)->body_as_Frame() != nullptr);
+    const auto content = proto::read_frame(*(*message)->body_as_Frame());
+    REQUIRE(content.has_value());
+    return content.value_or(proto::FrameContent{});
+}
+
+} // namespace
+
+TEST_CASE("read_frame returns what encode_delta was given") {
+    std::mt19937 rng{7}; // NOLINT(bugprone-random-generator-seed): reproducible on purpose
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    const auto random_text = [&] {
+        std::string text(pick(20), ' ');
+        for (char& c : text) {
+            c = static_cast<char>(pick(256));
+        }
+        return text;
+    };
+    for (std::uint64_t round = 0; round < 200; ++round) {
+        std::vector<std::string> names(pick(6)); // often none
+        proto::FsDelta delta;
+        for (auto& name : names) {
+            name = random_text();
+            proto::FsMeta meta{.kind = proto::EntityKind{static_cast<std::uint8_t>(pick(3))},
+                               .attrs = proto::FsAttrs{static_cast<std::uint16_t>(pick(32))},
+                               .mode = pick(1U << 16U),
+                               .uid = pick(2000),
+                               .gid = pick(2000),
+                               .links = pick(5),
+                               .size = static_cast<double>(rng()) * 1e6,
+                               .allocated = static_cast<double>(rng()),
+                               .mtime = static_cast<double>(rng()) / 3 - 1e9,
+                               .inode = static_cast<double>(rng())};
+            if (pick(2) == 0) {
+                meta.target = random_text();
+            }
+            if (pick(3) == 0) {
+                meta.capabilities = {.permitted = std::uint64_t{rng()} << 20U,
+                                     .inheritable = rng(),
+                                     .root_uid = pick(2),
+                                     .effective = pick(2) == 0};
+            }
+            const auto id = static_cast<std::uint32_t>(delta.changed.size() + 1);
+            delta.changed.push_back(
+                {.id = id, .parent = pick(100), .meta = std::move(meta), .name = name});
+        }
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            delta.deleted.push_back(100 + i);
+        }
+        if (pick(2) == 0) {
+            delta.coverage = {.scanning = pick(2) == 0, .unwatched = pick(9)};
+        }
+        if (pick(2) == 0) {
+            delta.mounts = {{.id = pick(99),
+                             .parent = pick(99),
+                             .point = random_text(),
+                             .root = random_text(),
+                             .fs_type = random_text(),
+                             .source = random_text(),
+                             .options = random_text(),
+                             .read_only = pick(2) == 0,
+                             .total = static_cast<double>(rng()),
+                             .free = static_cast<double>(rng()),
+                             .available = static_cast<double>(rng()),
+                             .fs_read_only = pick(2) == 0}};
+        }
+        const auto encoded = proto::encode_delta(round, delta);
+        const auto content = content_of(encoded);
+        CHECK(content.tick == round);
+        CHECK(content.flags == proto::FrameFlags{});
+        CHECK(content.wall_ns > 1'000'000'000'000'000'000);
+        CHECK(content.delta == delta);
+        // All messages of a recording are aligned when it is mapped into memory (ADR 0014).
+        CHECK(encoded.size() % 8 == 0);
+    }
+    CHECK(proto::encode_hello().size() % 8 == 0);
+}
+
+namespace {
+
+/// Two entities, with columns the test may break or leave out.
+struct Columns {
+    std::vector<std::uint32_t> ids{1, 2};
+    std::vector<std::uint32_t> parents{0, 1};
+    std::vector<std::uint32_t> name_offsets{0, 4, 9};
+    std::vector<std::uint8_t> names{'r', 'o', 'o', 't', 'f', 'i', 'l', 'e', '1'};
+    std::vector<std::uint32_t> target_offsets{0, 0, 1};
+    std::vector<std::uint8_t> targets{'x'};
+    std::optional<std::vector<std::uint32_t>> uids{{5, 6}};
+    bool with_targets{true};
+
+    [[nodiscard]] proto::Bytes encode() const {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto creates = proto::CreateFsCreatesDirect(
+            fbb, &ids, &parents, nullptr, nullptr, nullptr, &name_offsets, &names,
+            uids ? &*uids : nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+            with_targets ? &target_offsets : nullptr, with_targets ? &targets : nullptr);
+        const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, creates);
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
+        const auto span = fbb.GetBufferSpan();
+        return {span.begin(), span.end()};
+    }
+
+    [[nodiscard]] bool is_accepted() const {
+        const auto encoded = encode();
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value()); // the Verifier has no objections to any of this
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    }
+};
+
+} // namespace
+
+TEST_CASE("read_frame reads columns that are missing as zeros") {
+    Columns columns;
+    columns.uids.reset();
+    columns.with_targets = false;
+    const auto encoded = columns.encode();
+    const auto content = content_of(encoded);
+    REQUIRE(content.delta.changed.size() == 2);
+    const auto& file = content.delta.changed[1];
+    CHECK(file.name == "file1");
+    CHECK(file.parent == 1);
+    CHECK(file.meta == proto::FsMeta{});
+}
+
+TEST_CASE("read_frame rejects columns that don't fit together") {
+    CHECK(Columns{}.is_accepted());
+    const auto rejected = [](auto change) {
+        Columns columns;
+        change(columns);
+        return !columns.is_accepted();
+    };
+    CHECK(rejected([](Columns& c) { c.parents = {0}; }));              // one short
+    CHECK(rejected([](Columns& c) { c.uids = {{1, 2, 3}}; }));         // one too many
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4}; }));      // one offset short
+    CHECK(rejected([](Columns& c) { c.name_offsets = {1, 4, 9}; }));   // does not start at 0
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 9, 4}; }));   // decreasing
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 99}; }));  // past the end
+    CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 8}; }));   // not all bytes
+    CHECK(rejected([](Columns& c) { c.name_offsets = {}; }));          // present, but empty
+    CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
+}
+
+TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets through") {
+    // Passes integers off as a column with one double: its length, then the two halves of 0.0.
+    // Vectors are built back to front, so a fourth integer moves the double by 4 bytes.
+    const auto is_accepted = [](const std::vector<std::uint32_t>& integers) {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto disguised = fbb.CreateVector(integers);
+        const flatbuffers::Offset<flatbuffers::Vector<double>> sizes{
+            disguised.o - static_cast<flatbuffers::uoffset_t>(sizeof(std::uint32_t))};
+        const auto ids = fbb.CreateVector(std::vector<std::uint32_t>{1});
+        proto::FsCreatesBuilder creates{fbb};
+        creates.add_ids(ids);
+        creates.add_sizes(sizes);
+        const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, creates.Finish());
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
+        const auto message = proto::decode(fbb.GetBufferSpan(), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    CHECK(is_accepted({1, 0, 0}));
+    CHECK_FALSE(is_accepted({1, 0, 0, 0}));
 }
 
 TEST_CASE("decode rejects hostile input") {

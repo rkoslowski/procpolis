@@ -29,7 +29,7 @@ on the host. The host must stay untouched. But a container is a poor place to *r
   `DynamicUser=yes`, only the milestone's `AmbientCapabilities`, `NoNewPrivileges`,
   `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp`, `RuntimeDirectory=procpolis`,
   `MemoryMax=512M`, `CPUQuota=50%`. These properties later become `deploy/systemd/procpolis-sensor.service`.
-- A **demo VM** with Secure Boot (lockdown=integrity) is set up in M4 for public recordings and
+- A **demo VM** with Secure Boot (lockdown=integrity) is set up in M6 for public recordings and
   for testing under lockdown; the host runs with Secure Boot off (lockdown=none).
 
 ## Alternatives considered

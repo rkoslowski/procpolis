@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,27 +20,123 @@ inline constexpr std::uint16_t kProtocolVersion = 1;
 /// The largest message a client may send (ADR 0006).
 inline constexpr std::size_t kMaxClientMessageBytes = std::size_t{4} * 1024;
 
+/// The largest message a client or a tool accepts from a server or a recording. Far above any real
+/// one. Must match MAX_MESSAGE_BYTES in web/src/protocol/reader.ts.
+inline constexpr std::size_t kMaxServerMessageBytes = std::size_t{64} << 20U;
+
+/// The largest part of a keyframe (ADR 0003).
+inline constexpr std::size_t kMaxKeyframeChunkBytes = std::size_t{1} << 20U;
+
 /// An encoded, size-prefixed message, ready for the wire or a recording.
 using Bytes = std::vector<std::uint8_t>;
+
+/// Privileges an executable grants (schema: FileCapabilities). All zero if it has none.
+struct Capabilities {
+    std::uint64_t permitted{};
+    std::uint64_t inheritable{};
+    std::uint32_t root_uid{};
+    bool effective{};
+
+    bool operator==(const Capabilities&) const = default;
+};
+
+/// What the kernel reports about an inode, in the types the wire uses. The scanner fills it, the
+/// model stores it and the encoder reads it, so a new field is added once.
+struct FsMeta {
+    EntityKind kind{EntityKind::Unknown};
+    FsAttrs attrs{};
+    std::uint32_t mode{};
+    std::uint32_t uid{};
+    std::uint32_t gid{};
+    std::uint32_t links{};
+    double size{};
+    double allocated{};
+    double mtime{};
+    double inode{};
+    // With {}, because GCC otherwise warns about every initializer that leaves these two out.
+    // NOLINTBEGIN(readability-redundant-member-init)
+    /// Where a symlink points. Raw bytes.
+    std::string target{};
+    Capabilities capabilities{};
+    // NOLINTEND(readability-redundant-member-init)
+
+    bool operator==(const FsMeta&) const = default;
+};
 
 /// One filesystem entity, as the encoder takes it.
 struct FsEntity {
     std::uint32_t id{};
     std::uint32_t parent{};
-    EntityKind kind{EntityKind::Unknown};
-    double size{};
-    std::uint32_t mode{};
+    FsMeta meta;
     /// Raw name bytes, no encoding assumed. string_view is used as a byte view here.
     std::string_view name;
+
+    bool operator==(const FsEntity&) const = default;
+};
+
+/// How much of the filesystem is followed live (schema: FsCoverage).
+struct Coverage {
+    bool scanning{};
+    std::uint32_t unwatched{};
+
+    bool operator==(const Coverage&) const = default;
+};
+
+/// One mounted filesystem (schema: Mount). The strings are raw bytes.
+struct MountEntry {
+    std::uint32_t id{};
+    std::uint32_t parent{};
+    std::string point;
+    std::string root;
+    std::string fs_type;
+    std::string source;
+    std::string options;
+    bool read_only{};
+    double total{};
+    double free{};
+    double available{};
+    bool fs_read_only{};
+
+    bool operator==(const MountEntry&) const = default;
+};
+
+/// Everything that changed in one tick.
+struct FsDelta {
+    std::vector<FsEntity> changed;
+    std::vector<std::uint32_t> deleted;
+    std::optional<Coverage> coverage;
+    /// The complete table, if anything in it changed.
+    std::optional<std::vector<MountEntry>> mounts;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return changed.empty() && deleted.empty() && !coverage && !mounts;
+    }
+    bool operator==(const FsDelta&) const = default;
+};
+
+/// A frame as the program uses it.
+struct FrameContent {
+    std::uint64_t tick{};
+    std::uint64_t mono_ns{};
+    std::int64_t wall_ns{};
+    FrameFlags flags{};
+    /// What changed or, in a keyframe, what there is. The names point into the message.
+    FsDelta delta;
 };
 
 [[nodiscard]] Bytes encode_auth(std::string_view token);
 [[nodiscard]] Bytes encode_hello();
 [[nodiscard]] Bytes encode_error(ErrorCode code, std::string_view message);
 
-/// A complete keyframe in one frame (flags Keyframe | KeyframeEnd). Splitting large keyframes
-/// into chunks of at most 1 MB arrives with the real world model in M1.
-[[nodiscard]] Bytes encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities);
+/// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
+/// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
+[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick,
+                                                 std::span<const FsEntity> entities,
+                                                 Coverage coverage = {},
+                                                 std::span<const MountEntry> mounts = {});
+
+/// One live frame.
+[[nodiscard]] Bytes encode_delta(std::uint64_t tick, const FsDelta& delta);
 
 enum class DecodeError : std::uint8_t {
     TooSmall,     ///< Shorter than a size prefix plus a root offset.
@@ -55,5 +153,8 @@ enum class DecodeError : std::uint8_t {
 /// valid only as long as `bytes` is.
 [[nodiscard]] std::expected<const Message*, DecodeError> decode(std::span<const std::uint8_t> bytes,
                                                                 std::size_t max_size);
+
+/// Reads a frame that decode() has accepted. Returns nothing if its columns don't fit together.
+[[nodiscard]] std::optional<FrameContent> read_frame(const Frame& frame);
 
 } // namespace procpolis::proto

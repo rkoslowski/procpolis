@@ -8,21 +8,33 @@ target_compile_options(procpolis_test_support INTERFACE
     $<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>)
 
 add_executable(procpolis_unit_tests
+    unit/capabilities_test.cpp
     unit/files_test.cpp
+    unit/fs_source_test.cpp
+    unit/golden_test.cpp
     unit/http_policy_test.cpp
+    unit/inotify_test.cpp
     unit/messages_test.cpp
+    unit/mounts_test.cpp
     unit/options_test.cpp
+    unit/outbox_test.cpp
     unit/parse_test.cpp
+    unit/recorder_test.cpp
+    unit/replay_test.cpp
     unit/static_files_test.cpp
     unit/token_test.cpp
-    unit/unique_fd_test.cpp)
+    unit/unique_fd_test.cpp
+    unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis_test_support Catch2::Catch2WithMain)
+    procpolis::server_lib procpolis::sources procpolis::record procpolis_test_support
+    Catch2::Catch2WithMain)
+target_compile_definitions(procpolis_unit_tests PRIVATE
+    PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 # End-to-end: a real server on an ephemeral port, driven by a synchronous Beast client.
 add_executable(procpolis_e2e_tests e2e/server_test.cpp)
 target_link_libraries(procpolis_e2e_tests PRIVATE
-    procpolis::server_lib procpolis_test_support Catch2::Catch2WithMain)
+    procpolis::server_lib procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
 
 # PRE_TEST: list the test cases when ctest runs, not at build time. Discovery at build time
 # would run every sanitizer build's binary once more during the build.
@@ -31,8 +43,15 @@ catch_discover_tests(procpolis_e2e_tests DISCOVERY_MODE PRE_TEST TEST_PREFIX "e2
 
 # Fuzz targets (libFuzzer, Clang only): `cmake --preset fuzz`. Run them with `just fuzz`.
 if(PROCPOLIS_FUZZ)
-    add_executable(fuzz_client_message fuzz/client_message.cpp)
-    target_link_libraries(fuzz_client_message PRIVATE procpolis::proto)
-    target_compile_options(fuzz_client_message PRIVATE -fsanitize=fuzzer)
-    target_link_options(fuzz_client_message PRIVATE -fsanitize=fuzzer)
+    function(procpolis_fuzz_target name library)
+        add_executable(fuzz_${name} fuzz/${name}.cpp)
+        target_link_libraries(fuzz_${name} PRIVATE ${library})
+        target_compile_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+        target_link_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
+    endfunction()
+    procpolis_fuzz_target(capabilities procpolis::sources)
+    procpolis_fuzz_target(client_message procpolis::proto)
+    procpolis_fuzz_target(inotify_events procpolis::sources)
+    procpolis_fuzz_target(mountinfo procpolis::sources)
+    procpolis_fuzz_target(recording procpolis::record)
 endif()

@@ -5,9 +5,21 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| v1 | 104 | In a milestone (M1 to M5), as a headline item or as a ride-along |
+| v1 | 104 | In a milestone (M1 to M5; M6 adds no rows), as a headline item or as a ride-along |
 | Later | 108 | In one of seven tracks after v1 (T1 to T7) |
 | Out | 18 | Skipped, with a reason |
+
+**Milestones, in order.** All data is collected before anything is published or polished (decided
+2026-12-15; the public replay was part of M2 before):
+
+| Milestone | Content |
+| --- | --- |
+| M1 | Live skyline: the filesystem, updated live, recordable |
+| M2 | Vitals and citadel: system health, kernel and security facts |
+| M3 | Inhabitants: processes, credentials, cgroups, namespaces; the privileged sensor |
+| M4 | Build storm: program starts and exits live through eBPF |
+| M5 | Traffic: interfaces, sockets, pipes |
+| M6 | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
 
 **Ride-alongs** are rows that reuse an interface a milestone already parses (`statx`,
 `/proc/PID/status`, sysfs files). Each costs about 15 to 30 minutes: a parser field, a schema
@@ -34,33 +46,33 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Directory tree | M1 | | |
-| File metadata | M1 | | |
-| File types | M1 | | |
+| Directory tree | M1 | yes | |
+| File metadata | M1 | yes | Inspector; owners are numbers until M3 |
+| File types | M1 | yes | |
 | Content type | T1 | | With ELF hardening |
 | ELF hardening | T1 | | |
-| Hard links | M1 | | Identity is the inode; extra names are rendered after v1 |
-| Symlinks | M1 ride | | Target and broken-link flag |
-| setuid / setgid / sticky | M1 | | |
-| World-writable files and dirs | M1 | | |
-| File capabilities | M1 ride | | Executables only |
+| Hard links | M1 | yes | Identity is the inode; extra names are rendered after v1 |
+| Symlinks | M1 ride | yes | Target and broken-link flag, as of the last look at the link |
+| setuid / setgid / sticky | M1 | yes | |
+| World-writable files and dirs | M1 | yes | |
+| File capabilities | M1 ride | yes | Executables only; without the x bit they have no effect |
 | ACLs | T1 | | |
 | Extended attributes | T1 | | |
-| Immutable / append-only flags | M1 ride | | Free from `statx` attributes |
-| Sparse files | M1 ride | | Allocated blocks vs size, free from `statx` |
-| Mount tree | M1 | | |
-| Filesystem types | M1 | | |
-| Disk usage | M1 ride | | `statvfs` per mount |
+| Immutable / append-only flags | M1 ride | yes | From `statx`. Image filesystems flag every file, so those are kept apart |
+| Sparse files | M1 ride | yes | Allocated blocks vs size, from `statx`; where the holes are is not shown |
+| Mount tree | M1 | yes | Live, but a root is not scanned again when something is mounted in it |
+| Filesystem types | M1 | yes | |
+| Disk usage | M1 ride | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang |
 | Block devices | T7 | | |
 | btrfs subvolumes and snapshots | T7 | | |
 | ostree / composefs deployments | M2 | | |
 | Page cache residency | T5 | | "Lit windows" |
-| File change events | M1 | | inotify; fanotify after v1 |
+| File change events | M1 | yes | inotify; fanotify after v1 |
 | Live file I/O | T4 | | |
 | File locks | M3 ride | | |
 | Swap | M2 ride | | City vitals |
-| Volatile dirs | M1 ride | | tmpfs from mountinfo |
-| Hidden files and dirs | M1 ride | | A lens, no collector work |
+| Volatile dirs | M1 ride | yes | tmpfs from mountinfo |
+| Hidden files and dirs | M1 ride | yes | A lens, no collector work |
 
 ## Processes, threads and scheduling (v1 20, later 5, out 1)
 
@@ -234,13 +246,13 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | Anonymous pipes | M5 | | Roads between inhabitants |
-| Named pipes (FIFOs) | M1 ride | | File type from `statx` |
+| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with M3 |
 | Unix domain sockets | M5 | | sock_diag peers |
 | D-Bus system bus | T3 | | |
 | D-Bus session bus | T3 | | |
 | D-Bus messages live | T3 | | |
 | System V IPC | T6 | | |
-| POSIX shared memory | M1 ride | | Files in `/dev/shm` |
+| POSIX shared memory | M1 ride | yes | Files in `/dev/shm`; who maps them comes after v1 |
 | POSIX message queues | Out | | Practically unused on a desktop |
 | memfd sharing | M3 ride | | |
 | Event fds | M3 ride | | |
@@ -329,3 +341,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 - fanotify (`FAN_MARK_FILESYSTEM`) plus server-side aggregation for the full 2.1M-entry city.
 - An SELinux policy module for the sensor.
+
+## Visual pass (M6, not inventory rows)
+
+Data comes first (ADR 0008, amendment). Collected here so nothing is lost: fog and bloom, night mode,
+materials and building shapes, smooth growth and movement, a better opening camera.

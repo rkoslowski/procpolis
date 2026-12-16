@@ -3,20 +3,27 @@ import { ByteBuffer, SIZE_PREFIX_LENGTH } from 'flatbuffers';
 import { Body } from './generated/procpolis/proto/body.js';
 import type { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import type { Capabilities } from '../store/capabilities';
+import type { Mount } from '../store/mounts';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
 export const PROTOCOL_VERSION = 1;
 
 const IDENTIFIER = 'PPOL';
 const HEADER_BYTES = 12; // size prefix + root offset + identifier
-/** Far above any real message: keyframes are split into chunks of at most 1 MB (ADR 0003). */
+/** Far above any real message. Must match kMaxServerMessageBytes in messages.hpp. */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+/** The kernel's own default limit is 100,000 mounts (fs.mount-max). */
+const MAX_MOUNTS = 100_000;
+/** PATH_MAX. The kernel reports no longer paths. */
+const MAX_MOUNT_TEXT_BYTES = 4096;
 
-/** One batch of created filesystem entities, as parallel columns (struct of arrays). */
+/** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
   readonly ids: Uint32Array;
   readonly parents: Uint32Array;
@@ -27,6 +34,31 @@ export interface FsColumns {
   readonly nameOffsets: Uint32Array;
   /** Raw name bytes. Linux names are bytes, not necessarily UTF-8. */
   readonly names: Uint8Array;
+  readonly uids: Uint32Array;
+  readonly gids: Uint32Array;
+  /** Number of hard links. */
+  readonly links: Uint32Array;
+  /** Seconds since the Unix epoch. */
+  readonly mtimes: Float64Array;
+  /** Bytes allocated on disk. */
+  readonly allocated: Float64Array;
+  readonly inodes: Float64Array;
+  /** FsAttrs bits. */
+  readonly attrs: Uint16Array;
+  /** Like nameOffsets, for where symlinks point. */
+  readonly targetOffsets: Uint32Array;
+  /** Raw bytes. */
+  readonly targets: Uint8Array;
+  /** By entity ID. Only for the few that have any. */
+  readonly capabilities: ReadonlyMap<number, Capabilities>;
+}
+
+/** How much of the filesystem is followed live. */
+export interface Coverage {
+  /** The first scan is still running. */
+  readonly scanning: boolean;
+  /** Directories that can't be followed. */
+  readonly unwatched: number;
 }
 
 export type ServerMessage =
@@ -37,6 +69,12 @@ export type ServerMessage =
       readonly tick: bigint;
       readonly flags: number;
       readonly fsCreates: FsColumns | null;
+      /** IDs of entities that are gone. */
+      readonly fsDeletes: Uint32Array | null;
+      /** Null if it hasn't changed. */
+      readonly coverage: Coverage | null;
+      /** The complete mount table. Null if it hasn't changed. */
+      readonly mounts: readonly Mount[] | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -48,42 +86,121 @@ function hasIdentifier(bytes: Uint8Array): boolean {
   return true;
 }
 
+/** Whether `offsets` cut `bytes` bytes into `n` pieces: from 0, never decreasing, to the end. */
+function areOffsets(offsets: Uint32Array, n: number, bytes: number): boolean {
+  if (offsets.length !== n + 1 || offsets[0] !== 0 || offsets[n] !== bytes) {
+    return false;
+  }
+  for (let i = 1; i <= n; i++) {
+    if ((offsets[i] ?? 0) < (offsets[i - 1] ?? 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Checks that the columns of a batch fit together: equal lengths, and name offsets that start at
- * 0, never decrease and end exactly at the end of the name bytes. Without this, a bad batch could
- * make the store read names out of range or mix up entities.
+ * Checks that the columns of a batch fit together: equal lengths, and offsets that cover exactly
+ * the bytes they point into. Without this, a bad batch could make the store read names out of range
+ * or mix up entities.
  */
 function readFsColumns(fs: FsCreates): FsColumns | null {
   const ids = fs.idsArray() ?? new Uint32Array(0);
+  const n = ids.length;
+  if (fs.capabilitiesLength() > n) {
+    return null; // checked first, for the same reason as the number of mounts
+  }
+  const capabilities = new Map<number, Capabilities>();
+  for (let i = 0; i < fs.capabilitiesLength(); i++) {
+    const granted = fs.capabilities(i);
+    if (granted !== null) {
+      capabilities.set(granted.id(), {
+        permitted: granted.permitted(),
+        inheritable: granted.inheritable(),
+        effective: granted.effective(),
+        rootUid: granted.rootUid(),
+      });
+    }
+  }
+  // A column that is missing holds zeros: the recording is older than the column.
   const columns: FsColumns = {
     ids,
-    parents: fs.parentsArray() ?? new Uint32Array(0),
-    kinds: fs.kindsArray() ?? new Uint8Array(0),
-    sizes: fs.sizesArray() ?? new Float64Array(0),
-    modes: fs.modesArray() ?? new Uint32Array(0),
-    nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array([0]),
+    parents: fs.parentsArray() ?? new Uint32Array(n),
+    kinds: fs.kindsArray() ?? new Uint8Array(n),
+    sizes: fs.sizesArray() ?? new Float64Array(n),
+    modes: fs.modesArray() ?? new Uint32Array(n),
+    nameOffsets: fs.nameOffsetsArray() ?? new Uint32Array(n + 1),
     names: fs.namesArray() ?? new Uint8Array(0),
+    uids: fs.uidsArray() ?? new Uint32Array(n),
+    gids: fs.gidsArray() ?? new Uint32Array(n),
+    links: fs.linksArray() ?? new Uint32Array(n),
+    mtimes: fs.mtimesArray() ?? new Float64Array(n),
+    allocated: fs.allocatedArray() ?? new Float64Array(n),
+    inodes: fs.inodesArray() ?? new Float64Array(n),
+    attrs: fs.attrsArray() ?? new Uint16Array(n),
+    targetOffsets: fs.targetOffsetsArray() ?? new Uint32Array(n + 1),
+    targets: fs.targetsArray() ?? new Uint8Array(0),
+    capabilities,
   };
-  const n = ids.length;
-  if (
-    columns.parents.length !== n ||
-    columns.kinds.length !== n ||
-    columns.sizes.length !== n ||
-    columns.modes.length !== n ||
-    columns.nameOffsets.length !== n + 1 ||
-    columns.nameOffsets[0] !== 0
-  ) {
-    return null;
+  const perEntity = [
+    columns.parents,
+    columns.kinds,
+    columns.sizes,
+    columns.modes,
+    columns.uids,
+    columns.gids,
+    columns.links,
+    columns.mtimes,
+    columns.allocated,
+    columns.inodes,
+    columns.attrs,
+  ];
+  const fits =
+    perEntity.every((column) => column.length === n) &&
+    areOffsets(columns.nameOffsets, n, columns.names.length) &&
+    areOffsets(columns.targetOffsets, n, columns.targets.length);
+  return fits ? columns : null;
+}
+
+/** Returns null if the table is malformed, and an empty one if the frame has none. */
+function readMounts(frame: Frame): Mount[] | null {
+  const count = frame.mountsLength();
+  if (count > MAX_MOUNTS) {
+    return null; // checked first: a hostile count would keep the loop below busy for minutes
   }
-  let previous = 0;
-  for (let i = 1; i <= n; i++) {
-    const offset = columns.nameOffsets[i] ?? -1;
-    if (offset < previous || offset > columns.names.length) {
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const mounts: Mount[] = [];
+  for (let i = 0; i < count; i++) {
+    const mount = frame.mounts(i);
+    const texts = [
+      mount?.pointArray(),
+      mount?.rootArray(),
+      mount?.fsTypeArray(),
+      mount?.sourceArray(),
+      mount?.optionsArray(),
+    ].map((bytes) => bytes ?? new Uint8Array(0));
+    if (mount == null || texts.some((bytes) => bytes.length > MAX_MOUNT_TEXT_BYTES)) {
       return null;
     }
-    previous = offset;
+    const [point = '', root = '', fsType = '', source = '', options = ''] = texts.map((bytes) =>
+      decoder.decode(bytes),
+    );
+    mounts.push({
+      id: mount.id(),
+      parent: mount.parent(),
+      point,
+      root,
+      fsType,
+      source,
+      options,
+      readOnly: mount.readOnly(),
+      total: mount.total(),
+      free: mount.free(),
+      available: mount.available(),
+      fsReadOnly: mount.fsReadOnly(),
+    });
   }
-  return previous === columns.names.length ? columns : null;
+  return mounts;
 }
 
 function readBody(message: Message): ServerMessage | null {
@@ -117,7 +234,23 @@ function readBody(message: Message): ServerMessage | null {
       if (fs !== null && fsCreates === null) {
         return null;
       }
-      return { kind: 'frame', tick: frame.tick(), flags: frame.flags(), fsCreates };
+      const coverage = frame.fsCoverage(new FsCoverage());
+      const mounts = readMounts(frame);
+      if (mounts === null) {
+        return null;
+      }
+      return {
+        kind: 'frame',
+        tick: frame.tick(),
+        flags: frame.flags(),
+        fsCreates,
+        fsDeletes: frame.fsDeletesArray(),
+        coverage: coverage && {
+          scanning: coverage.scanning(),
+          unwatched: coverage.unwatched(),
+        },
+        mounts: mounts.length > 0 ? mounts : null,
+      };
     }
     default:
       // Auth (clients only) and message types from a newer server: ignored.

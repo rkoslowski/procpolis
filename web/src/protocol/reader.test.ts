@@ -5,11 +5,15 @@ import { Body } from './generated/procpolis/proto/body.js';
 import { EntityKind } from './generated/procpolis/proto/entity-kind.js';
 import { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import { FileCapabilities } from './generated/procpolis/proto/file-capabilities.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
+import { FsAttrs } from './generated/procpolis/proto/fs-attrs.js';
+import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import { Mount } from './generated/procpolis/proto/mount.js';
 import { readServerMessage } from './reader';
 import { encodeAuth } from './writer';
 
@@ -21,6 +25,10 @@ interface Columns {
   modes: number[];
   nameOffsets: number[];
   names: number[];
+  uids: number[];
+  targetOffsets: number[];
+  targets: number[];
+  capabilitiesOf: number[];
 }
 
 function finish(builder: Builder, body: Body, offset: number): Uint8Array {
@@ -40,11 +48,25 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
     FsCreates.createModesVector(b, columns.modes),
     FsCreates.createNameOffsetsVector(b, columns.nameOffsets),
     FsCreates.createNamesVector(b, columns.names),
+    FsCreates.createUidsVector(b, columns.uids),
+    FsCreates.createGidsVector(b, [10, 11]),
+    FsCreates.createLinksVector(b, [1, 1]),
+    FsCreates.createMtimesVector(b, [0.5, 1.5]),
+    FsCreates.createAllocatedVector(b, [0, 4096]),
+    FsCreates.createInodesVector(b, [100, 101]),
+    FsCreates.createAttrsVector(b, [FsAttrs.Unreadable, FsAttrs.MountPoint]),
+    FsCreates.createTargetOffsetsVector(b, columns.targetOffsets),
+    FsCreates.createTargetsVector(b, columns.targets),
+    FsCreates.createCapabilitiesVector(
+      b,
+      columns.capabilitiesOf.map((id) =>
+        FileCapabilities.createFileCapabilities(b, id, 1n << 40n, 2n, true, 1000),
+      ),
+    ),
   );
   Frame.startFrame(b);
   Frame.addTick(b, 7n);
   // FrameFlags is a bit-flag enum: combinations such as Keyframe | KeyframeEnd are plain numbers.
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
   Frame.addFlags(b, flags);
   Frame.addFsCreates(b, fs);
   return finish(b, Body.Frame, Frame.endFrame(b));
@@ -60,6 +82,10 @@ const twoEntities: Columns = {
   modes: [0o40755, 0o100644],
   nameOffsets: [0, 4, 9],
   names: bytesOf('demofile1'),
+  uids: [0, 1000],
+  targetOffsets: [0, 0, 4],
+  targets: bytesOf('../x'),
+  capabilitiesOf: [2],
 };
 
 describe('readServerMessage', () => {
@@ -94,6 +120,86 @@ describe('readServerMessage', () => {
     expect(message.flags).toBe(FrameFlags.Keyframe | FrameFlags.KeyframeEnd);
     expect([...(message.fsCreates?.ids ?? [])]).toEqual([1, 2]);
     expect(message.fsCreates?.sizes[1]).toBe(2 ** 40);
+    expect(message.fsCreates?.uids[1]).toBe(1000);
+    expect(message.fsCreates?.mtimes[1]).toBe(1.5);
+    expect(message.fsCreates?.attrs[0]).toBe(FsAttrs.Unreadable);
+    expect([...(message.fsCreates?.targetOffsets ?? [])]).toEqual([0, 0, 4]);
+    expect([...(message.fsCreates?.capabilities ?? [])]).toEqual([
+      [2, { permitted: 1n << 40n, inheritable: 2n, effective: true, rootUid: 1000 }],
+    ]);
+  });
+
+  it('reads deletes and coverage, and reports them as null when absent', () => {
+    const b = new Builder(64);
+    const deletes = Frame.createFsDeletesVector(b, [7, 9]);
+    const coverage = FsCoverage.createFsCoverage(b, true, 3);
+    Frame.startFrame(b);
+    Frame.addFsDeletes(b, deletes);
+    Frame.addFsCoverage(b, coverage);
+    const message = readServerMessage(finish(b, Body.Frame, Frame.endFrame(b)));
+    expect(message).toMatchObject({
+      flags: 0, // omitted, as in every live frame
+      fsCreates: null,
+      fsDeletes: Uint32Array.of(7, 9),
+      coverage: { scanning: true, unwatched: 3 },
+    });
+    expect(readServerMessage(frameWith(twoEntities))).toMatchObject({
+      fsDeletes: null,
+      coverage: null,
+    });
+  });
+
+  it('reads the mount table', () => {
+    const b = new Builder(64);
+    const text = (value: string) => Mount.createPointVector(b, bytesOf(value));
+    const full = Mount.createMount(
+      b,
+      5,
+      1,
+      text('/mnt'),
+      text('/sub'),
+      text('btrfs'),
+      text('/dev/sda'),
+      text('rw'),
+      true,
+      1e12,
+      2e11,
+      1e11,
+      true,
+    );
+    Mount.startMount(b);
+    const empty = Mount.endMount(b);
+    const table = Frame.createMountsVector(b, [full, empty]);
+    Frame.startFrame(b);
+    Frame.addMounts(b, table);
+    const bytes = finish(b, Body.Frame, Frame.endFrame(b));
+    expect(readServerMessage(bytes)).toMatchObject({
+      mounts: [
+        {
+          id: 5,
+          parent: 1,
+          point: '/mnt',
+          root: '/sub',
+          fsType: 'btrfs',
+          readOnly: true,
+          total: 1e12,
+          free: 2e11,
+          available: 1e11,
+          fsReadOnly: true,
+        },
+        { id: 0, point: '', source: '', readOnly: false, total: 0 },
+      ],
+    });
+    expect(readServerMessage(frameWith(twoEntities))).toMatchObject({ mounts: null });
+
+    // A table that claims to have four billion entries must not keep the page busy.
+    for (let at = 12; at + 4 <= bytes.length; at += 4) {
+      const copy = bytes.slice();
+      new DataView(copy.buffer).setUint32(at, 0xffffffff, true);
+      const start = performance.now();
+      readServerMessage(copy);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
   });
 
   it('ignores the client-only Auth message', () => {
@@ -114,15 +220,41 @@ describe('readServerMessage', () => {
   it('rejects column batches that do not fit together', () => {
     const cases: Partial<Columns>[] = [
       { parents: [0] }, // one parent short
+      { uids: [0, 1000, 1001] }, // one owner too many
       { nameOffsets: [0, 4] }, // one offset short
       { nameOffsets: [1, 4, 9] }, // does not start at 0
       { nameOffsets: [0, 9, 4] }, // decreasing
       { nameOffsets: [0, 4, 99] }, // past the end of the names
       { nameOffsets: [0, 4, 8] }, // does not cover all name bytes
+      { targetOffsets: [0, 4] }, // one offset short
+      { targetOffsets: [0, 5, 4] }, // decreasing
+      { targetOffsets: [0, 0, 5] }, // past the end of the targets
+      { capabilitiesOf: [1, 2, 3] }, // more than there are entities
     ];
     for (const change of cases) {
       expect(readServerMessage(frameWith({ ...twoEntities, ...change }))).toBeNull();
     }
+  });
+
+  it('reads columns that are missing as zeros', () => {
+    const b = new Builder(64);
+    const ids = FsCreates.createIdsVector(b, [4, 5]);
+    const offsets = FsCreates.createNameOffsetsVector(b, [0, 1, 2]);
+    const names = FsCreates.createNamesVector(b, bytesOf('ab'));
+    FsCreates.startFsCreates(b);
+    FsCreates.addIds(b, ids);
+    FsCreates.addNameOffsets(b, offsets);
+    FsCreates.addNames(b, names);
+    const fs = FsCreates.endFsCreates(b);
+    Frame.startFrame(b);
+    Frame.addFsCreates(b, fs);
+    expect(readServerMessage(finish(b, Body.Frame, Frame.endFrame(b)))).toMatchObject({
+      fsCreates: {
+        sizes: Float64Array.of(0, 0),
+        attrs: Uint16Array.of(0, 0),
+        targetOffsets: Uint32Array.of(0, 0, 0),
+      },
+    });
   });
 
   it('never throws on corrupted messages', () => {

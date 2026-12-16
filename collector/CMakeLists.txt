@@ -1,3 +1,6 @@
 add_subdirectory(common)
 add_subdirectory(proto)
+add_subdirectory(model)
+add_subdirectory(sources)
+add_subdirectory(record)
 add_subdirectory(server)
