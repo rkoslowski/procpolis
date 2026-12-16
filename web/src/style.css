@@ -78,6 +78,7 @@ body {
 }
 
 /* The status line and the lens stay readable; the long lists give way. */
+#lens-panel,
 #status {
   flex: none;
 }
@@ -86,9 +87,10 @@ details.panel[open] {
   width: 100%;
 }
 
+#system-panel,
 #changes-panel {
   flex: none;
-  max-height: 50vh;
+  max-height: 45vh;
 }
 
 #changes:empty::after {

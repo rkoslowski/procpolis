@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
-import { pickRow, type CityLayout } from '../layout/treemap';
+import type { CivicPlan } from '../layout/civic-layout';
+import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
-import { Labels } from './labels';
+import { Labels, type Nameable } from './labels';
+import { Landmarks } from './landmarks';
 
 const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
@@ -24,6 +26,9 @@ const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
 const MAX_UPDATE_RANGES = 2000;
+
+/** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
+export type Spot = number | string;
 
 /** A camera movement in progress. */
 interface Flight {
@@ -50,6 +55,7 @@ export class City {
   private readonly unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
   private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
   private readonly labels: Labels;
+  private readonly landmarks = new Landmarks(this.unitBox);
   private labelsDue = 0;
   private mesh: THREE.InstancedMesh | null = null;
   private layout: CityLayout | null = null;
@@ -63,7 +69,7 @@ export class City {
   private cameraMoved = false;
   private flight: Flight | null = null;
   private lens: LensView | null = null;
-  private selected: number | null = null;
+  private selected: Spot | null = null;
   /** The edges of the selected box, and a beam above it that can be seen from far away. */
   private readonly outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(this.unitBox),
@@ -99,7 +105,7 @@ export class City {
     });
     this.outline.visible = false;
     this.beam.visible = false;
-    this.scene.add(this.outline, this.beam);
+    this.scene.add(this.outline, this.beam, this.landmarks.group);
 
     window.addEventListener('resize', () => {
       this.resize();
@@ -117,6 +123,7 @@ export class City {
     this.store = store;
     if (layout.side !== this.side) {
       this.side = layout.side;
+      this.landmarks.group.scale.setScalar(this.extent);
       this.fitCamera();
     }
     const capacity = this.mesh?.instanceMatrix.count ?? 0;
@@ -151,27 +158,50 @@ export class City {
     this.upload(this.mesh.instanceColor, rows);
   }
 
-  /** Marks a building or district, or nothing. */
-  select(row: number | null): void {
-    this.selected = row;
+  /** Shows the quarters next to the files. */
+  showPlaces(plan: CivicPlan): void {
+    this.landmarks.show(plan);
     this.placeMarker();
   }
 
-  /** Moves the camera to a building or district. It keeps its direction of view. */
-  flyTo(row: number): void {
-    const { layout } = this;
-    if (layout === null || (layout.width[row] ?? 0) === 0) {
+  /** Marks something, or nothing. */
+  select(spot: Spot | null): void {
+    this.selected = spot;
+    this.placeMarker();
+  }
+
+  /** The box of something, or null if it isn't in the city. */
+  private boxOf(spot: Spot): Box | null {
+    if (typeof spot === 'string') {
+      const place = this.landmarks.find(spot);
+      return place === undefined ? null : this.landmarks.worldBox(place);
+    }
+    const box = this.layout === null ? null : boxOf(this.layout, spot);
+    return box === null || box.width === 0 ? null : box;
+  }
+
+  /** How far away the camera has to be for a good view of something. */
+  private viewDistance(spot: Spot, { width, depth, height }: Box): number {
+    const size = Math.max(width, depth);
+    const isGround =
+      typeof spot === 'string'
+        ? this.landmarks.find(spot)?.building === null
+        : this.store?.kinds[spot] === EntityKind.Dir;
+    if (isGround) {
+      return size * 1.5; // fills the view
+    }
+    // A building is shown with its neighborhood. Those in the quarters are taller than wide.
+    return typeof spot === 'string' ? size * 5 + height * 1.5 : size * 15 + height * 2;
+  }
+
+  /** Moves the camera to something. It keeps its direction of view. */
+  flyTo(spot: Spot): void {
+    const box = this.boxOf(spot);
+    if (box === null) {
       return;
     }
-    const size = Math.max(layout.width[row] ?? 0, layout.depth[row] ?? 0);
-    const isDir = this.store?.kinds[row] === EntityKind.Dir;
-    // A district fills the view. A building is shown with its neighborhood.
-    const distance = isDir ? size * 1.5 : size * 15 + (layout.height[row] ?? 0) * 2;
-    const toTarget = new THREE.Vector3(
-      (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2,
-      layout.base[row] ?? 0,
-      (layout.z[row] ?? 0) + (layout.depth[row] ?? 0) / 2,
-    );
+    const distance = this.viewDistance(spot, box);
+    const toTarget = new THREE.Vector3(box.x + box.width / 2, box.base, box.z + box.depth / 2);
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.cameraMoved = true;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -198,20 +228,39 @@ export class City {
   }
 
   private placeMarker(): void {
-    const { layout, selected: row } = this;
-    const visible = layout !== null && row !== null && (layout.width[row] ?? 0) > 0;
-    this.outline.visible = visible;
-    this.beam.visible = visible;
-    if (!visible) {
+    const { selected } = this;
+    const box = selected === null ? null : this.boxOf(selected);
+    this.outline.visible = box !== null;
+    this.beam.visible = box !== null;
+    if (box === null) {
       return;
     }
-    const width = layout.width[row] ?? 0;
-    const depth = layout.depth[row] ?? 0;
-    const x = layout.x[row] ?? 0;
-    const z = layout.z[row] ?? 0;
-    this.outline.scale.set(width, layout.height[row] ?? 0, depth);
-    this.outline.position.set(x, layout.base[row] ?? 0, z);
-    this.beam.position.set(x + width / 2, layout.top[row] ?? 0, z + depth / 2);
+    const { x, z, width, depth, base, height } = box;
+    this.outline.scale.set(width, height, depth);
+    this.outline.position.set(x, base, z);
+    // Above everything that stands on a directory.
+    const top = typeof selected === 'number' ? (this.layout?.top[selected] ?? 0) : base + height;
+    this.beam.position.set(x + width / 2, top, z + depth / 2);
+  }
+
+  /** The names for quarters, their sections and their buildings. */
+  private nameables(): Nameable[] {
+    return this.landmarks.places.map((place) => {
+      const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
+      const { quarter, section, building } = place;
+      return building === null
+        ? {
+            // In front of what stands on it.
+            at: new THREE.Vector3(x + width / 2, base, z + depth),
+            width,
+            name: () => section?.name ?? quarter.name,
+          }
+        : {
+            at: new THREE.Vector3(x + width / 2, base + height, z + depth / 2),
+            width: width * 2, // a building is narrower than its name
+            name: () => displayName(building.name, 40),
+          };
+    });
   }
 
   /** Lights up buildings that just changed. */
@@ -326,8 +375,8 @@ export class City {
     }
   }
 
-  /** The store row of the building or district under a screen point, or null. */
-  pick(clientX: number, clientY: number): number | null {
+  /** What is under a screen point, or null. */
+  pick(clientX: number, clientY: number): Spot | null {
     if (this.layout === null) {
       return null;
     }
@@ -337,7 +386,13 @@ export class City {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    return pickRow(this.layout, this.raycaster.ray);
+    const { ray } = this.raycaster;
+    const file = pickRow(this.layout, ray);
+    const place = this.landmarks.pick(ray);
+    if (place !== null && place.distance < (file?.distance ?? Infinity)) {
+      return place.id;
+    }
+    return file?.row ?? null;
   }
 
   /** Draws continuously. `beforeFrame` runs first; its time is that of performance.now(). */
@@ -345,6 +400,7 @@ export class City {
     this.renderer.setAnimationLoop((now) => {
       beforeFrame(now);
       this.fadeGlow(now);
+      this.landmarks.animate(now);
       this.fly(now);
       this.controls.update();
       // The beam keeps its size on screen, whatever the distance.
@@ -357,18 +413,23 @@ export class City {
       }
       if (now >= this.labelsDue) {
         const { names } = this.store;
-        this.labels.choose(this.layout, this.store.kinds, this.camera, (row) =>
+        this.labels.choose(this.layout, this.store.kinds, this.nameables(), this.camera, (row) =>
           displayName(names[row] ?? '', 40),
         );
         this.labelsDue = now + LABEL_INTERVAL_MS;
       }
-      this.labels.place(this.layout, this.camera);
+      this.labels.place(this.camera);
     });
+  }
+
+  /** The size of the city, for everything that is measured by it. */
+  private get extent(): number {
+    return Math.max(40, this.side);
   }
 
   /** Adapts the view to the size of the city, which can grow during a scan. */
   private fitCamera(): void {
-    const distance = Math.max(40, this.side);
+    const distance = this.extent;
     // The city may be 50 or 10,000 units across, so the view range follows its size.
     this.camera.near = distance / 5000;
     this.camera.far = distance * 6;

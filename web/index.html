@@ -11,11 +11,15 @@
   <body>
     <canvas
       id="city"
-      aria-label="The city: districts are directories, buildings are files"
+      aria-label="The city: districts are directories, buildings are files. Behind them, quarters show the state of the system."
     ></canvas>
     <div id="labels" aria-hidden="true"></div>
     <div id="left" class="column">
       <div id="status" class="panel" role="status" aria-live="polite"></div>
+      <details id="system-panel" class="panel" open>
+        <summary>System</summary>
+        <ol id="quarters" class="entities"></ol>
+      </details>
       <details id="changes-panel" class="panel" open>
         <summary>Recent changes</summary>
         <ol id="changes" class="entities"></ol>
@@ -26,7 +30,7 @@
       </details>
     </div>
     <div id="right" class="column">
-      <section class="panel">
+      <section id="lens-panel" class="panel">
         <label
           >Color by
           <select id="lens"></select
@@ -41,6 +45,7 @@
           <button id="inspector-close" type="button" aria-label="Close">✕</button>
         </header>
         <dl id="inspector-facts"></dl>
+        <ol id="inspector-places" class="entities"></ol>
       </section>
     </div>
     <div id="tooltip" hidden></div>

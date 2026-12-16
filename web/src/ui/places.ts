@@ -1,0 +1,74 @@
+import type { CivicPlan, Place } from '../layout/civic-layout';
+import { displayName } from '../sanitize/name';
+import type { FactStore } from '../store/facts';
+import type { ListItem } from './entity-list';
+import { formatCount, formatFact } from './format';
+
+// Places in words. Everything returned here is safe to display.
+
+/** The name of a place, its most important value, and where it is. */
+export function describePlace({ quarter, section, building }: Place): {
+  name: string;
+  summary: string;
+  where: string;
+} {
+  if (building !== null) {
+    return {
+      name: displayName(building.name, 120),
+      summary: displayName(building.summary, 120),
+      where: `${quarter.name}, ${section?.name ?? ''}`,
+    };
+  }
+  return section === null
+    ? { name: quarter.name, summary: quarter.summary, where: quarter.about }
+    : {
+        name: section.name,
+        summary: `${formatCount(section.buildings.length)} buildings`,
+        where: quarter.name,
+      };
+}
+
+const capitalized = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);
+
+/** Everything known about a place, as label and text. */
+export function inspectPlace(place: Place, store: FactStore): [string, string][] {
+  const { quarter, section, building } = place;
+  if (building === null) {
+    return [
+      ['What', section === null ? quarter.about : `Part of the quarter ${quarter.name}.`],
+      ['Now', describePlace(place).summary],
+    ];
+  }
+  return [
+    ['What', displayName(building.about, 600)],
+    ['Now', displayName(building.summary, 200)],
+    ...building.facts.map((fact): [string, string] => [
+      capitalized(displayName(fact.key)) || 'Value',
+      formatFact(fact, fact.counter ? store.rate(fact.group, fact.item, fact.key) : null),
+    ]),
+  ];
+}
+
+const listItem = (place: Place): ListItem<string> => {
+  const { name, summary } = describePlace(place);
+  return { id: place.id, name, detail: summary };
+};
+
+/** Where to go from a place: into a quarter, or from a building back to its quarter. */
+export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>[] {
+  const inQuarter = places.filter(({ quarter }) => quarter === place.quarter);
+  if (place.building !== null) {
+    return inQuarter.slice(0, 1).map(listItem);
+  }
+  const inside = inQuarter.filter(
+    ({ section, building }) =>
+      building !== null && (place.section === null || section === place.section),
+  );
+  // What needs attention comes first. Otherwise, the order is that of the buildings.
+  const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';
+  return [...inside.filter(isWeak), ...inside.filter((p) => !isWeak(p))].map(listItem);
+}
+
+/** All quarters: the index of the city. */
+export const quarterList = ({ places }: CivicPlan): ListItem<string>[] =>
+  places.filter(({ section }) => section === null).map(listItem);

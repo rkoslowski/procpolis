@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+
+import type { Shade } from '../layout/civic';
+import { pickPlace, type CivicPlan, type Place } from '../layout/civic-layout';
+import type { Box, Ray } from '../layout/treemap';
+
+const GROUND = 0x141b33;
+const SECTION = 0x1e2847;
+const WALL = 0x56628f;
+const COLORS: Readonly<Record<Exclude<Shade, number>, number>> = {
+  good: 0x4fb286,
+  weak: 0xff7a59,
+  info: 0x5b8def,
+  quiet: 0x3f4a70,
+  plain: 0x8390bd,
+};
+/** How fast buildings follow their facts: after this time, about two thirds of the way. */
+const EASE_MS = 250;
+/** A box without any height has no normals, and is drawn black. */
+const FLAT = 1e-6;
+/** What is in a tank is a little narrower than the tank. */
+const FILLING = 0.86;
+const EMPTY: CivicPlan = { places: [], walls: [] };
+
+/** From a cool blue for 0 over yellow to red for 1. */
+function heat(color: THREE.Color, share: number): void {
+  color.setHSL(0.56 * (1 - share), 0.35 + 0.5 * share, 0.5);
+}
+
+/**
+ * Draws the quarters (ADR 0016). Like the files, all of them are one unit cube drawn many times; the
+ * glass of the tanks is a second one, because it is transparent.
+ *
+ * There are about a thousand of them, so all are written anew while something moves. Telling apart
+ * what changed, as City does for hundreds of thousands of files, would cost more code than time.
+ */
+export class Landmarks {
+  /** The plan measures in sides of the city, so this group is scaled by that side. */
+  readonly group = new THREE.Group();
+  private plan = EMPTY;
+  private byId: ReadonlyMap<string, Place> = new Map();
+  private solids: THREE.InstancedMesh | null = null;
+  private glass: THREE.InstancedMesh | null = null;
+  private readonly solidMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+  private readonly glassMaterial = new THREE.MeshBasicMaterial({
+    color: 0xbfd4ff,
+    depthWrite: false, // or the glass in front would hide the one behind it
+    opacity: 0.13,
+    transparent: true,
+  });
+  /** How high each solid part is drawn at the moment, by id of its place. */
+  private heights = new Map<string, number>();
+  private moving = false;
+  private before = 0;
+
+  constructor(private readonly unitBox: THREE.BufferGeometry) {}
+
+  get places(): readonly Place[] {
+    return this.plan.places;
+  }
+
+  find(id: string): Place | undefined {
+    return this.byId.get(id);
+  }
+
+  /** The box of a place in the units of the scene. */
+  worldBox({ box }: Place): Box {
+    const scale = this.group.scale.x;
+    return {
+      x: box.x * scale,
+      z: box.z * scale,
+      width: box.width * scale,
+      depth: box.depth * scale,
+      base: box.base * scale,
+      height: box.height * scale,
+    };
+  }
+
+  pick({ origin, direction }: Ray): { id: string; distance: number } | null {
+    const scale = this.group.scale.x;
+    const scaled = { x: origin.x / scale, y: origin.y / scale, z: origin.z / scale };
+    const hit = pickPlace(this.plan, { origin: scaled, direction });
+    return hit === null ? null : { id: hit.place.id, distance: hit.distance * scale };
+  }
+
+  show(plan: CivicPlan): void {
+    this.plan = plan;
+    this.byId = new Map(plan.places.map((place) => [place.id, place]));
+    // Buildings that are gone are forgotten, new ones grow out of the ground.
+    this.heights = new Map(plan.places.map(({ id }) => [id, this.heights.get(id) ?? 0]));
+    const tanks = plan.places.filter(({ building }) => building?.level != null);
+    this.solids = this.reserve(
+      this.solids,
+      this.solidMaterial,
+      plan.places.length + plan.walls.length,
+    );
+    this.glass = this.reserve(this.glass, this.glassMaterial, tanks.length);
+    this.color(this.solids);
+    plan.walls.forEach((wall, i) => {
+      this.write(this.solids, plan.places.length + i, wall, wall.height);
+    });
+    tanks.forEach(({ box }, i) => {
+      this.write(this.glass, i, box, box.height);
+    });
+    this.moving = true;
+  }
+
+  /** Brings the heights closer to what the facts say. */
+  animate(now: number): void {
+    const elapsed = now - this.before;
+    this.before = now;
+    if (!this.moving || this.solids === null) {
+      return;
+    }
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = still ? 1 : 1 - Math.exp(-elapsed / EASE_MS);
+    this.moving = false;
+    this.plan.places.forEach(({ id, box, building }, i) => {
+      const level = building?.level ?? null;
+      const target = box.height * (level ?? 1);
+      const height = this.heights.get(id) ?? 0;
+      const isThere = Math.abs(target - height) < 1e-5;
+      const next = isThere ? target : height + (target - height) * step;
+      this.moving ||= !isThere;
+      this.heights.set(id, next);
+      this.write(this.solids, i, level === null ? box : filling(box), next);
+    });
+  }
+
+  private color(mesh: THREE.InstancedMesh): void {
+    const color = new THREE.Color();
+    const { places, walls } = this.plan;
+    places.forEach(({ section, building }, i) => {
+      if (building === null) {
+        color.setHex(section === null ? GROUND : SECTION);
+      } else if (typeof building.shade === 'number') {
+        heat(color, building.shade);
+      } else {
+        color.setHex(COLORS[building.shade]);
+      }
+      mesh.setColorAt(i, color);
+    });
+    walls.forEach((_, i) => {
+      mesh.setColorAt(places.length + i, color.setHex(WALL));
+    });
+    if (mesh.instanceColor !== null) {
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private write(mesh: THREE.InstancedMesh | null, i: number, box: Box, height: number): void {
+    if (mesh === null) {
+      return;
+    }
+    const matrix = new THREE.Matrix4().makeScale(box.width, Math.max(FLAT, height), box.depth);
+    mesh.setMatrixAt(i, matrix.setPosition(box.x, box.base, box.z));
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A mesh with room for `count` boxes: the old one if it is large enough. */
+  private reserve(
+    old: THREE.InstancedMesh | null,
+    material: THREE.Material,
+    count: number,
+  ): THREE.InstancedMesh {
+    if (old !== null && old.instanceMatrix.count >= count) {
+      old.count = count;
+      return old;
+    }
+    if (old !== null) {
+      this.group.remove(old);
+      old.dispose();
+    }
+    const mesh = new THREE.InstancedMesh(this.unitBox, material, Math.ceil(count * 1.25));
+    mesh.count = count;
+    mesh.frustumCulled = false; // its bounds would have to follow every change
+    this.group.add(mesh);
+    return mesh;
+  }
+}
+
+function filling(box: Box): Box {
+  const width = box.width * FILLING;
+  const depth = box.depth * FILLING;
+  return {
+    ...box,
+    x: box.x + (box.width - width) / 2,
+    z: box.z + (box.depth - depth) / 2,
+    width,
+    depth,
+  };
+}

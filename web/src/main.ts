@@ -1,5 +1,7 @@
 import './style.css';
 
+import { planQuarters } from './layout/civic';
+import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
@@ -13,8 +15,9 @@ import {
   type ServerMessage,
 } from './protocol/reader';
 import { displayName } from './sanitize/name';
-import { City, LENS_COLORS } from './scene/city';
+import { City, LENS_COLORS, type Spot } from './scene/city';
 import { ChangeLog } from './store/changes';
+import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
 import { LENSES, LensView, MOUNT_LENSES } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
@@ -23,6 +26,7 @@ import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
+import { describePlace, inspectPlace, neighbors, quarterList } from './ui/places';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -74,18 +78,35 @@ function run(token: string, status: StatusLine): void {
   let connected = false;
   let updateDue = 0;
   let panelsDue = 0;
+  const facts = new FactStore();
+  let factsChanged = false;
+  let plan: CivicPlan = { places: [], walls: [] };
+  const findPlace = (id: string) => plan.places.find((place) => place.id === id);
 
-  // Selected by ID, not by row: a row belongs to another file once this one is deleted.
-  let selected: number | null = null;
+  // A file by its ID, not by its row: that belongs to another file once this one is deleted.
+  let selected: Spot | null = null;
+  const rowOf = (id: number): number | null => store.indexOf(id) ?? null;
   const inspector = new Inspector(
     element('inspector', HTMLElement),
     element('inspector-title', HTMLElement),
     element('inspector-facts', HTMLElement),
   );
   const showSelected = (): void => {
-    const row = selected === null ? undefined : store.indexOf(selected);
-    city.select(row ?? null);
-    if (row !== undefined) {
+    if (typeof selected === 'string') {
+      const place = findPlace(selected);
+      city.select(selected);
+      if (place !== undefined) {
+        inspector.show(describePlace(place).name, inspectPlace(place, facts));
+        if (!nearby.busy) {
+          nearby.show(neighbors(plan, place));
+        }
+        return;
+      }
+    }
+    nearby.show([]);
+    const row = typeof selected === 'number' ? rowOf(selected) : null;
+    city.select(row);
+    if (row !== null) {
       const title = displayName(store.names[row] ?? '', 120);
       inspector.show(title, inspect(store, layout, mounts, row));
     } else {
@@ -93,17 +114,19 @@ function run(token: string, status: StatusLine): void {
       inspector.hide();
     }
   };
-  const select = (id: number | null): void => {
+  const select = (id: Spot | null): void => {
     selected = id;
     showSelected();
   };
-  const goTo = (id: number): void => {
-    const row = store.indexOf(id);
-    if (row !== undefined) {
+  const goTo = (id: Spot): void => {
+    const spot = typeof id === 'string' ? id : rowOf(id);
+    if (spot !== null) {
       select(id);
-      city.flyTo(row);
+      city.flyTo(spot);
     }
   };
+  const nearby = new EntityList<string>(element('inspector-places', HTMLElement), goTo);
+  const quarters = new EntityList<string>(element('quarters', HTMLElement), goTo);
   element('inspector-go', HTMLButtonElement).addEventListener('click', () => {
     if (selected !== null) {
       goTo(selected);
@@ -173,6 +196,14 @@ function run(token: string, status: StatusLine): void {
     }
   };
 
+  const updatePlaces = (): void => {
+    plan = placeQuarters(planQuarters(facts));
+    city.showPlaces(plan);
+    if (!quarters.busy) {
+      quarters.show(quarterList(plan));
+    }
+  };
+
   const updatePanels = (): void => {
     status.set(
       'ok',
@@ -200,6 +231,10 @@ function run(token: string, status: StatusLine): void {
     if (now >= updateDue) {
       updateCity(now);
     }
+    if (factsChanged) {
+      factsChanged = false;
+      updatePlaces();
+    }
     if (connected && now >= panelsDue) {
       updatePanels();
       panelsDue = now + PANEL_INTERVAL_MS;
@@ -208,9 +243,16 @@ function run(token: string, status: StatusLine): void {
 
   canvas.addEventListener('pointermove', (event) => {
     // No picking while a button is down: that is a camera move.
-    const index =
+    const spot =
       event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
-    const text = index === null ? null : describe(store, layout, index);
+    let text: string | null = null;
+    if (typeof spot === 'number') {
+      text = describe(store, layout, spot);
+    } else if (spot !== null) {
+      const place = findPlace(spot);
+      const about = place === undefined ? null : describePlace(place);
+      text = about === null ? null : `${about.name}  ${about.summary}\n${about.where}`;
+    }
     tooltip.show(text, event.clientX, event.clientY);
   });
   canvas.addEventListener('pointerleave', () => {
@@ -224,8 +266,8 @@ function run(token: string, status: StatusLine): void {
   canvas.addEventListener('click', (event) => {
     const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
     if (!inKeyframe && moved <= CLICK_TOLERANCE_PX) {
-      const row = city.pick(event.clientX, event.clientY);
-      select(row === null ? null : (store.ids[row] ?? null));
+      const spot = city.pick(event.clientX, event.clientY);
+      select(typeof spot === 'number' ? (store.ids[spot] ?? null) : spot);
     }
   });
 
@@ -257,7 +299,12 @@ function run(token: string, status: StatusLine): void {
           keyframeStarted = true;
           inKeyframe = true;
           store.clear();
+          facts.clear();
           layout = new CityLayout();
+        }
+        if (message.facts.length > 0) {
+          facts.apply(message.facts);
+          factsChanged = true;
         }
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.

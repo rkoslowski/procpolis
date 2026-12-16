@@ -5,20 +5,29 @@ import type { CityLayout } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
 
 const MAX_LABELS = 60;
-/** A directory gets a name once it is about this wide on screen, in pixels. */
+/** Something gets a name once it is about this wide on screen, in pixels. */
 const MIN_WIDTH = 90;
 const LINE_HEIGHT = 18;
 /** Rough width of one character of the label font, in pixels. Only used to avoid overlaps. */
 const CHARACTER_WIDTH = 7;
 
+/** Something that can have its name written over it. */
+export interface Nameable {
+  /** Where the name goes. */
+  readonly at: THREE.Vector3;
+  readonly width: number;
+  /** Sanitized text. Only asked for if there is room, because sanitizing takes time. */
+  readonly name: () => string;
+}
+
 interface Label {
-  readonly row: number;
+  readonly at: THREE.Vector3;
   readonly text: string;
 }
 
 /**
- * Names of the directories that are large enough on screen, as HTML elements over the canvas.
- * Zooming in reveals deeper directories.
+ * Names of the directories and places that are large enough on screen, as HTML elements over the
+ * canvas. Zooming in reveals deeper directories.
  *
  * Only directories that pass the size test are opened, so the search never walks the whole city.
  */
@@ -36,10 +45,11 @@ export class Labels {
     container.append(...this.elements);
   }
 
-  /** Chooses which directories to name. `nameOf` must return sanitized text. */
+  /** Chooses what to name. `nameOf` must return sanitized text. */
   choose(
     layout: CityLayout,
     kinds: Uint8Array,
+    places: readonly Nameable[],
     camera: THREE.PerspectiveCamera,
     nameOf: (row: number) => string,
   ): void {
@@ -47,30 +57,31 @@ export class Labels {
     const width = this.container.clientWidth;
     // Pixels per world unit at distance 1.
     const focal = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const candidates: { row: number; size: number }[] = [];
+    const sizeAt = (point: THREE.Vector3, w: number): number =>
+      (w * focal) / Math.max(camera.position.distanceTo(point), 1e-3);
+
+    const candidates = places
+      .map(({ at, width: w, name }) => ({ at, name, size: sizeAt(at, w) }))
+      .filter(({ size }) => size >= MIN_WIDTH);
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
       for (const row of layout.children(dir)) {
         if (kinds[row] !== EntityKind.Dir) {
           continue;
         }
+        const x = layout.x[row] ?? 0;
+        const z = layout.z[row] ?? 0;
+        const base = layout.base[row] ?? 0;
         const w = layout.width[row] ?? 0;
         const d = layout.depth[row] ?? 0;
-        // Distance to the nearest point of the directory, so one the camera stands in is open.
-        const x = THREE.MathUtils.clamp(
-          camera.position.x,
-          layout.x[row] ?? 0,
-          (layout.x[row] ?? 0) + w,
-        );
-        const z = THREE.MathUtils.clamp(
-          camera.position.z,
-          layout.z[row] ?? 0,
-          (layout.z[row] ?? 0) + d,
-        );
-        const distance = camera.position.distanceTo(this.point.set(x, layout.base[row] ?? 0, z));
-        const size = (Math.max(w, d) * focal) / Math.max(distance, 1e-3);
+        // The nearest point of the directory, so one the camera stands in is open.
+        const nearX = THREE.MathUtils.clamp(camera.position.x, x, x + w);
+        const nearZ = THREE.MathUtils.clamp(camera.position.z, z, z + d);
+        const size = sizeAt(this.point.set(nearX, base, nearZ), Math.max(w, d));
         if (size >= MIN_WIDTH) {
-          candidates.push({ row, size });
+          // In the middle of its far edge.
+          const at = new THREE.Vector3(x + w / 2, base, z);
+          candidates.push({ at, name: () => nameOf(row), size });
           open.push(row);
         }
       }
@@ -79,22 +90,22 @@ export class Labels {
 
     this.shown = [];
     const taken: { x: number; y: number; half: number }[] = [];
-    for (const { row } of candidates) {
+    for (const { at, name } of candidates) {
       if (this.shown.length === MAX_LABELS) {
         break;
       }
-      const at = this.project(layout, row, camera, width, height);
-      if (at === null || at.x < 0 || at.x > width || at.y < 0 || at.y > height) {
+      const spot = this.project(at, camera, width, height);
+      if (spot === null || spot.x < 0 || spot.x > width || spot.y < 0 || spot.y > height) {
         continue;
       }
-      const text = nameOf(row);
+      const text = name();
       const half = (text.length * CHARACTER_WIDTH) / 2 + 4;
       const free = taken.every(
-        (t) => Math.abs(t.x - at.x) > t.half + half || Math.abs(t.y - at.y) > LINE_HEIGHT,
+        (t) => Math.abs(t.x - spot.x) > t.half + half || Math.abs(t.y - spot.y) > LINE_HEIGHT,
       );
       if (free) {
-        taken.push({ ...at, half });
-        this.shown.push({ row, text });
+        taken.push({ ...spot, half });
+        this.shown.push({ at, text });
       }
     }
     this.elements.forEach((element, i) => {
@@ -102,13 +113,13 @@ export class Labels {
     });
   }
 
-  /** Moves the chosen names to where their directories are on screen now. */
-  place(layout: CityLayout, camera: THREE.PerspectiveCamera): void {
+  /** Moves the chosen names to where their things are on screen now. */
+  place(camera: THREE.PerspectiveCamera): void {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     this.elements.forEach((element, i) => {
       const label = this.shown[i];
-      const at = label && this.project(layout, label.row, camera, width, height);
+      const at = label && this.project(label.at, camera, width, height);
       element.hidden = !at;
       if (at) {
         element.style.transform = `translate(-50%, -50%) translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
@@ -116,23 +127,15 @@ export class Labels {
     });
   }
 
-  /** Screen position of the middle of a directory's far edge, or null if it can't be seen. */
+  /** The screen position of a point, or null if it is behind the camera. */
   private project(
-    layout: CityLayout,
-    row: number,
+    point: THREE.Vector3,
     camera: THREE.PerspectiveCamera,
     width: number,
     height: number,
   ): { x: number; y: number } | null {
-    this.point
-      .set(
-        (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2,
-        layout.base[row] ?? 0,
-        layout.z[row] ?? 0,
-      )
-      .project(camera);
-    // Behind the camera, or deleted since the names were chosen.
-    if (this.point.z > 1 || layout.width[row] === 0) {
+    this.point.copy(point).project(camera);
+    if (this.point.z > 1) {
       return null;
     }
     return { x: ((this.point.x + 1) / 2) * width, y: ((1 - this.point.y) / 2) * height };
