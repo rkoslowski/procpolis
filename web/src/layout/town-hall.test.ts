@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+
+import { FactStore } from '../store/facts';
+import { ProcessStore, type Process } from '../store/processes';
+import { facts, process, rights, rootRights } from '../store/testing';
+import { Desk, type Building } from './quarter';
+import { townHall } from './town-hall';
+
+/** The buildings of one section, as a plan for these people would have them. */
+const section = (name: string, people: readonly Process[], store = new FactStore()): Building[] => {
+  const processes = new ProcessStore();
+  processes.apply(people, null, null);
+  const found = townHall(new Desk(store), processes).sections.find((part) => part.name === name);
+  return [...(found?.buildings ?? [])];
+};
+
+const only = (buildings: readonly Building[] | undefined, name: string): Building => {
+  const found = buildings?.find((building) => building.name === name);
+  if (found === undefined) {
+    throw new Error(`no building ${name}`);
+  }
+  return found;
+};
+
+describe('control groups', () => {
+  const tree = (time: number, readNs: bigint) =>
+    facts(
+      'control groups',
+      {
+        '/': {},
+        '/app.slice': { memory: 2 ** 34 },
+        '/app.slice/app-a\\x2db.scope': { memory: 2 ** 20, 'processor time': time },
+        '/app.slice/idle.service': { memory: 2 ** 20, 'processor time': 7 },
+      },
+      readNs,
+    );
+  const store = new FactStore();
+  store.apply([tree(1, 0n)]);
+  store.apply([tree(2.25, 5_000_000_000n)]);
+  const people = [
+    process(1, { cgroup: '/app.slice/app-a\\x2db.scope' }),
+    process(2, { cgroup: '/app.slice/app-a\\x2db.scope' }),
+    process(3, { cgroup: '/app.slice' }),
+    process(4, { cgroup: '/just made' }),
+  ];
+  const [all] = section('Control groups', people, store);
+  const slice = only(all?.inside, 'app.slice');
+  const scope = only(slice.inside, 'app-a-b.scope');
+
+  it('has the members of a group, and on a plate everyone below it', () => {
+    expect(scope.people).toEqual([1, 2]);
+    expect(slice.people).toEqual([3, 1, 2]);
+    expect(all?.people).toHaveLength(3);
+  });
+
+  it('is as high as its memory, and as red as its load', () => {
+    expect(scope.height).toBeLessThan(0.1);
+    expect(slice.height).toBe(1);
+    expect(scope.summary).toBe('2 processes, 1.0 MiB, 25% of a processor');
+    expect(scope.shade).toBeCloseTo(0.5);
+    expect(only(slice.inside, 'idle.service').shade).toBe('quiet'); // nobody in it
+  });
+
+  it('says what a unit is', () => {
+    expect(scope.about).toContain('app');
+    expect(only(slice.inside, 'idle.service').about).toContain('service');
+  });
+});
+
+describe('users', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('users', { root: { id: 0 }, nobody: { id: 65534 } }),
+    facts('groups', { wheel: { id: 10, members: 'anna,ben' }, unused: { id: 11 } }),
+  ]);
+  const people = [
+    process(1, { rights: rootRights() }),
+    process(2, { rights: rights({ uids: [1000, 0, 0, 0], groups: [10] }) }), // setuid
+    process(3, { rights: rights({ uids: [525288, 525288, 525288, 525288] }) }),
+    process(4), // a thread of the kernel
+  ];
+
+  it('has those that run something, with or without a name', () => {
+    const users = section('Users', people, store);
+    expect(users.map(({ name, people: own }) => [name, own])).toEqual([
+      ['root', [1, 2]],
+      ['nobody', []],
+      ['user 525288', [3]],
+    ]);
+    expect(only(users, 'nobody').shade).toBe('quiet');
+    expect(only(users, 'user 525288').about).toContain('container');
+  });
+
+  it('explains groups that give power', () => {
+    const groups = section('Groups of users', people, store);
+    expect(only(groups, 'wheel').people).toEqual([2]);
+    expect(only(groups, 'wheel').about).toContain('sudo');
+    expect(only(groups, 'wheel').summary).toBe('anna, ben: 1 process');
+    expect(only(groups, 'unused').shade).toBe('quiet');
+  });
+});
+
+describe('sandboxes', () => {
+  const inside = (namespaces: number[], values = {}) => ({
+    rights: rights({ namespaces, ...values }),
+  });
+  const system = [1, 2, 3, 4, 5, 6, 7, 8];
+  const people = [
+    process(1, { pid: 1, ...inside(system) }),
+    process(2, inside(system)),
+    process(3, { started: 9, ...inside([1, 2, 30, 4, 5, 6, 7, 8]) }),
+    process(4, { started: 5, ...inside([1, 2, 30, 4, 5, 6, 7, 8]) }),
+    process(5, inside([1, 2, 31, 41, 51, 6, 71, 8], { uidMap: [0, 1000, 1] })),
+    process(6, { rights: rights() }), // hidden from us
+  ];
+
+  it('are what doesn’t share everything with the system', () => {
+    const boxes = section('Sandboxes', people);
+    expect(boxes.map(({ name, people: own }) => [name, own])).toEqual([
+      ['p4', [4, 3]], // named after the one that has run longest
+      ['p5', [5]],
+    ]);
+    expect(only(boxes, 'p4').about).toContain('Has its own: files.');
+    expect(only(boxes, 'p5').about).toContain('container');
+    expect(only(boxes, 'p5').about).toContain('0 is 1000');
+    expect(only(boxes, 'p5').height).toBe(0.5);
+  });
+});

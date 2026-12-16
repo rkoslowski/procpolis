@@ -116,6 +116,21 @@ export function idInside(map: readonly number[], outside: number): number | null
   return null;
 }
 
+/** The ranges of a map, such as "0 is 1000, 1 to 65536 are 524288 to 589823". */
+export function formatMap(map: readonly number[]): string {
+  const ranges: string[] = [];
+  for (let i = 0; i + 2 < map.length; i += 3) {
+    const [inner = 0, outer = 0, count = 0] = map.slice(i, i + 3);
+    const last = count - 1;
+    ranges.push(
+      count === 1
+        ? `${String(inner)} is ${String(outer)}`
+        : `${String(inner)} to ${String(inner + last)} are ${String(outer)} to ${String(outer + last)}`,
+    );
+  }
+  return ranges.join(', ');
+}
+
 /** In this order, so that root gets the color of a warning. */
 export const USER_KINDS = [
   'Root',

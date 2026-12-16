@@ -111,12 +111,12 @@ function run(token: string, status: StatusLine): void {
       return {
         title: processName(process),
         facts: inspectProcess(process, processes, facts),
-        nearby: () => relatives(process, processes, store),
+        nearby: () => relatives(process, processes, store, facts),
       };
     }
     const place = typeof id === 'string' ? findPlace(id) : undefined;
     if (place !== undefined) {
-      const people = place.building === null ? (place.section?.people ?? []) : [];
+      const people = (place.building ?? place.section)?.people ?? [];
       return {
         title: describePlace(place).name,
         facts: inspectPlace(place, facts),
@@ -264,7 +264,7 @@ function run(token: string, status: StatusLine): void {
 
   const updatePlaces = (): void => {
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd));
+    plan = placeQuarters(planQuarters(facts, crowd, processes));
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {

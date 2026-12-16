@@ -130,6 +130,9 @@ function canonical(
           `uid_map=${r.uidMap.join(',')} gid_map=${r.gidMap.join(',')}`,
       );
     }
+    if (p.cgroup !== '') {
+      lines.push(`cgroup ${String(p.id)} ${quote(p.cgroup)}`);
+    }
     if (p.tracer !== 0) {
       lines.push(`tracer ${String(p.tracer)} of=${String(p.id)}`);
     }

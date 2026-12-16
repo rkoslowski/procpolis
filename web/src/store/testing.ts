@@ -110,6 +110,7 @@ export const process = (id: number, values: Partial<Process> = {}): Process => (
   root: '/',
   rights: null,
   tracer: 0,
+  cgroup: '',
   ...values,
 });
 

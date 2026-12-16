@@ -313,6 +313,7 @@ function readProcesses(frame: Frame): Process[] | null {
       process?.exeArray(),
       process?.cwdArray(),
       process?.rootArray(),
+      process?.cgroupArray(),
     ];
     if (
       process === null ||
@@ -326,8 +327,8 @@ function readProcesses(frame: Frame): Process[] | null {
     if (table !== null && rights === null) {
       return null;
     }
-    const [name = '', command = '', exe = '', cwd = '', root = ''] = texts.map((bytes) =>
-      decoder.decode(bytes ?? undefined),
+    const [name = '', command = '', exe = '', cwd = '', root = '', cgroup = ''] = texts.map(
+      (bytes) => decoder.decode(bytes ?? undefined),
     );
     processes.push({
       id: process.id(),
@@ -343,6 +344,7 @@ function readProcesses(frame: Frame): Process[] | null {
       root,
       rights,
       tracer: process.tracer(),
+      cgroup,
     });
   }
   return processes;

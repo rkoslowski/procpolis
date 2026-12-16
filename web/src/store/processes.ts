@@ -22,6 +22,8 @@ export interface Process {
   readonly rights: Rights | null;
   /** ID of the process that watches it, such as a debugger, or 0. */
   readonly tracer: number;
+  /** The path of its control group. Untrusted text, like the others. */
+  readonly cgroup: string;
 }
 
 /** What a process uses. The times are sums since it started, in seconds. */

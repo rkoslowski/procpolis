@@ -24,9 +24,10 @@ export function describePlace({ quarter, section, building }: Place): {
     : {
         name: section.name,
         summary:
-          section.people === undefined
+          section.summary ??
+          (section.people === undefined
             ? `${formatCount(section.buildings.length)} buildings`
-            : formatPeople(section.people.length),
+            : formatPeople(section.people.length)),
         where: quarter.name,
       };
 }
@@ -64,12 +65,26 @@ const listItem = (place: Place): ListItem<string> => {
 export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>[] {
   const inQuarter = places.filter(({ quarter }) => quarter === place.quarter);
   if (place.building !== null) {
-    return inQuarter.slice(0, 1).map(listItem);
+    const { id, inside } = place.building;
+    const has = (outer: Place, inner: string): boolean =>
+      outer.building?.inside?.some((other) => other.id === inner) ?? false;
+    const around = inQuarter.find((other) => has(other, id)) ?? inQuarter[0];
+    const within = new Set(inside?.map((other) => other.id));
+    return [
+      ...(around === undefined ? [] : [around]),
+      ...inQuarter.filter((p) => within.has(p.id)),
+    ].map(listItem);
   }
-  const inside = inQuarter.filter(({ section, building }) =>
-    place.section === null
-      ? building !== null || section?.people !== undefined
-      : building !== null && section === place.section,
+  // Those on a plate can be reached from there.
+  const nested = new Set(
+    inQuarter.flatMap(({ building }) => building?.inside?.map(({ id }) => id) ?? []),
+  );
+  const inside = inQuarter.filter(
+    ({ id, section, building }) =>
+      !nested.has(id) &&
+      (place.section === null
+        ? building !== null || section?.people !== undefined
+        : building !== null && section === place.section),
   );
   // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';

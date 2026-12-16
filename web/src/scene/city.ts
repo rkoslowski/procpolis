@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
-import type { CivicPlan } from '../layout/civic-layout';
+import { isGround, type CivicPlan } from '../layout/civic-layout';
 import { PeopleLayout, personSpot, processOf, type Crowd, type Square } from '../layout/people';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
@@ -227,11 +227,12 @@ export class City {
       return height * 12;
     }
     const size = Math.max(width, depth);
-    const isGround =
+    const place = typeof spot === 'string' ? this.landmarks.find(spot) : undefined;
+    const isFlat =
       typeof spot === 'string'
-        ? this.landmarks.find(spot)?.building === null
+        ? place !== undefined && isGround(place)
         : this.store?.kinds[spot] === EntityKind.Dir;
-    if (isGround) {
+    if (isFlat) {
       return size * 1.5; // fills the view
     }
     // A building is shown with its neighborhood. Those in the quarters are taller than wide.
@@ -308,12 +309,13 @@ export class City {
     const places = this.landmarks.places.map((place): Nameable => {
       const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
       const { quarter, section, building } = place;
-      return building === null
+      return building === null || isGround(place)
         ? {
             // In front of what stands on it.
             at: new THREE.Vector3(x + width / 2, base, z + depth),
             width,
-            name: () => section?.name ?? quarter.name,
+            name: () =>
+              building === null ? (section?.name ?? quarter.name) : displayName(building.name, 40),
           }
         : {
             at: new THREE.Vector3(x + width / 2, base + height, z + depth / 2),

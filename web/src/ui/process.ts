@@ -2,6 +2,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
+import { sandboxId, systemNamespaces, unitName } from '../store/groups';
 import type { Process, ProcessStore } from '../store/processes';
 import { personSpot } from '../layout/people';
 import type { ListItem } from './entity-list';
@@ -93,6 +94,7 @@ export function relatives(
   process: Process,
   processes: ProcessStore,
   files: FsStore,
+  facts: FactStore,
 ): ListItem<number | string>[] {
   const result: ListItem<number | string>[] = [];
   const home = files.indexOf(process.program);
@@ -106,6 +108,17 @@ export function relatives(
   const parent = processes.byId.get(process.parent);
   if (parent !== undefined) {
     result.push(listItem(parent, processes, 'Started by: '));
+  }
+  if (facts.facts('control groups', process.cgroup).length > 0) {
+    result.push({
+      id: `control groups/${process.cgroup}`,
+      name: `Control group: ${displayName(unitName(process.cgroup), 60)}`,
+      detail: displayName(process.cgroup, 200),
+    });
+  }
+  const sandbox = sandboxId(process, systemNamespaces(processes));
+  if (sandbox !== null) {
+    result.push({ id: sandbox, name: 'Its sandbox', detail: 'in the town hall' });
   }
   const tracer = processes.byId.get(process.tracer);
   if (tracer !== undefined) {

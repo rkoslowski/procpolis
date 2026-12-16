@@ -5,7 +5,8 @@ import { capabilityNames } from '../store/capabilities';
 import type { FactStore } from '../store/facts';
 import { checkProcess, STANDINGS } from '../store/process-check';
 import type { Process, ProcessStore } from '../store/processes';
-import { groupName, idInside, NAMESPACES, userName, type Rights } from '../store/rights';
+import { ownNamespaces, systemNamespaces } from '../store/groups';
+import { formatMap, groupName, idInside, NAMESPACES, userName, type Rights } from '../store/rights';
 import { formatCount } from './format';
 
 // What a process may do, in words. Everything returned here is safe to display.
@@ -44,49 +45,16 @@ function knownCapabilities(processes: ProcessStore): bigint {
   return all;
 }
 
-/**
- * The namespaces of the system itself: those of the first process. Without the right to look at that
- * one, it is the namespace of each kind that most processes live in.
- */
-function systemNamespaces(processes: ProcessStore): (number | undefined)[] {
-  const known = [...processes.byId.values()].filter(
-    ({ rights }) => rights !== null && rights.namespaces.length > 0,
-  );
-  const first = known.find(({ pid }) => pid === 1);
-  return NAMESPACES.map((_, kind) => {
-    const counts = new Map<number, number>();
-    for (const { rights } of first === undefined ? known : [first]) {
-      const id = rights?.namespaces[kind] ?? 0;
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  });
-}
-
-function formatNamespaces({ namespaces }: Rights, processes: ProcessStore): string {
-  if (namespaces.length === 0) {
+function formatNamespaces(process: Process, processes: ProcessStore): string {
+  if (process.rights?.namespaces.length === 0) {
     return 'hidden from the collector';
   }
-  const shared = systemNamespaces(processes);
-  const own = NAMESPACES.filter((_, kind) => namespaces[kind] !== shared[kind]);
+  const own = ownNamespaces(process, systemNamespaces(processes));
   return own.length === 0
     ? 'nothing: it sees the system as it is'
-    : own.map(([kind, about]) => `${about} (${kind})`).join(', ');
-}
-
-/** The ranges of a map, such as "0 is 1000, 1 to 65536 are 524288 to 589823". */
-function formatMap(map: readonly number[]): string {
-  const ranges: string[] = [];
-  for (let i = 0; i + 2 < map.length; i += 3) {
-    const [inner = 0, outer = 0, count = 0] = map.slice(i, i + 3);
-    const last = count - 1;
-    ranges.push(
-      count === 1
-        ? `${String(inner)} is ${String(outer)}`
-        : `${String(inner)} to ${String(inner + last)} are ${String(outer)} to ${String(outer + last)}`,
-    );
-  }
-  return ranges.join(', ');
+    : own
+        .map((kind) => `${NAMESPACES[kind]?.[1] ?? ''} (${NAMESPACES[kind]?.[0] ?? ''})`)
+        .join(', ');
 }
 
 function formatSeccomp({ seccomp, seccompFilters }: Rights): string {
@@ -147,7 +115,7 @@ export function inspectRights(
   if (rights.label !== '') {
     result.push(['SELinux', displayName(rights.label, 200)]);
   }
-  result.push(['Has its own', formatNamespaces(rights, processes)]);
+  result.push(['Has its own', formatNamespaces(process, processes)]);
   if (rights.uidMap.length > 0) {
     result.push(['Users in there', formatMap(rights.uidMap)]);
   }
