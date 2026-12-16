@@ -14,6 +14,8 @@ import { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import { Mount } from './generated/procpolis/proto/mount.js';
+import { Process } from './generated/procpolis/proto/process.js';
+import { ProcessStats } from './generated/procpolis/proto/process-stats.js';
 import { readServerMessage } from './reader';
 import { encodeAuth } from './writer';
 
@@ -200,6 +202,37 @@ describe('readServerMessage', () => {
       readServerMessage(copy);
       expect(performance.now() - start).toBeLessThan(500);
     }
+  });
+
+  it('reads processes, and rejects those that can’t be right', () => {
+    const frame = (started: number, command: number[], user: number[]): Uint8Array => {
+      const b = new Builder(256);
+      const name = Process.createNameVector(b, bytesOf('sh'));
+      const text = Process.createCommandVector(b, command);
+      const process = Process.createProcess(b, 7, 3, 0, 42, started, 0, name, text, 0, 0, 0);
+      const processes = Frame.createProcessesVector(b, [process]);
+      const ids = ProcessStats.createIdsVector(b, [7]);
+      const seconds = ProcessStats.createUserVector(b, user);
+      ProcessStats.startProcessStats(b);
+      ProcessStats.addReadNs(b, 5n);
+      ProcessStats.addIds(b, ids);
+      ProcessStats.addUser(b, seconds);
+      const stats = ProcessStats.endProcessStats(b);
+      Frame.startFrame(b);
+      Frame.addProcesses(b, processes);
+      Frame.addProcessStats(b, stats);
+      return finish(b, Body.Frame, Frame.endFrame(b));
+    };
+    expect(readServerMessage(frame(1.5, bytesOf('a\0b\0'), [2.5]))).toMatchObject({
+      processes: [
+        { id: 7, parent: 3, pid: 42, started: 1.5, name: 'sh', command: 'a\0b\0', exe: '' },
+      ],
+      usage: { readNs: 5n, entries: [{ id: 7, user: 2.5, system: 0, threads: 0, state: '\0' }] },
+    });
+    expect(readServerMessage(frame(NaN, [], [2.5]))).toBeNull();
+    expect(readServerMessage(frame(1, Array<number>(5000).fill(65), [2.5]))).toBeNull(); // too long
+    expect(readServerMessage(frame(1, [], [2.5, 3]))).toBeNull(); // two values for one process
+    expect(readServerMessage(frame(1, [], [Infinity]))).toBeNull();
   });
 
   it('ignores the client-only Auth message', () => {
