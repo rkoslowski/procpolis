@@ -16,6 +16,7 @@ add_executable(procpolis_unit_tests
     unit/golden_test.cpp
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
+    unit/ipc_messages_test.cpp
     unit/messages_test.cpp
     unit/mounts_test.cpp
     unit/options_test.cpp
@@ -29,8 +30,8 @@ add_executable(procpolis_unit_tests
     unit/unique_fd_test.cpp
     unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis::sources procpolis::record procpolis_test_support
-    Catch2::Catch2WithMain)
+    procpolis::server_lib procpolis::sources procpolis::record procpolis::ipc
+    procpolis_test_support Catch2::Catch2WithMain)
 target_compile_definitions(procpolis_unit_tests PRIVATE
     PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
@@ -59,4 +60,5 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(mountinfo procpolis::sources)
     procpolis_fuzz_target(process_files procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)
+    procpolis_fuzz_target(sensor_message procpolis::ipc)
 endif()

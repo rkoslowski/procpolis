@@ -1,6 +1,7 @@
 add_library(procpolis_proto
     src/messages.cpp
-    src/read_frame.cpp)
+    src/read_frame.cpp
+    src/tables.cpp)
 add_library(procpolis::proto ALIAS procpolis_proto)
 
 target_include_directories(procpolis_proto PUBLIC include)

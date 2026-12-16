@@ -1,4 +1,5 @@
 #include <procpolis/proto/messages.hpp>
+#include <procpolis/proto/tables.hpp>
 
 #include <boost/unordered/unordered_flat_map.hpp>
 
@@ -32,20 +33,12 @@ T at(const flatbuffers::Vector<T>* column, flatbuffers::uoffset_t i) {
     return column == nullptr ? T{} : column->Get(i);
 }
 
-std::string_view text(const flatbuffers::Vector<std::uint8_t>* bytes) {
-    if (bytes == nullptr) {
-        return {};
-    }
-    return {reinterpret_cast<const char*>(bytes->data()),
-            bytes->size()}; // NOLINT(*-reinterpret-cast)
-}
-
 /// `n` pieces of text in one blob: piece i goes from offset i to offset i + 1.
 class Pieces {
 public:
     Pieces(const flatbuffers::Vector<std::uint32_t>* offsets,
            const flatbuffers::Vector<std::uint8_t>* blob)
-        : offsets_{offsets}, blob_{text(blob)} {}
+        : offsets_{offsets}, blob_{read_bytes(blob)} {}
 
     /// Whether the offsets start at 0, never decrease and end at the end of the blob.
     [[nodiscard]] bool are_valid(std::size_t n) const {
@@ -122,46 +115,6 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
     return entities;
 }
 
-MountEntry read_mount(const Mount& mount) {
-    return {.id = mount.id(),
-            .parent = mount.parent(),
-            .point = std::string{text(mount.point())},
-            .root = std::string{text(mount.root())},
-            .fs_type = std::string{text(mount.fs_type())},
-            .source = std::string{text(mount.source())},
-            .options = std::string{text(mount.options())},
-            .read_only = mount.read_only(),
-            .total = mount.total(),
-            .free = mount.free(),
-            .available = mount.available(),
-            .fs_read_only = mount.fs_read_only()};
-}
-
-std::string_view text(const flatbuffers::String* string) {
-    return string == nullptr ? std::string_view{} : string->string_view();
-}
-
-/// Returns nothing if a number isn't one: NaN differs even from itself, so no two states with it
-/// would be the same.
-std::optional<Facts> read_group(const FactGroup& group) {
-    Facts facts{.name = std::string{text(group.name())}, .read_ns = group.read_ns(), .entries = {}};
-    if (group.facts() != nullptr) {
-        facts.entries.reserve(group.facts()->size());
-        for (const Fact* fact : *group.facts()) {
-            if (!std::isfinite(fact->number())) {
-                return std::nullopt;
-            }
-            facts.entries.push_back({.item = std::string{text(fact->item())},
-                                     .key = std::string{text(fact->key())},
-                                     .number = fact->number(),
-                                     .text = std::string{text(fact->text())},
-                                     .unit = fact->unit(),
-                                     .counter = fact->counter()});
-        }
-    }
-    return facts;
-}
-
 /// Returns nothing if its start isn't a number, for the same reason.
 std::optional<ProcessEntity> read_process(const Process& process) {
     if (!std::isfinite(process.started())) {
@@ -173,11 +126,11 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                          .pid = process.pid(),
                          .started = process.started(),
                          .info = {.flags = ProcessFlags{process.flags()},
-                                  .name = std::string{text(process.name())},
-                                  .command = std::string{text(process.command())},
-                                  .exe = std::string{text(process.exe())},
-                                  .cwd = std::string{text(process.cwd())},
-                                  .root = std::string{text(process.root())}}};
+                                  .name = std::string{read_bytes(process.name())},
+                                  .command = std::string{read_bytes(process.command())},
+                                  .exe = std::string{read_bytes(process.exe())},
+                                  .cwd = std::string{read_bytes(process.cwd())},
+                                  .root = std::string{read_bytes(process.root())}}};
 }
 
 std::optional<UsagePass> read_stats(const ProcessStats& stats) {

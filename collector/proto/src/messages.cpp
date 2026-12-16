@@ -1,4 +1,5 @@
 #include <procpolis/proto/messages.hpp>
+#include <procpolis/proto/tables.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -57,35 +58,6 @@ std::size_t encoded_size(const ProcessEntity& process) {
     const ProcessInfo& info = process.info;
     return kProcessBytes + info.name.size() + info.command.size() + info.exe.size() +
            info.cwd.size() + info.root.size();
-}
-
-/// CreateVector wants bytes, and names are kept in strings.
-flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>>
-create_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text) {
-    std::uint8_t* target = nullptr;
-    const auto vector = fbb.CreateUninitializedVector(text.size(), &target);
-    std::ranges::copy(text, target);
-    return vector;
-}
-
-flatbuffers::Offset<FactGroup> create_group(flatbuffers::FlatBufferBuilder& fbb,
-                                            const Facts& group) {
-    std::vector<flatbuffers::Offset<Fact>> facts;
-    facts.reserve(group.entries.size());
-    // Facts about the same item follow each other, so they can share its bytes.
-    flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>> item;
-    std::string_view written;
-    for (const FactEntry& fact : group.entries) {
-        if (fact.item != written) {
-            item = fact.item.empty() ? 0 : create_bytes(fbb, fact.item);
-            written = fact.item;
-        }
-        const auto key = fbb.CreateSharedString(fact.key);
-        const auto text = fact.text.empty() ? 0 : create_bytes(fbb, fact.text);
-        facts.push_back(CreateFact(fbb, item, key, fact.number, text, fact.unit, fact.counter));
-    }
-    const auto name = fbb.CreateString(group.name);
-    return CreateFactGroup(fbb, name, group.read_ns, fbb.CreateVector(facts));
 }
 
 /// What one frame holds. Any of it may be empty.
@@ -160,23 +132,11 @@ flatbuffers::Offset<FsCreates> create_entities(flatbuffers::FlatBufferBuilder& f
                                  capabilities.empty() ? nullptr : &capabilities);
 }
 
-flatbuffers::Offset<Mount> create_mount(flatbuffers::FlatBufferBuilder& fbb,
-                                        const MountEntry& mount) {
-    return CreateMount(fbb, mount.id, mount.parent, create_bytes(fbb, mount.point),
-                       create_bytes(fbb, mount.root), create_bytes(fbb, mount.fs_type),
-                       create_bytes(fbb, mount.source), create_bytes(fbb, mount.options),
-                       mount.read_only, mount.total, mount.free, mount.available,
-                       mount.fs_read_only);
-}
-
 flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,
                                             const ProcessEntity& process) {
     const ProcessInfo& info = process.info;
     // Kernel threads have only a name.
-    const auto text = [&](const std::string& bytes) {
-        return bytes.empty() ? flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>>{}
-                             : create_bytes(fbb, bytes);
-    };
+    const auto text = [&](const std::string& bytes) { return create_optional_bytes(fbb, bytes); };
     return CreateProcess(fbb, process.id, process.parent, process.program, process.pid,
                          process.started, static_cast<std::uint16_t>(info.flags), text(info.name),
                          text(info.command), text(info.exe), text(info.cwd), text(info.root));

@@ -1,0 +1,149 @@
+#include <procpolis/ipc/messages.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+using namespace procpolis;
+
+namespace {
+
+model::Entry entry(std::string name, std::uint64_t ino) {
+    return {.name = std::move(name),
+            .key = {.dev = 1, .ino = ino, .birth_ns = -5},
+            .meta = {.kind = proto::EntityKind::File,
+                     .attrs = proto::FsAttrs::Immutable | proto::FsAttrs::AppendOnly,
+                     .mode = 0100644,
+                     .uid = 1,
+                     .gid = 2,
+                     .links = 3,
+                     .size = 4.0,
+                     .allocated = 5.0,
+                     .mtime = 6.5,
+                     .inode = 7.0}};
+}
+
+/// A batch with something in every field.
+model::Batch full_batch() {
+    model::Entry link = entry("link\xff", 11); // not UTF-8
+    link.meta.target = "/somewhere";
+    link.meta.capabilities = {.permitted = 1, .inheritable = 2, .root_uid = 3, .effective = true};
+    model::Batch batch;
+    batch.roots = {entry("/root", 10)};
+    batch.sightings = {{.dir = {.dev = 1, .ino = 10, .birth_ns = 0}, .entry = link},
+                       {.dir = {}, .entry = {.name = "x", .key = {}, .meta = {}}, .gone = true}};
+    batch.listings = {{.dir = {.dev = 2, .ino = 3, .birth_ns = 4},
+                       .meta = std::nullopt,
+                       .entries = {entry("a", 1), link}},
+                      {.dir = {}, .meta = entry("", 1).meta, .unreadable = true, .entries = {}}};
+    batch.coverage = proto::Coverage{.scanning = true, .unwatched = 9};
+    batch.mounts = {{.id = 1,
+                     .parent = 2,
+                     .point = "/",
+                     .root = "/",
+                     .fs_type = "x",
+                     .source = "",
+                     .options = ""}};
+    batch.facts = {{.name = "load",
+                    .read_ns = 8,
+                    .entries = {{.item = "",
+                                 .key = "uptime",
+                                 .number = 1.5,
+                                 .text = "",
+                                 .unit = proto::FactUnit::Seconds}}}};
+    batch.processes = model::ProcessPass{
+        .read_ns = 99,
+        .processes = {
+            {.pid = 1,
+             .started = 0.5,
+             .parent_pid = 0,
+             .usage = {.user = 1.0, .system = 2.0, .memory = 3.0, .threads = 4, .state = 'S'},
+             .info = proto::ProcessInfo{.flags = proto::ProcessFlags::Hidden,
+                                        .name = "init",
+                                        .command = std::string{"a\0b\0", 4},
+                                        .exe = "/sbin/init",
+                                        .cwd = "/",
+                                        .root = "/"},
+             .program = model::FileKey{.dev = 1, .ino = 2, .birth_ns = 3}},
+            {.pid = 2,
+             .started = 1.0,
+             .usage = {},
+             .info = std::nullopt,
+             .program = std::nullopt}}};
+    return batch;
+}
+
+/// Decodes a message that has to be valid.
+template <typename T>
+T received(const proto::Bytes& bytes) {
+    auto message = ipc::decode(bytes);
+    if (!message) {
+        FAIL("the message was refused");
+        return {};
+    }
+    return std::get<T>(std::move(*message));
+}
+
+model::Batch round_trip(const model::Batch& batch) {
+    return received<model::Batch>(ipc::encode(batch));
+}
+
+} // namespace
+
+TEST_CASE("a batch arrives as it was sent") {
+    CHECK(round_trip(full_batch()) == full_batch());
+    CHECK(round_trip({}) == model::Batch{});
+}
+
+TEST_CASE("nothing seen is not the same as nothing there") {
+    model::Batch batch;
+    batch.mounts.emplace();
+    batch.processes.emplace();
+    const auto after = round_trip(batch);
+    CHECK(after.mounts.has_value());
+    CHECK(after.processes.has_value());
+}
+
+TEST_CASE("the first message names the schema") {
+    const auto hello = received<ipc::Hello>(ipc::encode(ipc::Hello{}));
+    CHECK(hello.schema_hash == proto::kSensorSchemaHash);
+    CHECK(proto::kSensorSchemaHash != proto::kSchemaHash);
+}
+
+TEST_CASE("broken messages are refused") {
+    const proto::Bytes good = ipc::encode(full_batch());
+    const std::span bytes{good};
+    CHECK_FALSE(ipc::decode({}).has_value());
+    CHECK_FALSE(ipc::decode(bytes.first(good.size() - 1)).has_value());
+    // A message of the other protocol.
+    CHECK_FALSE(ipc::decode(proto::encode_hello()).has_value());
+    CHECK_FALSE(ipc::decode(proto::encode_keyframe(1, {}).front()).has_value());
+
+    model::Batch impossible = full_batch();
+    SECTION("a size that is no number") {
+        impossible.listings[0].entries[0].meta.size = std::numeric_limits<double>::quiet_NaN();
+    }
+    SECTION("a start in infinity") {
+        model::ProcessPass pass;
+        pass.processes.emplace_back().started = std::numeric_limits<double>::infinity();
+        impossible.processes = pass;
+    }
+    SECTION("a fact that is no number") {
+        impossible.facts[0].entries[0].number = std::numeric_limits<double>::quiet_NaN();
+    }
+    CHECK_FALSE(ipc::decode(ipc::encode(impossible)).has_value());
+}
+
+TEST_CASE("a directory may have more files than FlatBuffers expects") {
+    model::Batch batch;
+    auto& entries = batch.listings.emplace_back().entries;
+    entries.resize(1'100'000);
+    CHECK(round_trip(batch).listings.at(0).entries.size() == entries.size());
+}

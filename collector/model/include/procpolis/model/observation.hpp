@@ -39,6 +39,8 @@ struct Entry {
     std::string name;
     FileKey key;
     proto::FsMeta meta;
+
+    bool operator==(const Entry&) const = default;
 };
 
 /// The result of looking up one name in a known directory.
@@ -47,6 +49,8 @@ struct Sighting {
     Entry entry;
     /// The name no longer exists. `entry` then carries nothing but the name.
     bool gone{false};
+
+    bool operator==(const Sighting&) const = default;
 };
 
 /// Everything found in one directory. Names the model knows but the listing lacks are gone.
@@ -57,6 +61,8 @@ struct Listing {
     /// Permission was denied, so `entries` is empty or incomplete.
     bool unreadable{false};
     std::vector<Entry> entries;
+
+    bool operator==(const Listing&) const = default;
 };
 
 /// One process, as a pass over /proc found it. PID and start time identify it.
@@ -69,12 +75,16 @@ struct ProcessSighting {
     std::optional<proto::ProcessInfo> info;
     /// The file it runs. Read together with `info`.
     std::optional<FileKey> program;
+
+    bool operator==(const ProcessSighting&) const = default;
 };
 
 /// Every process there was at one moment. Those the model knows but the pass lacks have ended.
 struct ProcessPass {
     std::uint64_t read_ns{};
     std::vector<ProcessSighting> processes;
+
+    bool operator==(const ProcessPass&) const = default;
 };
 
 /// Observations that belong together. The model shows all of them or none, so a rename (one name
@@ -89,6 +99,8 @@ struct Batch {
     /// Each one replaces the facts with the same name.
     std::vector<proto::Facts> facts;
     std::optional<ProcessPass> processes;
+
+    bool operator==(const Batch&) const = default;
 };
 
 } // namespace procpolis::model
