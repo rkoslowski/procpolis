@@ -72,6 +72,10 @@ table ProcessInfo {
   root: [ubyte];
   rights: procpolis.proto.Rights;
   cgroup: [ubyte];
+  group: uint;
+  session: uint;
+  terminal: uint;
+  processors: [ubyte];
 }
 
 table ProcessSighting {
@@ -87,6 +91,8 @@ table ProcessSighting {
   info: ProcessInfo;
   program: FileKey;
   tracer_pid: uint;
+  /// Absent if it wasn't read in this pass.
+  activity: procpolis.proto.Activity;
 }
 
 table ProcessPass {

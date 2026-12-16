@@ -78,6 +78,8 @@ private:
         proto::Usage usage;
         bool dirty{false};
         bool usage_dirty{false};
+        std::optional<proto::ProcessActivity> activity;
+        bool activity_dirty{false};
         bool announced{false};
         /// It was in the latest pass.
         bool seen{false};

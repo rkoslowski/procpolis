@@ -65,7 +65,17 @@ std::size_t encoded_size(const ProcessEntity& process) {
         rights = kRightsBytes + info.rights->label.size() + ids * sizeof(std::uint32_t);
     }
     return kProcessBytes + rights + info.name.size() + info.command.size() + info.exe.size() +
-           info.cwd.size() + info.root.size() + info.cgroup.size();
+           info.cwd.size() + info.root.size() + info.cgroup.size() + info.processors.size();
+}
+
+std::size_t encoded_size(const ProcessActivity& activity) {
+    // One Activity table, and one SharedMemory table for each piece, as above.
+    std::size_t bytes =
+        kProcessBytes + activity.thread_names.size() + activity.open.size() * sizeof(std::uint32_t);
+    for (const MemoryFile& file : activity.memory) {
+        bytes += kCapabilitiesBytes + file.name.size();
+    }
+    return bytes;
 }
 
 /// What one frame holds. Any of it may be empty.
@@ -80,6 +90,7 @@ struct Parts {
     std::span<const ProcessEntity> processes{};
     std::span<const std::uint32_t> ended{};
     const UsagePass* usage{};
+    std::span<const ProcessActivity> activities{};
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -148,7 +159,8 @@ flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,
     return CreateProcess(fbb, process.id, process.parent, process.program, process.pid,
                          process.started, static_cast<std::uint16_t>(info.flags), text(info.name),
                          text(info.command), text(info.exe), text(info.cwd), text(info.root),
-                         create_rights(fbb, info.rights), process.tracer, text(info.cgroup));
+                         create_rights(fbb, info.rights), process.tracer, text(info.cgroup),
+                         info.group, info.session, info.terminal, text(info.processors));
 }
 
 flatbuffers::Offset<ProcessStats> create_stats(flatbuffers::FlatBufferBuilder& fbb,
@@ -206,14 +218,15 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
     const auto ends = create_ids(fbb, parts.ended);
     const auto stats = parts.usage == nullptr ? flatbuffers::Offset<ProcessStats>{}
                                               : create_stats(fbb, *parts.usage);
+    const auto activities = create_tables(fbb, parts.activities, create_activity);
     const auto frame =
         CreateFrame(fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates,
-                    deletes, coverage, mounts, facts, processes, ends, stats);
+                    deletes, coverage, mounts, facts, processes, ends, stats, activities);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
 /// Cuts off and returns as many items as fit into one part of a keyframe. One always does: names
-/// have at most 255 bytes, paths and command lines 4096.
+/// have at most 255 bytes, paths and command lines 4096, and the sensor limits the rest.
 template <typename Item>
 std::span<const Item> take_chunk(std::span<const Item>& rest) {
     std::size_t count = 0;
@@ -262,6 +275,9 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state) {
     for (std::span rest{state.processes}; !rest.empty();) {
         chunks.push_back({.processes = take_chunk(rest)});
     }
+    for (std::span rest{state.activities}; !rest.empty();) {
+        chunks.push_back({.activities = take_chunk(rest)});
+    }
     if (state.usage || chunks.empty()) {
         chunks.push_back({.usage = state.usage ? &*state.usage : nullptr});
     }
@@ -286,7 +302,8 @@ Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
          .facts = delta.facts,
          .processes = delta.processes,
          .ended = delta.ended,
-         .usage = delta.usage ? &*delta.usage : nullptr});
+         .usage = delta.usage ? &*delta.usage : nullptr,
+         .activities = delta.activities});
 }
 
 std::string_view to_string(DecodeError error) noexcept {

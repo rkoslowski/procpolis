@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <span>
 #include <system_error>
+#include <utility>
 
 namespace procpolis::sources {
 
@@ -22,7 +23,7 @@ std::optional<ProcessStat> parse_process_stat(std::string_view text) {
         return std::nullopt;
     }
     constexpr std::size_t kFirst = 3; // the manual counts from 1, and the name is the second field
-    std::array<std::string_view, 24 - kFirst + 1> fields;
+    std::array<std::string_view, 39 - kFirst + 1> fields;
     auto rest = text.substr(close + 1);
     for (auto& field : fields) {
         field = take_word(rest);
@@ -35,11 +36,16 @@ std::optional<ProcessStat> parse_process_stat(std::string_view text) {
     const auto threads = common::parse_decimal<std::uint32_t>(field(20));
     const auto started = common::parse_decimal<std::uint64_t>(field(22));
     const auto memory = common::parse_decimal<std::uint64_t>(field(24));
+    const auto processor = common::parse_decimal<std::uint32_t>(field(39));
     const auto is_letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
     if (field(3).size() != 1 || !is_letter(field(3).front()) || !parent || !flags || !user ||
-        !system || !threads || !started || !memory) {
+        !system || !threads || !started || !memory || !processor) {
         return std::nullopt;
     }
+    // Both are -1 while the kernel removes the process.
+    const auto group = common::parse_decimal<std::uint32_t>(field(5)).value_or(0);
+    const auto session = common::parse_decimal<std::uint32_t>(field(6)).value_or(0);
+    const auto terminal = common::parse_decimal<std::uint32_t>(field(7)).value_or(0);
     constexpr std::uint32_t kKernelThread = 0x00200000; // PF_KTHREAD in linux/sched.h
     return ProcessStat{.name = text.substr(open + 1, close - open - 1),
                        .state = field(3).front(),
@@ -49,7 +55,11 @@ std::optional<ProcessStat> parse_process_stat(std::string_view text) {
                        .system = *system,
                        .threads = *threads,
                        .started = *started,
-                       .memory_pages = *memory};
+                       .memory_pages = *memory,
+                       .group = group,
+                       .session = session,
+                       .terminal = terminal,
+                       .processor = *processor};
 }
 
 namespace {
@@ -81,6 +91,7 @@ std::optional<ProcessStatus> parse_process_status(std::string_view text) {
         const auto key = take_until(line, ":");
         const auto value = trim(line);
         const auto number = [&] { return common::parse_decimal<std::uint32_t>(value).value_or(0); };
+        const auto count = [&] { return common::parse_decimal<std::uint64_t>(value).value_or(0); };
         if (key == "Uid") {
             found += read_numbers(value, rights.uids) ? 1 : 0;
         } else if (key == "Gid") {
@@ -113,6 +124,12 @@ std::optional<ProcessStatus> parse_process_status(std::string_view text) {
             status.tracer = number();
         } else if (key == "Tgid") {
             status.pid = number();
+        } else if (key == "Cpus_allowed_list") {
+            status.processors = value;
+        } else if (key == "voluntary_ctxt_switches") {
+            status.yielded = count();
+        } else if (key == "nonvoluntary_ctxt_switches") {
+            status.preempted = count();
         }
     });
     constexpr int kRequired = 7;
@@ -150,6 +167,65 @@ std::optional<std::uint32_t> parse_namespace(std::string_view target) {
         return std::nullopt;
     }
     return common::parse_decimal<std::uint32_t>(target.substr(open + 1, target.size() - open - 2));
+}
+
+std::optional<ProcessTraffic> parse_process_io(std::string_view text) {
+    std::optional<std::uint64_t> read;
+    std::optional<std::uint64_t> written;
+    each_line(text, [&](std::string_view line) {
+        // rchar and wchar count what the program asked for, whether or not a disk was needed.
+        const auto key = take_until(line, ":");
+        if (key == "read_bytes") {
+            read = common::parse_decimal<std::uint64_t>(trim(line));
+        } else if (key == "write_bytes") {
+            written = common::parse_decimal<std::uint64_t>(trim(line));
+        }
+    });
+    return read && written ? std::optional{ProcessTraffic{.read = *read, .written = *written}}
+                           : std::nullopt;
+}
+
+namespace {
+
+constexpr std::string_view kMemory = "/memfd:";
+
+} // namespace
+
+proto::OpenKind parse_open_kind(std::string_view target) {
+    using proto::OpenKind;
+    // The order matters for paths: the special ones come first.
+    static constexpr auto kKinds = std::to_array<std::pair<std::string_view, OpenKind>>({
+        {"socket:", OpenKind::Socket},
+        {"pipe:", OpenKind::Pipe},
+        {"anon_inode:[eventfd]", OpenKind::Event},
+        {"anon_inode:[eventpoll]", OpenKind::Poll},
+        {"anon_inode:[timerfd]", OpenKind::Timer},
+        {"anon_inode:[signalfd]", OpenKind::Signal},
+        {"anon_inode:[pidfd]", OpenKind::Process},
+        {"anon_inode:inotify", OpenKind::Watch},
+        {"anon_inode:[fanotify]", OpenKind::Watch},
+        {"anon_inode:[io_uring]", OpenKind::Ring},
+        {kMemory, OpenKind::Memory},
+        {"/dev/shm/", OpenKind::File},
+        {"/dev/", OpenKind::Device},
+        {"/", OpenKind::File},
+    });
+    const auto* const kind = std::ranges::find_if(
+        kKinds, [&](std::string_view start) { return target.starts_with(start); },
+        &std::pair<std::string_view, OpenKind>::first);
+    return kind == kKinds.end() ? OpenKind::Other : kind->second;
+}
+
+std::string_view parse_memory_name(std::string_view target) {
+    constexpr std::string_view kMark = " (deleted)"; // always there: it never had a place
+    if (!target.starts_with(kMemory)) {
+        return {};
+    }
+    target.remove_prefix(kMemory.size());
+    if (target.ends_with(kMark)) {
+        target.remove_suffix(kMark.size());
+    }
+    return target;
 }
 
 } // namespace procpolis::sources

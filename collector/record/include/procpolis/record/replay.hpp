@@ -70,6 +70,7 @@ private:
         /// When the latest pass over all processes began, and what they used then.
         std::optional<std::uint64_t> usage_ns;
         boost::unordered_flat_map<std::uint32_t, proto::Usage> usage;
+        boost::unordered_flat_map<std::uint32_t, proto::ProcessActivity> activities;
 
         void apply(proto::Delta delta);
         bool operator==(const State&) const = default;

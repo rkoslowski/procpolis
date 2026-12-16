@@ -77,6 +77,22 @@ flatbuffers::Offset<Rights> create_rights(flatbuffers::FlatBufferBuilder& fbb,
                         list(rights->uid_map), list(rights->gid_map));
 }
 
+flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fbb,
+                                              const ProcessActivity& activity) {
+    std::vector<flatbuffers::Offset<SharedMemory>> memory;
+    memory.reserve(activity.memory.size());
+    for (const MemoryFile& file : activity.memory) {
+        memory.push_back(
+            CreateSharedMemory(fbb, file.inode, file.size, create_optional_bytes(fbb, file.name)));
+    }
+    return CreateActivity(fbb, activity.id, activity.read_ns, activity.read, activity.written,
+                          activity.yielded, activity.preempted, activity.oom_score,
+                          activity.processor,
+                          activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
+                          memory.empty() ? 0 : fbb.CreateVector(memory),
+                          create_optional_bytes(fbb, activity.thread_names));
+}
+
 std::string_view read_bytes(const ByteVector* bytes) {
     if (bytes == nullptr) {
         return {};
@@ -151,6 +167,36 @@ std::optional<ProcessRights> read_rights(const Rights& table) {
     std::ranges::copy(uids, rights.uids.begin());
     std::ranges::copy(gids, rights.gids.begin());
     return rights;
+}
+
+std::optional<ProcessActivity> read_activity(const Activity& table) {
+    ProcessActivity activity{.id = table.id(),
+                             .read_ns = table.read_ns(),
+                             .read = table.read(),
+                             .written = table.written(),
+                             .yielded = table.yielded(),
+                             .preempted = table.preempted(),
+                             .oom_score = table.oom_score(),
+                             .processor = table.processor(),
+                             .thread_names = std::string{read_bytes(table.thread_names())}};
+    if (!std::isfinite(activity.read.value_or(0)) || !std::isfinite(activity.written.value_or(0)) ||
+        !std::isfinite(activity.yielded) || !std::isfinite(activity.preempted)) {
+        return std::nullopt;
+    }
+    if (table.open() != nullptr) {
+        activity.open.assign(table.open()->begin(), table.open()->end());
+    }
+    if (table.memory() != nullptr) {
+        for (const SharedMemory* file : *table.memory()) {
+            if (!std::isfinite(file->size())) {
+                return std::nullopt;
+            }
+            activity.memory.push_back({.inode = file->inode(),
+                                       .size = file->size(),
+                                       .name = std::string{read_bytes(file->name())}});
+        }
+    }
+    return activity;
 }
 
 } // namespace procpolis::proto

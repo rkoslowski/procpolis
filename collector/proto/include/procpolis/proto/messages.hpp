@@ -157,6 +157,10 @@ struct ProcessInfo {
     std::string root{};
     std::optional<ProcessRights> rights{};
     std::string cgroup{};
+    std::uint32_t group{};
+    std::uint32_t session{};
+    std::uint32_t terminal{};
+    std::string processors{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessInfo&) const = default;
@@ -201,6 +205,35 @@ struct UsagePass {
     bool operator==(const UsagePass&) const = default;
 };
 
+/// Memory with a descriptor (schema: SharedMemory).
+struct MemoryFile {
+    std::uint64_t inode{};
+    double size{};
+    std::string name;
+
+    bool operator==(const MemoryFile&) const = default;
+};
+
+/// What a process has done, and what it has open (schema: Activity).
+struct ProcessActivity {
+    std::uint32_t id{};
+    std::uint64_t read_ns{};
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::optional<double> read{};
+    std::optional<double> written{};
+    double yielded{};
+    double preempted{};
+    std::uint32_t oom_score{};
+    std::uint32_t processor{};
+    /// Indexed by OpenKind. Empty if it isn't known.
+    std::vector<std::uint32_t> open{};
+    std::vector<MemoryFile> memory{};
+    std::string thread_names{};
+    // NOLINTEND(readability-redundant-member-init)
+
+    bool operator==(const ProcessActivity&) const = default;
+};
+
 /// Everything there is at one moment, whether it comes from the world model or from a recording.
 /// The names of the entities point into whatever it was taken from.
 struct Snapshot {
@@ -212,6 +245,7 @@ struct Snapshot {
     std::vector<ProcessEntity> processes;
     /// Of every process. Nothing if nobody looked for processes yet.
     std::optional<UsagePass> usage;
+    std::vector<ProcessActivity> activities;
 };
 
 /// Everything that changed in one tick.
@@ -227,6 +261,7 @@ struct Delta {
     std::vector<std::uint32_t> ended;
     /// Only of those processes for which it changed.
     std::optional<UsagePass> usage;
+    std::vector<ProcessActivity> activities;
 
     bool operator==(const Delta&) const = default;
 };

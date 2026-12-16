@@ -60,9 +60,14 @@ void Replay::State::apply(proto::Delta delta) {
             usage.insert_or_assign(entry.id, entry.usage);
         }
     }
+    for (proto::ProcessActivity& activity : delta.activities) {
+        const std::uint32_t id = activity.id;
+        activities.insert_or_assign(id, std::move(activity));
+    }
     for (const std::uint32_t id : delta.ended) {
         processes.erase(id);
         usage.erase(id);
+        activities.erase(id);
     }
 }
 
@@ -154,6 +159,7 @@ proto::Snapshot Replay::snapshot() const {
                 pass.entries.push_back({.id = id, .usage = usage});
             }
         }
+        snapshot.activities.assign_range(state_->activities | std::views::values);
     }
     return snapshot;
 }

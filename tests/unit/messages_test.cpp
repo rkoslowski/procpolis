@@ -340,8 +340,28 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                           .root = random_text(),
                           .rights =
                               pick(2) == 0 ? std::optional{test::some_rights()} : std::nullopt,
-                          .cgroup = random_text()},
+                          .cgroup = random_text(),
+                          .group = pick(9),
+                          .session = pick(9),
+                          .terminal = pick(9),
+                          .processors = random_text()},
                  .tracer = pick(9)});
+        }
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            proto::ProcessActivity activity{.id = i,
+                                            .read_ns = rng(),
+                                            .yielded = static_cast<double>(rng()),
+                                            .preempted = static_cast<double>(rng()),
+                                            .oom_score = pick(1000),
+                                            .processor = pick(16),
+                                            .thread_names = random_text()};
+            if (pick(2) == 0) { // 0 is not the same as unknown
+                activity.read = pick(2);
+                activity.written = pick(2);
+                activity.open = {pick(9), 0, pick(9)};
+                activity.memory = {{.inode = rng(), .size = 4096, .name = random_text()}};
+            }
+            delta.activities.push_back(std::move(activity));
         }
         for (std::uint32_t i = pick(3); i > 0; --i) {
             delta.ended.push_back(pick(1U << 31U));
@@ -453,9 +473,11 @@ TEST_CASE("read_frame rejects facts whose number is none") {
 }
 
 TEST_CASE("read_frame rejects processes with numbers that are none") {
-    const auto is_accepted = [](double started, proto::Usage usage) {
+    const auto is_accepted = [](double started, proto::Usage usage,
+                                const proto::ProcessActivity& activity = {}) {
         proto::Delta delta;
         delta.processes = {{.id = 1, .started = started, .info = {}}};
+        delta.activities = {activity};
         delta.usage = {.read_ns = 1, .entries = {{.id = 1, .usage = usage}}};
         const auto encoded = proto::encode_delta(1, delta);
         const auto message = proto::decode(bytes(encoded), kLarge);
@@ -467,6 +489,9 @@ TEST_CASE("read_frame rejects processes with numbers that are none") {
     CHECK_FALSE(is_accepted(kNone, {}));
     CHECK_FALSE(is_accepted(1, {.user = kNone}));
     CHECK_FALSE(is_accepted(1, {.system = kNone}));
+    CHECK_FALSE(is_accepted(1, {}, {.read = kNone}));
+    CHECK_FALSE(is_accepted(1, {}, {.yielded = kNone}));
+    CHECK_FALSE(is_accepted(1, {}, {.memory = {{.inode = 1, .size = kNone, .name = ""}}}));
     CHECK_FALSE(is_accepted(1, {.memory = std::numeric_limits<double>::infinity()}));
 }
 

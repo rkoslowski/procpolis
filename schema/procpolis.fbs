@@ -276,10 +276,19 @@ table Process {
   /// ID of the process that watches it and can change it, such as a debugger. 0 if there is none.
   tracer: uint;
   /// The control group it is in, as a path below the root of all groups. Raw bytes. systemd names
-  /// the groups after its units.
   cgroup: [ubyte];
+  /// Shells put the processes of one command line into a group, and a terminal or a login has a
+  /// session of groups. Both are named after the process that began them, by its PID, even when that
+  /// has ended. 0 for threads of the kernel.
+  group: uint;
+  session: uint;
+  /// The terminal that can interrupt it, as the kernel numbers devices. 0 if there is none.
+  terminal: uint;
+  /// The processors it may run on, such as "0-3,8".
+  processors: [ubyte];
 }
 
+/// What changes all the time,
 /// What changes all the time, as columns of the same length: one pass over all processes. It has
 /// those that changed since the last pass, and a keyframe has all.
 table ProcessStats {
@@ -296,6 +305,65 @@ table ProcessStats {
   threads: [uint];
   /// The kernel's letter: R runs or wants to, S sleeps, D waits for a device, Z has ended, ...
   states: [ubyte];
+}
+
+/// What an open file descriptor leads to. These are the positions in `Activity.open`.
+enum OpenKind : ubyte {
+  File,
+  Device,
+  Socket,
+  Pipe,
+  /// A counter to wake up others with (eventfd).
+  Event,
+  /// Waits for many others at once (epoll).
+  Poll,
+  Timer,
+  Signal,
+  /// Stands for another process (pidfd).
+  Process,
+  /// Reports changes of files (inotify, fanotify).
+  Watch,
+  /// Two queues for work that the kernel does (io_uring).
+  Ring,
+  /// Memory without a file (memfd).
+  Memory,
+  Other,
+}
+
+/// Memory that has a descriptor, so that a process can hand it to others.
+table SharedMemory {
+  /// The same number in two processes means the same memory.
+  inode: ulong;
+  /// In bytes.
+  size: double;
+  /// Raw bytes, chosen by whoever made it.
+  name: [ubyte];
+}
+
+/// What a process has done so far, and what it has open. Reading that takes longer, so it is only done
+/// every few seconds and for those that did something. Each has a time of its own: hence a table, not
+/// columns.
+table Activity {
+  /// ID of the process. 0 in messages of the sensor, like the time: there, both follow from the context.
+  id: uint;
+  /// CLOCK_MONOTONIC when it was read, in nanoseconds.
+  read_ns: ulong;
+  /// Bytes that disks had to read and write for it. Absent if the collector may not see that.
+  read: double = null;
+  written: double = null;
+  /// How often its first thread gave up its processor because it had to wait, and how often the kernel
+  /// took it away.
+  yielded: double;
+  preempted: double;
+  /// Whom the kernel ends first if memory runs out: the highest. 0 is never.
+  oom_score: uint;
+  /// Where it ran last.
+  processor: uint;
+  /// How many descriptors there are of each OpenKind. Absent if the collector may not see that.
+  open: [uint];
+  memory: [SharedMemory];
+  /// The names of all threads, with a NUL byte after each. Absent if there is only one.
+  thread_names: [ubyte];
 }
 
 /// One model tick (ADR 0003).
@@ -323,6 +391,8 @@ table Frame {
   /// IDs of processes that have ended.
   process_ends: [uint];
   process_stats: ProcessStats;
+  /// Replaces what was known about these processes. A keyframe has all.
+  activities: [Activity];
 }
 
 union Body {

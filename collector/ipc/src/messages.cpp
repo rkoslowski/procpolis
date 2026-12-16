@@ -76,14 +76,17 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
         info = wire::CreateProcessInfo(
             fbb, process.info->flags, text(process.info->name), text(process.info->command),
             text(process.info->exe), text(process.info->cwd), text(process.info->root),
-            proto::create_rights(fbb, process.info->rights), text(process.info->cgroup));
+            proto::create_rights(fbb, process.info->rights), text(process.info->cgroup),
+            process.info->group, process.info->session, process.info->terminal,
+            text(process.info->processors));
     }
+    const auto activity = process.activity ? proto::create_activity(fbb, *process.activity) : 0;
     const auto program = to_wire(process.program.value_or(model::FileKey{}));
     const proto::Usage& usage = process.usage;
-    return wire::CreateProcessSighting(fbb, process.pid, process.started, process.parent_pid,
-                                       usage.user, usage.system, usage.memory, usage.threads,
-                                       static_cast<std::uint8_t>(usage.state), info,
-                                       process.program ? &program : nullptr, process.tracer_pid);
+    return wire::CreateProcessSighting(
+        fbb, process.pid, process.started, process.parent_pid, usage.user, usage.system,
+        usage.memory, usage.threads, static_cast<std::uint8_t>(usage.state), info,
+        process.program ? &program : nullptr, process.tracer_pid, activity);
 }
 
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
@@ -196,7 +199,8 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                                              .state = static_cast<char>(table.state())},
                                    .info = std::nullopt,
                                    .program = std::nullopt,
-                                   .tracer_pid = table.tracer_pid()};
+                                   .tracer_pid = table.tracer_pid(),
+                                   .activity = std::nullopt};
     if (const wire::ProcessInfo* info = table.info()) {
         process.info = {.flags = info->flags(),
                         .name = std::string{proto::read_bytes(info->name())},
@@ -204,7 +208,11 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                         .exe = std::string{proto::read_bytes(info->exe())},
                         .cwd = std::string{proto::read_bytes(info->cwd())},
                         .root = std::string{proto::read_bytes(info->root())},
-                        .cgroup = std::string{proto::read_bytes(info->cgroup())}};
+                        .cgroup = std::string{proto::read_bytes(info->cgroup())},
+                        .group = info->group(),
+                        .session = info->session(),
+                        .terminal = info->terminal(),
+                        .processors = std::string{proto::read_bytes(info->processors())}};
         if (info->rights() != nullptr) {
             process.info->rights = proto::read_rights(*info->rights());
             if (!process.info->rights) {
@@ -214,6 +222,12 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
     }
     if (table.program() != nullptr) {
         process.program = from_wire(table.program());
+    }
+    if (table.activity() != nullptr) {
+        process.activity = proto::read_activity(*table.activity());
+        if (!process.activity) {
+            return std::nullopt;
+        }
     }
     return process;
 }

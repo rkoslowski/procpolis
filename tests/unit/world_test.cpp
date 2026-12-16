@@ -572,6 +572,27 @@ TEST_CASE("World sends only what changed about processes, but every pass") {
     CHECK(delta.processes.empty());
 }
 
+TEST_CASE("World hands on activities when they were read, and forgets them with the process") {
+    model::World world;
+    auto busy = process(10, 0);
+    busy.activity = proto::ProcessActivity{.yielded = 3};
+    pass(world, 7, {busy, process(11, 0)});
+    auto delta = world.take_delta();
+    REQUIRE(delta.activities.size() == 1);
+    CHECK(delta.activities[0].id == processes(world).at(10).id);
+    CHECK(delta.activities[0].read_ns == 7);
+
+    busy.activity.reset(); // not read again: what was known still stands
+    pass(world, 8, {busy});
+    CHECK(world.take_delta().activities.empty());
+    CHECK(must(world.snapshot().usage).read_ns == 8);
+    REQUIRE(world.snapshot().activities.size() == 1);
+    CHECK(world.snapshot().activities[0].read_ns == 7);
+
+    pass(world, 9, {});
+    CHECK(world.snapshot().activities.empty());
+}
+
 TEST_CASE("Invariants of ADR 0003 hold for random changes") {
     const auto seed = GENERATE(range(1U, 40U));
     CAPTURE(seed);

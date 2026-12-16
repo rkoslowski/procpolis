@@ -103,6 +103,12 @@ void World::apply(ProcessPass pass) {
                 process.dirty = true;
             }
         }
+        if (sighting.activity) {
+            process.activity = std::move(*sighting.activity);
+            process.activity->id = process.entity.id;
+            process.activity->read_ns = pass.read_ns;
+            process.activity_dirty = true;
+        }
     }
     boost::unordered::erase_if(process_by_pid_, [&](auto& item) {
         const bool gone = !std::exchange(item.second.seen, false);
@@ -313,7 +319,8 @@ proto::Snapshot World::snapshot() const {
                            .mounts = mounts_,
                            .facts = facts_,
                            .processes = {},
-                           .usage = {}};
+                           .usage = {},
+                           .activities = {}};
     result.entities.reserve(size());
     for (const Entity& entity : entities_) {
         if (entity.id != 0) {
@@ -329,6 +336,9 @@ proto::Snapshot World::snapshot() const {
             entity.program = links.program;
             entity.tracer = links.tracer;
             usage.entries.push_back({.id = entity.id, .usage = process.usage});
+            if (process.activity) {
+                result.activities.push_back(*process.activity);
+            }
         }
     }
     return result;
@@ -384,6 +394,9 @@ void World::take_processes(proto::Delta& delta) {
         if (process.usage_dirty && delta.usage) {
             process.usage_dirty = false;
             delta.usage->entries.push_back({.id = entity.id, .usage = process.usage});
+        }
+        if (process.activity && std::exchange(process.activity_dirty, false)) {
+            delta.activities.push_back(*process.activity);
         }
     }
     delta.ended = std::exchange(ended_, {});

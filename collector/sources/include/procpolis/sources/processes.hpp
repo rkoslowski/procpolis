@@ -3,6 +3,7 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/model/observation.hpp>
+#include <procpolis/sources/process_parsers.hpp>
 #include <procpolis/sources/system_root.hpp>
 
 #include <boost/unordered/unordered_flat_map.hpp>
@@ -20,7 +21,8 @@ namespace procpolis::sources {
 /// What always changes is read in every pass: that is one file per process. Only those that have
 /// done nothing for a while are looked at in every fourth pass. On a desktop that is almost
 /// everyone, and it halves the cost. The rest is read when a process is new or has changed its
-/// name, as it does when it starts another program, and now and then for everyone.
+/// name, as it does when it starts another program, and now and then for everyone. What it has open
+/// takes longest: that is read along with the rest, but only if it has done something since.
 ///
 /// The directory and that one file stay open for as long as the process lives. Once it has ended,
 /// reading from them fails, even if another process has its PID by then. So nothing is ever mixed
@@ -41,11 +43,19 @@ private:
         std::string name;
         std::uint64_t seen{};   ///< The last pass it was in.
         std::uint64_t active{}; ///< The last pass in which it was new or had used anything.
+        /// The last two passes in which its activity was read.
+        std::uint64_t inspected{};
+        std::uint64_t inspected_before{};
+        std::uint32_t named_threads{}; ///< How many there were when their names were read.
+        std::string thread_names;
         /// What the last look at it found, without details.
         model::ProcessSighting sighting;
     };
 
     [[nodiscard]] common::Result<model::ProcessSighting> read_one(int proc, std::uint32_t pid);
+    /// Adds what the process has done and has open, if that can have changed.
+    void read_activity(Known& known, const ProcessStat& stat, const ProcessStatus& status,
+                       model::ProcessSighting& sighting) const;
 
     const SystemRoot& system_;
     boost::unordered_flat_map<std::uint32_t, Known> known_;

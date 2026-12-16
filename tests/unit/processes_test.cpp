@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -32,9 +33,10 @@ namespace {
 /// A line of /proc/PID/stat in which the interesting numbers are all different.
 std::string stat_line(std::uint32_t pid, std::string_view name, std::uint64_t started = 500,
                       char state = 'S', std::uint32_t flags = 0) {
-    return std::format("{} ({}) {} 7 1 1 0 -1 {} 1 2 3 4 250 150 99 98 20 0 12 0 {} 1000000 25 "
-                       "18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 6 0 0 0 0 0\n",
-                       pid, name, state, flags, started);
+    return std::format(
+        "{} ({}) {} 7 41 40 34816 -1 {} 1 2 3 4 250 150 99 98 20 0 12 0 {} 1000000 25 "
+        "18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 6 0 0 0 0 0\n",
+        pid, name, state, flags, started);
 }
 
 constexpr std::uint32_t kKernelThread = 0x00200000 | 0x40;
@@ -56,7 +58,10 @@ constexpr std::string_view kStatus = "Name:\ta\\nUid:\t0\n"
                                      "CapAmb:\t0000000000000000\n"
                                      "NoNewPrivs:\t1\n"
                                      "Seccomp:\t2\n"
-                                     "Seccomp_filters:\t3\n";
+                                     "Seccomp_filters:\t3\n"
+                                     "Cpus_allowed_list:\t0-3,8\n"
+                                     "voluntary_ctxt_switches:\t70\n"
+                                     "nonvoluntary_ctxt_switches:\t5\n";
 
 using test::must;
 
@@ -117,6 +122,10 @@ TEST_CASE("parse_process_stat reads the fields that are used") {
     CHECK(stat.threads == 12);
     CHECK(stat.started == 1234);
     CHECK(stat.memory_pages == 25);
+    CHECK(stat.group == 41);
+    CHECK(stat.session == 40);
+    CHECK(stat.terminal == 34816);
+    CHECK(stat.processor == 6);
     CHECK(parse(stat_line(2, "kthreadd", 1, 'S', kKernelThread)).is_kernel_thread);
 }
 
@@ -139,7 +148,7 @@ TEST_CASE("parse_process_stat rejects what is no such line") {
         CHECK_FALSE(parse_process_stat(text).has_value());
     }
     // Cut off anywhere before the last field that is used.
-    for (std::size_t length = 0; length < whole.find(" 25 "); ++length) {
+    for (std::size_t length = 0; length < whole.find(" 6 0 0 0 0 0"); ++length) {
         CHECK_FALSE(parse_process_stat(std::string_view{whole}.substr(0, length)).has_value());
     }
 }
@@ -148,6 +157,9 @@ TEST_CASE("parse_process_status finds what a process may do") {
     const auto status = must(sources::parse_process_status(kStatus));
     CHECK(status.pid == 42);
     CHECK(status.tracer == 77);
+    CHECK(status.processors == "0-3,8");
+    CHECK(status.yielded == 70);
+    CHECK(status.preempted == 5);
     CHECK(status.rights == proto::ProcessRights{.uids = {1000, 0, 1, 2},
                                                 .gids = {10, 20, 30, 40},
                                                 .groups = {10, 1000},
@@ -198,6 +210,83 @@ TEST_CASE("parse_cgroup finds the one hierarchy that systemd uses") {
     CHECK(sources::parse_cgroup("5:cpu:/old\n0::/new\n") == "/new");
     CHECK(sources::parse_cgroup("5:cpu:/old\n").empty());
     CHECK(sources::parse_cgroup("").empty());
+}
+
+TEST_CASE("parse_process_io needs both numbers") {
+    CHECK(must(sources::parse_process_io("rchar: 9\nread_bytes: 4096\nwrite_bytes: 512\n"
+                                         "cancelled_write_bytes: 7\n")) ==
+          sources::ProcessTraffic{.read = 4096, .written = 512});
+    for (const std::string_view text : {"", "read_bytes: 1\n", "read_bytes: 1\nwrite_bytes: -2\n",
+                                        "read_bytes\nwrite_bytes: 1"}) {
+        CHECK_FALSE(sources::parse_process_io(text).has_value());
+    }
+}
+
+TEST_CASE("parse_open_kind tells open files apart") {
+    using proto::OpenKind;
+    const auto kind = sources::parse_open_kind;
+    CHECK(kind("/etc/passwd") == OpenKind::File);
+    CHECK(kind("/dev/shm/x") == OpenKind::File);
+    CHECK(kind("/dev/null") == OpenKind::Device);
+    CHECK(kind("socket:[4711]") == OpenKind::Socket);
+    CHECK(kind("pipe:[4711]") == OpenKind::Pipe);
+    CHECK(kind("anon_inode:[eventpoll]") == OpenKind::Poll);
+    CHECK(kind("anon_inode:inotify") == OpenKind::Watch);
+    CHECK(kind("/memfd:a b (deleted)") == OpenKind::Memory);
+    for (const std::string_view other : {"", "net:[1]", "anon_inode:[new]", "socket", "etc/x"}) {
+        CHECK(kind(other) == OpenKind::Other);
+    }
+    CHECK(sources::parse_memory_name("/memfd:a (deleted) (deleted)") == "a (deleted)");
+    CHECK(sources::parse_memory_name("/memfd:").empty());
+    CHECK(sources::parse_memory_name("/etc/passwd").empty());
+}
+
+TEST_CASE("ProcessSource reads what a process has done and has open, until it stops") {
+    const test::FakeSystem system;
+    system.write("proc/42/stat", stat_line(42, "worker"));
+    system.write("proc/42/status", kStatus);
+    system.write("proc/42/io", "read_bytes: 4096\nwrite_bytes: 512\n");
+    system.write("proc/42/oom_score", "667\n");
+    system.write("proc/42/task/42/comm", "worker\n");
+    system.link("proc/42/fd/0", "/dev/null");
+    system.link("proc/42/fd/1", "socket:[1]");
+    system.link("proc/42/fd/2", "socket:[2]");
+    const auto root = system.root();
+    sources::ProcessSource source{root};
+
+    const auto activity = must(find(must(source.read()), 42).activity);
+    CHECK(activity.read == 4096);
+    CHECK(activity.written == 512);
+    CHECK(activity.yielded == 70);
+    CHECK(activity.preempted == 5);
+    CHECK(activity.oom_score == 667);
+    CHECK(activity.processor == 6);
+    CHECK(activity.thread_names == std::string{"worker\0", 7});
+    const auto count = [&](proto::OpenKind kind) {
+        return activity.open.at(static_cast<std::size_t>(kind));
+    };
+    CHECK(count(proto::OpenKind::Device) == 1);
+    CHECK(count(proto::OpenKind::Socket) == 2);
+    CHECK(count(proto::OpenKind::File) == 0);
+
+    // It does nothing more. One more look says so, and then there is nothing new to say.
+    int looks = 0;
+    for (int i = 0; i < 100; ++i) {
+        looks += find(must(source.read()), 42).activity.has_value() ? 1 : 0;
+    }
+    CHECK(looks == 1);
+}
+
+TEST_CASE("What the kernel hides about a process is unknown, not zero") {
+    const test::FakeSystem system;
+    system.write("proc/42/stat", stat_line(42, "guarded"));
+    system.write("proc/42/status", kStatus);
+    const auto root = system.root();
+    sources::ProcessSource source{root};
+    const auto activity = must(find(must(source.read()), 42).activity);
+    CHECK_FALSE(activity.read.has_value());
+    CHECK_FALSE(activity.written.has_value());
+    CHECK(activity.open.empty());
 }
 
 TEST_CASE("ProcessSource reads the rights of a process, and who watches it") {
@@ -262,7 +351,10 @@ TEST_CASE("ProcessSource reads everything about a process when it is new") {
                                                 .command = std::string{"bash\0-c\0x y\0", 12},
                                                 .exe = "../../usr/bin/bash",
                                                 .cwd = "/srv",
-                                                .root = "/"});
+                                                .root = "/",
+                                                .group = 41,
+                                                .session = 40,
+                                                .terminal = 34816});
     CHECK(bash.program.has_value());
     const auto kernel = find(pass, 2);
     CHECK(must(kernel.info) ==
@@ -373,6 +465,19 @@ TEST_CASE("ProcessSource says so when it can't look, instead of finding nobody")
     CHECK_FALSE(source.read().has_value());
 }
 
+TEST_CASE("ProcessSource recognizes memory that this process could share") {
+    const common::UniqueFd memory{::memfd_create("a test", MFD_CLOEXEC)};
+    REQUIRE(memory);
+    REQUIRE(::ftruncate(memory.get(), 8192) == 0);
+    const common::UniqueFd again{::fcntl(memory.get(), F_DUPFD_CLOEXEC, 0)};
+    const sources::SystemRoot root;
+    sources::ProcessSource source{root};
+    const auto self = find(must(source.read()), static_cast<std::uint32_t>(::getpid()));
+    const auto files = must(self.activity).memory;
+    CHECK(std::ranges::count(files, "a test", &proto::MemoryFile::name) == 1); // once, not twice
+    CHECK(std::ranges::find(files, "a test", &proto::MemoryFile::name)->size == 8192);
+}
+
 TEST_CASE("ProcessSource finds real processes and the files they run") {
     const test::TempDir dir;
     // A copy, so that the test can delete it.
@@ -405,6 +510,9 @@ TEST_CASE("ProcessSource finds real processes and the files they run") {
     CHECK(info.command == (dir / "nap").string() + std::string{"\0001000\0", 6});
     CHECK(info.cwd == std::filesystem::current_path());
     CHECK(info.flags == proto::ProcessFlags{});
+    CHECK_FALSE(info.processors.empty());
+    CHECK(must(nap.activity).open.size() == static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
+    CHECK(must(nap.activity).read.has_value());
 
     std::filesystem::remove(dir / "nap");
     sources::ProcessSource fresh{root};

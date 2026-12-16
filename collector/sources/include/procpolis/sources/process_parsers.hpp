@@ -24,6 +24,13 @@ struct ProcessStat {
     /// After the start of the system.
     std::uint64_t started{};
     std::uint64_t memory_pages{};
+    /// 0 for threads of the kernel, and for a moment while a process ends.
+    std::uint32_t group{};
+    std::uint32_t session{};
+    /// A device number, or 0.
+    std::uint32_t terminal{};
+    /// Where it ran last.
+    std::uint32_t processor{};
 };
 
 /// The name points into `text`.
@@ -37,6 +44,12 @@ struct ProcessStatus {
     std::uint32_t tracer{};
     /// Without what is in other files: label, namespaces and maps.
     proto::ProcessRights rights;
+    /// Those it may run on, as a list like "0-3,8". Points into the text.
+    std::string_view processors;
+    /// How often the thread that this is about has given up its processor, and how often it lost
+    /// it.
+    std::uint64_t yielded{};
+    std::uint64_t preempted{};
 };
 
 /// Nothing if the IDs or the capabilities are missing: 0 would mean root.
@@ -50,5 +63,22 @@ struct ProcessStatus {
 
 /// The number in the target of /proc/PID/ns/*, such as "net:[4026531840]".
 [[nodiscard]] std::optional<std::uint32_t> parse_namespace(std::string_view target);
+
+/// Bytes that disks had to read and write.
+struct ProcessTraffic {
+    std::uint64_t read{};
+    std::uint64_t written{};
+
+    bool operator==(const ProcessTraffic&) const = default;
+};
+
+/// /proc/PID/io. Nothing if one of the numbers is missing.
+[[nodiscard]] std::optional<ProcessTraffic> parse_process_io(std::string_view text);
+
+/// What an open file is, from the target of /proc/PID/fd/*: a path, or words like "socket:[4711]".
+[[nodiscard]] proto::OpenKind parse_open_kind(std::string_view target);
+
+/// The name in "/memfd:name (deleted)", the target for memory without a file.
+[[nodiscard]] std::string_view parse_memory_name(std::string_view target);
 
 } // namespace procpolis::sources
