@@ -142,6 +142,11 @@ describe('planQuarters', () => {
     expect(find(store, 'power/BAT0').level).toBeCloseTo(0.8);
   });
 
+  it('shows the pressure of interrupts, which only have a "full"', () => {
+    const store = storeWith(facts('pressure', { irq: { 'full avg10': 25 } }));
+    expect(find(store, 'pressure/irq').level).toBeCloseTo(0.25);
+  });
+
   it('colors temperatures by the limit of the device', () => {
     expect(find(storeWith(...SYSTEM), 'sensors/cpu').shade).toBeCloseTo(0.5); // 60 of 20 to 100 °C
   });

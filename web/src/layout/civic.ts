@@ -203,7 +203,10 @@ function powerStation(desk: Desk): Quarter {
   const control = [
     ...(loadFacts.length > 0 ? [loadTower] : []),
     ...store.items('pressure').map((item) => {
-      const share = desk.number('pressure', item, 'some avg10') / 100;
+      // While an interrupt is handled, nothing else runs, so for them there is only "full".
+      const waited =
+        store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
+      const share = waited / 100;
       return building({
         id: `pressure/${item}`,
         name: WAITING.get(item) ?? item,
@@ -314,7 +317,8 @@ function reservoir(desk: Desk): Quarter {
   const sum = (keys: readonly string[]): number => keys.reduce((all, key) => all + memory(key), 0);
   const tanks: Building[] = [];
   if (store.group('memory') !== undefined) {
-    const kernel = ['Slab', 'KernelStack', 'PageTables', 'SecPageTables', 'VmallocUsed', 'Percpu'];
+    // Without the stacks of the kernel (KernelStack): they are part of VmallocUsed.
+    const kernel = ['Slab', 'PageTables', 'SecPageTables', 'VmallocUsed', 'Percpu'];
     const huge = ['AnonHugePages', 'ShmemHugePages', 'FileHugePages', 'Hugetlb'];
     const parts = [
       tank(
@@ -337,7 +341,7 @@ function reservoir(desk: Desk): Quarter {
       ),
       tank(
         'Kernel',
-        [...kernel, 'KReclaimable', 'SReclaimable', 'SUnreclaim'],
+        [...kernel, 'KernelStack', 'KReclaimable', 'SReclaimable', 'SUnreclaim'],
         sum(kernel),
         'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread.',
       ),
