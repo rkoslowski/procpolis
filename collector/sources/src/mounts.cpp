@@ -31,8 +31,6 @@ namespace asio = boost::asio;
 
 namespace {
 
-constexpr const char* kMountInfo = "/proc/self/mountinfo";
-
 /// How often free space is read again. The kernel doesn't report when it changes.
 constexpr std::chrono::seconds kUsageInterval{10};
 
@@ -114,15 +112,16 @@ std::vector<proto::MountEntry> parse_mountinfo(std::string_view text) {
     return mounts;
 }
 
-MountSource::MountSource(Sink sink)
-    : sink_{std::move(sink)}, changes_{::open(kMountInfo, O_RDONLY | O_CLOEXEC)} {
+MountSource::MountSource(Sink sink, std::filesystem::path table)
+    : sink_{std::move(sink)}, table_{std::move(table)},
+      changes_{::open(table_.c_str(), O_RDONLY | O_CLOEXEC)} {
     if (!changes_) {
-        throw std::system_error{common::last_os_error(), kMountInfo};
+        throw std::system_error{common::last_os_error(), table_.string()};
     }
 }
 
 void MountSource::read() {
-    const common::UniqueFd file{::open(kMountInfo, O_RDONLY | O_CLOEXEC)};
+    const common::UniqueFd file{::open(table_.c_str(), O_RDONLY | O_CLOEXEC)};
     const auto text = file ? read_all(file.get()) : common::fail_errno();
     if (!text) {
         common::log_error("cannot read the mount table: {}", text.error().message());

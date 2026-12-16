@@ -5,6 +5,7 @@
 
 #include <procpolis/sensor/options.hpp>
 #include <procpolis/sensor/sensor.hpp>
+#include <procpolis/sensor/view.hpp>
 
 #include <procpolis/common/log.hpp>
 
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <exception>
+#include <format>
 #include <iterator>
 #include <print>
 #include <span>
@@ -46,6 +48,13 @@ int run(std::span<const std::string_view> args) {
         std::print("{}", sensor::usage());
         return 0;
     }
+    if (options->view_of) {
+        if (const auto entered = sensor::enter_view_of(*options->view_of); !entered) {
+            std::println(stderr, "procpolis-sensor: --view-of {}: {}", *options->view_of,
+                         entered.error().message());
+            return 1;
+        }
+    }
     // A wrong path should be reported now, and not when the first server comes.
     if (const auto files = sensor::open_files(options->roots, options->excludes); !files) {
         std::println(stderr, "procpolis-sensor: {}", files.error());
@@ -66,6 +75,9 @@ int run(std::span<const std::string_view> args) {
         common::log_info("the server is connected");
         // Opened again each time: hours may have passed, and every server begins with a new scan.
         if (auto files = sensor::open_files(options->roots, options->excludes)) {
+            if (options->view_of) {
+                files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
+            }
             sensor::observe(server.get(), std::move(*files));
         } else {
             common::log_error("cannot open the files: {}", files.error());

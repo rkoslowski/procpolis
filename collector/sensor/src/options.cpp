@@ -3,6 +3,7 @@
 #include <procpolis/common/parse.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <format>
 
 namespace procpolis::sensor {
@@ -15,7 +16,8 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.help = true;
             continue;
         }
-        if (arg != "--root" && arg != "--exclude" && arg != "--socket" && arg != "--user") {
+        if (arg != "--root" && arg != "--exclude" && arg != "--socket" && arg != "--user" &&
+            arg != "--view-of") {
             return std::unexpected{std::format("unknown option: {}", arg)};
         }
         if (i + 1 == args.size()) {
@@ -28,6 +30,11 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.excludes.emplace_back(value);
         } else if (arg == "--socket") {
             options.socket = value;
+        } else if (arg == "--view-of") {
+            options.view_of = common::parse_decimal<std::uint32_t>(value);
+            if (options.view_of.value_or(0) == 0) {
+                return std::unexpected{std::format("--view-of takes a process ID, got: {}", value)};
+            }
         } else {
             options.user = common::parse_decimal<uid_t>(value);
             if (!options.user) {
@@ -43,6 +50,7 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
 
 std::string_view usage() noexcept {
     return "usage: procpolis-sensor --root DIR... [--exclude PATH]... [--socket PATH] [--user ID]\n"
+           "                        [--view-of PID]\n"
            "\n"
            "Reads the state of this system and sends it to procpolis-server, which shows it.\n"
            "\n"
@@ -53,6 +61,9 @@ std::string_view usage() noexcept {
            "                  recorded, which changes it again\n"
            "  --socket PATH   wait for the server here (default /run/procpolis/sensor.sock)\n"
            "  --user ID       serve only this user (default: the one who runs the sensor)\n"
+           "  --view-of PID   see the files as this process does. For a service with mounts of its "
+           "own;\n"
+           "                  needs CAP_SYS_CHROOT and CAP_SYS_PTRACE\n"
            "  -h, --help      show this help\n";
 }
 

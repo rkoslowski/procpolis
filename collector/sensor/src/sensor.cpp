@@ -87,7 +87,8 @@ std::expected<Files, std::string> open_files(std::span<const std::filesystem::pa
     if (!opened) {
         return std::unexpected{std::format("--root {}", opened.error())};
     }
-    Files files{.roots = std::move(*opened), .excluded = {}};
+    Files files;
+    files.roots = std::move(*opened);
     for (const auto& path : excludes) {
         const auto key = sources::key_of_file(path);
         if (!key) {
@@ -176,7 +177,7 @@ void observe(int server, Files files) {
     send(ipc::encode(ipc::Hello{}));
 
     const sources::SystemRoot system;
-    sources::MountSource mounts{sink};
+    sources::MountSource mounts{sink, std::move(files.mount_table)};
     sources::FsSource source{std::move(files.roots), sink, std::move(files.excluded)};
     const auto thread = [&](const auto& work) {
         return std::jthread{[&, work] {

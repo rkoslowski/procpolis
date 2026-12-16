@@ -3,6 +3,7 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/sources/fs_source.hpp>
+#include <procpolis/sources/mounts.hpp>
 
 #include <sys/types.h>
 
@@ -18,6 +19,8 @@ namespace procpolis::sensor {
 struct Files {
     std::vector<sources::FsRoot> roots;
     sources::FileKeys excluded;
+    /// The mount table: that of this process, or of the one whose view it took over.
+    std::filesystem::path mount_table{sources::kOwnMountTable};
 };
 
 /// Opens everything that was named on the command line. Returns a message for the user.

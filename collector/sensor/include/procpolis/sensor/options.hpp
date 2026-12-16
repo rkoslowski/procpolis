@@ -4,6 +4,7 @@
 
 #include <sys/types.h>
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -23,6 +24,8 @@ struct Options {
     std::filesystem::path socket{ipc::kSystemSocket};
     /// The only user whose server gets to see anything. By default, the one who runs the sensor.
     std::optional<uid_t> user;
+    /// See the files as this process does (view.hpp).
+    std::optional<std::uint32_t> view_of;
     bool help{false};
 };
 

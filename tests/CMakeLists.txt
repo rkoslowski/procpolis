@@ -29,6 +29,7 @@ add_executable(procpolis_unit_tests
     unit/static_files_test.cpp
     unit/token_test.cpp
     unit/unique_fd_test.cpp
+    unit/view_test.cpp
     unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
     procpolis::server_lib procpolis::sensor_lib procpolis::record

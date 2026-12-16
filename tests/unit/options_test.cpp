@@ -61,12 +61,13 @@ TEST_CASE("the sensor's parse_options") {
         return procpolis::sensor::parse_options(args);
     };
     const auto options = parse({"--root", "/a", "--root", "/b", "--exclude", "/a/x", "--socket",
-                                "/tmp/s", "--user", "1000"});
+                                "/tmp/s", "--user", "1000", "--view-of", "1"});
     REQUIRE(options.has_value());
     CHECK(options->roots == std::vector<std::filesystem::path>{"/a", "/b"});
     CHECK(options->excludes == std::vector<std::filesystem::path>{"/a/x"});
     CHECK(options->socket == "/tmp/s");
     CHECK(options->user == 1000);
+    CHECK(options->view_of == 1);
 
     CHECK(parse({"--root", "/a"})->socket == "/run/procpolis/sensor.sock");
     CHECK(parse({"--help"}).has_value());
@@ -75,4 +76,6 @@ TEST_CASE("the sensor's parse_options") {
     CHECK_FALSE(parse({"--root", "/a", "--user", "root"}).has_value());
     CHECK_FALSE(parse({"--root", "/a", "--user", "-1"}).has_value());
     CHECK_FALSE(parse({"--root", "/a", "--port", "1"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--view-of", "0"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--view-of", "self"}).has_value());
 }
