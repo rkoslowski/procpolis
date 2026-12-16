@@ -27,16 +27,10 @@ public:
     void apply(Batch batch);
 
     [[nodiscard]] std::size_t size() const noexcept { return row_by_key_.size(); }
-    [[nodiscard]] proto::Coverage coverage() const noexcept { return coverage_; }
 
-    [[nodiscard]] const std::vector<proto::MountEntry>& mounts() const noexcept { return mounts_; }
-
-    /// Sorted by name.
-    [[nodiscard]] const std::vector<proto::Facts>& facts() const noexcept { return facts_; }
-
-    /// Every entity. The names point into the model, so the result is valid only until the next
+    /// Everything. The names point into the model, so the result is valid only until the next
     /// change. Parents don't necessarily come before their children.
-    [[nodiscard]] std::vector<proto::FsEntity> entities() const;
+    [[nodiscard]] proto::Snapshot snapshot() const;
 
     [[nodiscard]] bool has_changes() const noexcept {
         return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_ ||

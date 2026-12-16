@@ -121,6 +121,16 @@ struct Facts {
     bool operator==(const Facts&) const = default;
 };
 
+/// Everything there is at one moment, whether it comes from the world model or from a recording.
+/// The names of the entities point into whatever it was taken from.
+struct Snapshot {
+    std::vector<FsEntity> entities;
+    Coverage coverage;
+    std::vector<MountEntry> mounts;
+    /// Sorted by name.
+    std::vector<Facts> facts;
+};
+
 /// Everything that changed in one tick.
 struct Delta {
     std::vector<FsEntity> changed;
@@ -153,9 +163,7 @@ struct FrameContent {
 
 /// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
 /// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
-[[nodiscard]] std::vector<Bytes>
-encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities, Coverage coverage = {},
-                std::span<const MountEntry> mounts = {}, std::span<const Facts> facts = {});
+[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state);
 
 /// One live frame.
 [[nodiscard]] Bytes encode_delta(std::uint64_t tick, const Delta& delta);

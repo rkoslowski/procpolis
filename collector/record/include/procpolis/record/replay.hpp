@@ -1,7 +1,5 @@
 #pragma once
 
-#include <procpolis/record/snapshot.hpp>
-
 #include <procpolis/proto/messages.hpp>
 
 #include <boost/unordered/unordered_flat_map.hpp>
@@ -51,7 +49,7 @@ public:
     [[nodiscard]] std::expected<void, ReplayError> apply(std::span<const std::uint8_t> message);
 
     /// The state after the last complete keyframe or live frame.
-    [[nodiscard]] Snapshot snapshot() const;
+    [[nodiscard]] proto::Snapshot snapshot() const;
     [[nodiscard]] const Summary& summary() const noexcept { return summary_; }
 
 private:

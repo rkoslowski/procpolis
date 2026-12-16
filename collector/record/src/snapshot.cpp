@@ -77,7 +77,7 @@ std::string line(const proto::Facts& group, const proto::FactEntry& fact) {
 
 } // namespace
 
-void write_canonical(Snapshot snapshot, const std::function<void(std::string_view)>& sink) {
+void write_canonical(proto::Snapshot snapshot, const std::function<void(std::string_view)>& sink) {
     sink(std::format("coverage scanning={:d} unwatched={}\n", snapshot.coverage.scanning,
                      snapshot.coverage.unwatched));
     for (const proto::MountEntry& mount : snapshot.mounts) {
@@ -96,7 +96,7 @@ void write_canonical(Snapshot snapshot, const std::function<void(std::string_vie
     }
 }
 
-std::uint64_t state_hash(Snapshot snapshot) {
+std::uint64_t state_hash(proto::Snapshot snapshot) {
     std::uint64_t hash = 0xcbf29ce484222325;
     write_canonical(std::move(snapshot), [&](std::string_view text) {
         for (const char c : text) {

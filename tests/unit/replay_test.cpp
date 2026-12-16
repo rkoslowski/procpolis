@@ -21,17 +21,10 @@ using namespace procpolis::record;
 
 namespace {
 
-std::string canonical(Snapshot snapshot) {
+std::string canonical(proto::Snapshot snapshot) {
     std::string text;
     write_canonical(std::move(snapshot), [&](std::string_view line) { text += line; });
     return text;
-}
-
-std::string canonical(const model::World& world) {
-    return canonical({.entities = world.entities(),
-                      .coverage = world.coverage(),
-                      .mounts = world.mounts(),
-                      .facts = world.facts()});
 }
 
 void append(proto::Bytes& file, const proto::Bytes& message) {
@@ -53,6 +46,12 @@ proto::FsEntity entity(std::uint32_t id, std::uint32_t parent, std::string_view 
     return {.id = id, .parent = parent, .meta = {}, .name = name};
 }
 
+proto::Snapshot snapshot_of(std::vector<proto::FsEntity> entities) {
+    proto::Snapshot snapshot;
+    snapshot.entities = std::move(entities);
+    return snapshot;
+}
+
 proto::Delta change(proto::FsEntity changed) {
     proto::Delta delta;
     delta.changed.push_back(std::move(changed));
@@ -64,7 +63,7 @@ struct Tape {
     proto::Bytes file = proto::encode_hello();
 
     Tape& keyframe(std::uint64_t tick, std::vector<proto::FsEntity> entities) {
-        for (const auto& chunk : proto::encode_keyframe(tick, entities)) {
+        for (const auto& chunk : proto::encode_keyframe(tick, snapshot_of(std::move(entities)))) {
             append(file, chunk);
         }
         return *this;
@@ -118,7 +117,7 @@ TEST_CASE("RecordingReader never trusts a size prefix") {
 }
 
 TEST_CASE("The canonical text is sorted, exact and safe to print") {
-    Snapshot snapshot;
+    proto::Snapshot snapshot;
     snapshot.coverage = {.scanning = true, .unwatched = 3};
     snapshot.mounts = {{.id = 5,
                         .parent = 1,
@@ -238,8 +237,7 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     Tape tape;
     std::uint64_t tick = 0;
     const auto keyframe = [&] {
-        for (const auto& chunk : proto::encode_keyframe(tick, world.entities(), world.coverage(),
-                                                        world.mounts(), world.facts())) {
+        for (const auto& chunk : proto::encode_keyframe(tick, world.snapshot())) {
             append(tape.file, chunk);
         }
     };
@@ -303,5 +301,5 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     CHECK(replay.summary().keyframes > 3);
     CHECK(replay.summary().gaps == 0);
     CHECK(replay.summary().contradictions == 0);
-    CHECK(canonical(replay.snapshot()) == canonical(world));
+    CHECK(canonical(replay.snapshot()) == canonical(world.snapshot()));
 }

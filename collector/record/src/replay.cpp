@@ -121,8 +121,8 @@ std::expected<void, ReplayError> Replay::apply(proto::FrameContent frame) {
     return {};
 }
 
-Snapshot Replay::snapshot() const {
-    Snapshot snapshot;
+proto::Snapshot Replay::snapshot() const {
+    proto::Snapshot snapshot;
     if (state_) {
         snapshot.coverage = state_->coverage;
         snapshot.mounts = state_->mounts;

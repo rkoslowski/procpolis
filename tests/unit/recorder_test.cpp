@@ -49,16 +49,12 @@ public:
     server::WorldStream& stream() { return stream_; }
 
     /// Ends the recording and returns the state of the model.
-    record::Snapshot finish() {
+    proto::Snapshot finish() {
         recorder_.finish();
         record_thread_.join();
         model_loop_.stop();
         model_thread_.join();
-        const auto& world = stream_.world();
-        return {.entities = world.entities(),
-                .coverage = world.coverage(),
-                .mounts = world.mounts(),
-                .facts = world.facts()};
+        return stream_.world().snapshot();
     }
 
 private:

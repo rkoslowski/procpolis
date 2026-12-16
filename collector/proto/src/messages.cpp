@@ -185,14 +185,14 @@ Bytes encode_error(ErrorCode code, std::string_view message) {
     return finish(fbb, CreateMessage(fbb, Body::Error, error.Union()));
 }
 
-std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities,
-                                   Coverage coverage, std::span<const MountEntry> mounts,
-                                   std::span<const Facts> facts) {
+std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state) {
     std::vector<Bytes> chunks;
-    if (!mounts.empty() || !facts.empty()) {
+    if (!state.mounts.empty() || !state.facts.empty()) {
         // A chunk of its own, so that the size limit below only has to count entities.
-        chunks.push_back(encode_frame(tick, FrameFlags::Keyframe, {}, {}, coverage, mounts, facts));
+        chunks.push_back(encode_frame(tick, FrameFlags::Keyframe, {}, {}, state.coverage,
+                                      state.mounts, state.facts));
     }
+    std::span entities{state.entities};
     do {
         std::size_t count = 0;
         std::size_t bytes = kFrameOverhead;
@@ -207,7 +207,7 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, std::span<const FsEntity>
         const bool last = count == entities.size();
         chunks.push_back(encode_frame(
             tick, last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe,
-            entities.first(count), {}, coverage, {}, {}));
+            entities.first(count), {}, state.coverage, {}, {}));
         entities = entities.subspan(count);
     } while (!entities.empty());
     return chunks;

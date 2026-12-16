@@ -233,12 +233,13 @@ proto::FsEntity World::describe(const Entity& entity) const {
             .name = place.name};
 }
 
-std::vector<proto::FsEntity> World::entities() const {
-    std::vector<proto::FsEntity> result;
-    result.reserve(size());
+proto::Snapshot World::snapshot() const {
+    proto::Snapshot result{
+        .entities = {}, .coverage = coverage_, .mounts = mounts_, .facts = facts_};
+    result.entities.reserve(size());
     for (const Entity& entity : entities_) {
         if (entity.id != 0) {
-            result.push_back(describe(entity));
+            result.entities.push_back(describe(entity));
         }
     }
     return result;

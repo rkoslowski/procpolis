@@ -251,12 +251,8 @@ int run(std::span<const std::string_view> args) {
         std::rethrow_exception(failure);
     }
     if (recorder) {
-        const model::World& world = stream.world();
         common::log_info("recording finished, state {:016x} (compare with procpolis-inspect)",
-                         record::state_hash({.entities = world.entities(),
-                                             .coverage = world.coverage(),
-                                             .mounts = world.mounts(),
-                                             .facts = world.facts()}));
+                         record::state_hash(stream.world().snapshot()));
     }
     return 0;
 }

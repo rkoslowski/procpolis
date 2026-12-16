@@ -31,7 +31,7 @@ constexpr std::string_view kUsage =
 
 struct Outcome {
     record::Summary summary;
-    record::Snapshot state;
+    proto::Snapshot state;
     std::size_t unread_bytes{};
     std::optional<record::ReplayError> error;
 };

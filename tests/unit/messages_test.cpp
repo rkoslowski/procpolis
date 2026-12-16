@@ -49,7 +49,9 @@ TEST_CASE("Hello carries the protocol version and the schema hash") {
 TEST_CASE("A keyframe carries every entity as columns") {
     // Names are bytes: a newline and invalid UTF-8 must survive unchanged.
     constexpr std::string_view kOddName{"odd\n\xff\xfe"};
-    std::array<proto::FsEntity, 3> entities{};
+    proto::Snapshot state;
+    auto& entities = state.entities;
+    entities.resize(3);
     entities[0] = {.id = 1,
                    .parent = 0,
                    .meta = {.kind = proto::EntityKind::Dir, .mode = 040755},
@@ -76,7 +78,7 @@ TEST_CASE("A keyframe carries every entity as columns") {
                                              .root_uid = 1000,
                                              .effective = true}},
                    .name = kOddName};
-    const auto chunks = proto::encode_keyframe(42, entities);
+    const auto chunks = proto::encode_keyframe(42, state);
     REQUIRE(chunks.size() == 1);
     const auto message = proto::decode(bytes(chunks[0]), kLarge);
     REQUIRE(message.has_value());
@@ -126,7 +128,9 @@ TEST_CASE("A keyframe carries every entity as columns") {
 
 TEST_CASE("A large keyframe is split into chunks that together hold every entity") {
     const std::string name(255, 'n'); // the longest name Linux allows
-    std::vector<proto::FsEntity> entities(10'000);
+    proto::Snapshot state;
+    auto& entities = state.entities;
+    entities.resize(10'000);
     for (std::uint32_t i = 0; i < entities.size(); ++i) {
         entities[i].id = i + 1;
         entities[i].name = name;
@@ -134,7 +138,7 @@ TEST_CASE("A large keyframe is split into chunks that together hold every entity
         entities[i].meta.target = std::string(i % 500, 't');
         entities[i].meta.capabilities.permitted = i % 2;
     }
-    const auto chunks = proto::encode_keyframe(1, entities);
+    const auto chunks = proto::encode_keyframe(1, state);
     REQUIRE(chunks.size() > 1);
 
     std::uint32_t next_id = 1;
@@ -194,21 +198,22 @@ TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe f
 }
 
 TEST_CASE("The mount table travels in keyframes and deltas") {
-    const std::vector<proto::MountEntry> mounts{{.id = 5,
-                                                 .parent = 1,
-                                                 .point = "/mnt/\xff",
-                                                 .root = "/sub",
-                                                 .fs_type = "btrfs",
-                                                 .source = "",
-                                                 .options = "rw,nosuid",
-                                                 .read_only = true,
-                                                 .total = 1e12,
-                                                 .free = 2e11,
-                                                 .available = 1e11,
-                                                 .fs_read_only = true}};
+    proto::Snapshot state;
+    state.mounts = {{.id = 5,
+                     .parent = 1,
+                     .point = "/mnt/\xff",
+                     .root = "/sub",
+                     .fs_type = "btrfs",
+                     .source = "",
+                     .options = "rw,nosuid",
+                     .read_only = true,
+                     .total = 1e12,
+                     .free = 2e11,
+                     .available = 1e11,
+                     .fs_read_only = true}};
     proto::Delta delta;
-    delta.mounts = mounts;
-    const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
+    delta.mounts = state.mounts;
+    const auto chunks = proto::encode_keyframe(1, state);
     REQUIRE(chunks.size() == 2);
     for (const auto& encoded : {chunks[0], proto::encode_delta(2, delta)}) {
         const auto message = proto::decode(bytes(encoded), kLarge);

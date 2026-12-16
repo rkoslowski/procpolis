@@ -72,7 +72,7 @@ void list(model::World& world, std::uint64_t ino, std::vector<model::Entry> entr
 
 Client client_of(const model::World& world) {
     Client client;
-    procpolis::test::apply(client, world.entities());
+    procpolis::test::apply(client, world.snapshot().entities);
     return client;
 }
 
@@ -87,7 +87,7 @@ std::vector<std::string> paths(const model::World& world) {
 using Paths = std::vector<std::string>;
 
 std::uint32_t id_of(const model::World& world, const std::string& name) {
-    for (const auto& entity : world.entities()) {
+    for (const auto& entity : world.snapshot().entities) {
         if (entity.name == name) {
             return entity.id;
         }
@@ -180,7 +180,7 @@ TEST_CASE("A listing removes what it doesn't mention") {
 TEST_CASE("World marks a directory unreadable, and readable again") {
     auto world = world_with({dir("d", 2)});
     const auto attrs = [&] {
-        for (const auto& entity : world.entities()) {
+        for (const auto& entity : world.snapshot().entities) {
             if (entity.name == "d") {
                 return entity.meta.attrs;
             }
@@ -220,7 +220,7 @@ TEST_CASE("World reports a new mount table once, and only if it is different") {
         world.apply(std::move(batch));
     };
     mount_table("/a");
-    CHECK(world.take_delta().mounts == world.mounts());
+    CHECK(world.take_delta().mounts == world.snapshot().mounts);
     mount_table("/a");
     CHECK_FALSE(world.has_changes());
     mount_table("/b");
@@ -243,7 +243,7 @@ TEST_CASE("World passes facts on if they changed or if they count something") {
     report("cpu", 5, true);
     auto delta = world.take_delta();
     REQUIRE(delta.facts.size() == 2);
-    CHECK(delta.facts == world.facts());
+    CHECK(delta.facts == world.snapshot().facts);
     CHECK(delta.facts[0].name == "cpu"); // sorted
 
     report("memory", 1, false); // nothing new

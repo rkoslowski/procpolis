@@ -44,8 +44,7 @@ public:
     model::World& world() { return world_; }
 
     void keyframe() {
-        for (const auto& chunk : proto::encode_keyframe(tick_, world_.entities(), world_.coverage(),
-                                                        world_.mounts(), world_.facts())) {
+        for (const auto& chunk : proto::encode_keyframe(tick_, world_.snapshot())) {
             write(chunk);
         }
     }
