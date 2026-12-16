@@ -25,17 +25,22 @@ just web-install
 
 - `just build`, `just test` and the other build recipes work from the host and from inside the
   box; on the host they enter the box themselves.
-- `just run` builds the release server and the web app, starts the server on the host and
-  prints a URL with an access token. Open it in your browser. Ctrl+C stops it.
+- `just run` builds everything (release) and the web app, starts the sensor and the server on the host
+  and prints a URL with an access token. Open it in your browser. Ctrl+C stops both.
   It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
-  other trees, start
-  `build/release/collector/server/procpolis-server --web-root web/dist --root DIR` yourself.
+  other trees, start the two programs yourself (`--help` explains the options):
+
+  ```sh
+  build/release/collector/sensor/procpolis-sensor --root DIR --socket /run/user/$UID/sensor.sock &
+  build/release/collector/server/procpolis-server --web-root web/dist --sensor /run/user/$UID/sensor.sock
+  ```
+
 - `just record` does the same and records the session to `recordings/<date>.ppr`. Ctrl+C finishes the
   file and prints a checksum of the final state; `just inspect recordings/<date>.ppr` replays the file
   and prints the same one. A recording holds the name of every file in the city, so it is readable only
   by you, ignored by git, and not meant to be shared before the redaction tool exists (M6).
 - Frontend work with hot reload, in two terminals:
-  1. `just run-dev` starts the server and admits the Vite origin (`--allow-origin`, development only).
+  1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so
      `http://127.0.0.1:5173` works from the host browser. Open it with the token from step 1:
      `http://127.0.0.1:5173/#t=<token>`. Vite forwards `/ws` to the server.

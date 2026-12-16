@@ -4,6 +4,9 @@
 (ADR 0004). C++ code is generated at build time; TypeScript code with `just gen`. Generated code
 is never edited and never committed.
 
+`sensor.fbs` is spoken only between the sensor and the server (ADR 0018). Both are built from the same files, which the
+first message proves, so the rules below don't apply to it.
+
 ## Evolution rules
 
 Recordings must stay replayable, so the schema only ever grows:

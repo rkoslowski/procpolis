@@ -30,7 +30,7 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 | `just gen` | Generate TypeScript from `schema/procpolis.fbs` |
 | `just web-install` / `just web-test` | Install web dependencies from the lockfile; run Vitest |
 | `just web-dev` + `just run-dev` | Vite dev server, plus the server admitting the Vite origin |
-| `just run` | Build the web app and run the server on the host |
+| `just run` | Build the web app and run sensor and server on the host |
 | `just record` / `just inspect <file>` | `just run` that also records to `recordings/`; check a recording |
 | `just golden-update` | Rewrite `tests/fixtures/small.txt` after a schema change (never `small.ppr`) |
 | `just fmt` / `just lint` | Format; run clang-tidy, ESLint and tsc |
@@ -80,6 +80,7 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
   from synthetic trees.
 - No personal paths, user names or host names in code, tests, fixtures or docs.
 - Every inbound message is size-limited and verified before use.
+- The sensor takes no input from the server, and the server opens no files once it runs (ADR 0018).
 
 ## Testing rules
 

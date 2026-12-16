@@ -1,7 +1,7 @@
 # 2. Split the collector into a privileged sensor and an unprivileged server
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0018](0018-sensor-link.md) amends it: the sensor accepts no messages at all, and the server can open no files.
 
 ## Context
 
