@@ -72,6 +72,8 @@ it('never calls something harmless that it can’t see', () => {
   expect(check({ flags: ProcessFlags.Hidden }).standing).toBe(Standing.Unknown);
   expect(check({ rights: null }).standing).toBe(Standing.Unknown);
   expect(check({ flags: ProcessFlags.KernelThread, rights: null }).standing).toBe(Standing.Unknown);
-  // What is visible is bad enough.
+  // What is visible is enough.
+  const limited = { flags: ProcessFlags.Hidden, rights: rootRights(confined) };
+  expect(check(limited).standing).toBe(Standing.Powerful);
   expect(check({ flags: ProcessFlags.Hidden, rights: rootRights() }).standing).toBe(Standing.Weak);
 });

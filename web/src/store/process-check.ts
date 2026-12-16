@@ -103,15 +103,15 @@ export function checkProcess(process: Process, facts: FactStore): Verdict {
   if (weak.length > 0) {
     return { standing: Standing.Weak, reasons };
   }
+  if (isPowerful) {
+    return { standing: Standing.Powerful, reasons };
+  }
   if (flags & ProcessFlags.Hidden) {
     // Its rights are known, but not what it runs. So it can't be called harmless.
     return {
       standing: Standing.Unknown,
       reasons: [...reasons, 'The kernel hides its program from the collector.'],
     };
-  }
-  if (isPowerful) {
-    return { standing: Standing.Powerful, reasons };
   }
   return isSandboxed
     ? { standing: Standing.Sandboxed, reasons }
