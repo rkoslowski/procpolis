@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import { FactStore, type FactGroup } from '../store/facts';
+import { facts } from '../store/testing';
+import { planQuarters, type Building, type Quarter } from './civic';
+import { pickPlace, placeQuarters, type Place } from './civic-layout';
+import type { Box } from './treemap';
+
+const storeWith = (...groups: FactGroup[]): FactStore => {
+  const store = new FactStore();
+  store.apply(groups);
+  return store;
+};
+
+const buildingsOf = (quarters: readonly Quarter[]): Building[] =>
+  quarters.flatMap(({ sections }) => sections.flatMap(({ buildings }) => buildings));
+
+const find = (store: FactStore, id: string): Building => {
+  const found = buildingsOf(planQuarters(store)).find((building) => building.id === id);
+  if (found === undefined) {
+    throw new Error(`no building ${id}`);
+  }
+  return found;
+};
+
+const times = (user: number, idle: number) => ({
+  user,
+  nice: 0,
+  system: 0,
+  idle,
+  iowait: 0,
+  irq: 0,
+  softirq: 0,
+  steal: 0,
+});
+
+/** A small system with something for every quarter. */
+const SYSTEM: readonly FactGroup[] = [
+  facts('cpu', { '': { ...times(1, 1), interrupts: 5 }, cpu0: times(1, 1), cpu1: times(1, 1) }),
+  facts('load', { '': { 'load 1 min': 3, uptime: 100 } }),
+  facts('processors', { '': { online: '0-1' }, cpu0: { core: 1 }, cpu1: { core: 0 } }),
+  facts('pressure', { cpu: { 'some avg10': 25 }, 'new kind': { 'some avg10': 0 } }),
+  facts('interrupts', {
+    1: { count: 10, device: 'i8042' },
+    LOC: { count: 10, device: 'Local timer interrupts' },
+    silent: { count: 0 },
+    cpu0: { interrupts: 20 },
+  }),
+  facts('softirqs', { TIMER: { count: 3 } }),
+  facts('memory', {
+    '': { MemTotal: 1000, MemAvailable: 250, MemFree: 100, Cached: 300, Shmem: 50, NewKey: 1 },
+  }),
+  facts('paging', { '': { pgpgin: 1, pgmajfault: 2, 'new counter': 3 } }),
+  facts('swap', { '/dev/zram0': { size: 100, used: 10 } }),
+  facts('security', { lockdown: { value: 'none' }, 'kernel.new': { value: 1 } }),
+  facts('security modules', { selinux: { position: 3 } }),
+  facts('vulnerabilities', { meltdown: { state: 'Not affected' } }),
+  facts('kernel config', { CFI: { value: 'y' } }),
+  facts('kernel', { '': { release: '7.2', taint: 4096 } }),
+  facts('modules', { evdi: { size: 8192, taint: 'OE' }, ext4: { size: 4096 } }),
+  facts('livepatches', { fix: { state: 'on' } }),
+  facts('images', { 'a.0': { state: 'running', system: 'Bluefin', version: '44' } }),
+  facts('boot entries', { 'ostree-1': { title: 'Bluefin 44' } }),
+  facts('power', { BAT0: { charge: 80, status: 'Charging' }, AC: { online: 1 } }),
+  {
+    ...facts('sensors', {}),
+    facts: [
+      { item: 'cpu', key: 'temperature', value: 60, unit: FactUnit.Celsius, counter: false },
+      { item: 'cpu', key: 'critical', value: 100, unit: FactUnit.Celsius, counter: false },
+      { item: 'fan', key: 'speed', value: 3000, unit: FactUnit.Rpm, counter: false },
+      { item: 'broken', key: 'temperature', value: 'cold', unit: FactUnit.None, counter: false },
+    ],
+  },
+  facts('a new group', { thing: { key: 'value', other: 1 } }),
+];
+
+describe('planQuarters', () => {
+  it('shows every fact in exactly one building', () => {
+    const shown = buildingsOf(planQuarters(storeWith(...SYSTEM))).flatMap((building) =>
+      building.facts.map(({ group, item, key }) => JSON.stringify([group, item, key])),
+    );
+    const sent = SYSTEM.flatMap((group) =>
+      group.facts.map(({ item, key }) => JSON.stringify([group.name, item, key])),
+    );
+    expect(shown.sort()).toEqual(sent.sort());
+  });
+
+  it('gives a building to what no quarter knows', () => {
+    const unsorted = planQuarters(storeWith(...SYSTEM)).find(({ name }) => name === 'Unsorted');
+    expect(buildingsOf(unsorted === undefined ? [] : [unsorted]).map(({ name }) => name)).toEqual([
+      'a new group: thing',
+      'interrupts: silent',
+      'paging',
+      'sensors: broken',
+    ]);
+  });
+
+  it('gives every building an id of its own and a size between 0 and 1', () => {
+    const buildings = buildingsOf(planQuarters(storeWith(...SYSTEM)));
+    expect(new Set(buildings.map(({ id }) => id)).size).toBe(buildings.length);
+    for (const { height, level, shade } of buildings) {
+      expect(height).toBeGreaterThan(0);
+      expect(height).toBeLessThanOrEqual(1);
+      for (const share of [level ?? 0, typeof shade === 'number' ? shade : 0]) {
+        expect(share).toBeGreaterThanOrEqual(0);
+        expect(share).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('builds nothing from nothing', () => {
+    expect(planQuarters(new FactStore())).toEqual([]);
+  });
+
+  it('fills a processor as far as it was busy since the last reading', () => {
+    const store = storeWith(facts('cpu', { cpu0: times(10, 10) }, 0n));
+    expect(find(store, 'cpu/cpu0').level).toBe(0);
+    expect(find(store, 'cpu/cpu0').summary).toBe('…');
+    store.apply([facts('cpu', { cpu0: times(10.25, 10.75) }, 1_000_000_000n)]);
+    expect(find(store, 'cpu/cpu0').level).toBeCloseTo(0.25);
+    expect(find(store, 'cpu/cpu0').summary).toBe('25% busy');
+  });
+
+  it('puts threads of one core next to each other', () => {
+    const cores = { cpu0: { core: 0 }, cpu1: { core: 1 }, cpu2: { core: 0 }, cpu3: { core: 1 } };
+    const all = { cpu0: times(1, 1), cpu1: times(1, 1), cpu2: times(1, 1), cpu3: times(1, 1) };
+    const [power] = planQuarters(storeWith(facts('cpu', all), facts('processors', cores)));
+    expect(power?.sections[0]?.buildings.map(({ name }) => name)).toEqual([
+      'cpu0',
+      'cpu2',
+      'cpu1',
+      'cpu3',
+    ]);
+  });
+
+  it('fills the tanks of the reservoir', () => {
+    const store = storeWith(...SYSTEM);
+    expect(find(store, 'memory/all').level).toBeCloseTo(0.75);
+    expect(find(store, 'memory/Files kept ready').level).toBeCloseTo(0.25); // without shared memory
+    expect(find(store, 'swap//dev/zram0').level).toBeCloseTo(0.1);
+    expect(find(store, 'power/BAT0').level).toBeCloseTo(0.8);
+  });
+
+  it('colors temperatures by the limit of the device', () => {
+    expect(find(storeWith(...SYSTEM), 'sensors/cpu').shade).toBeCloseTo(0.5); // 60 of 20 to 100 °C
+  });
+
+  it('marks what weakens the kernel', () => {
+    const store = storeWith(...SYSTEM);
+    expect(find(store, 'security/lockdown').shade).toBe('weak');
+    expect(find(store, 'security/kernel.new').shade).toBe('info');
+    expect(find(store, 'modules/evdi').shade).toBe('weak');
+    expect(find(store, 'modules/ext4').shade).toBe('plain');
+    expect(find(store, 'kernel/').about).toContain('a module from outside of the kernel');
+  });
+});
+
+describe('placeQuarters', () => {
+  const contains = (outer: Box, inner: Box) =>
+    inner.x >= outer.x - 1e-9 &&
+    inner.z >= outer.z - 1e-9 &&
+    inner.x + inner.width <= outer.x + outer.width + 1e-9 &&
+    inner.z + inner.depth <= outer.z + outer.depth + 1e-9;
+  const overlap = (a: Box, b: Box) =>
+    a.x < b.x + b.width - 1e-9 &&
+    b.x < a.x + a.width - 1e-9 &&
+    a.z < b.z + b.depth - 1e-9 &&
+    b.z < a.z + a.depth - 1e-9;
+
+  const modules = Object.fromEntries(
+    Array.from({ length: 200 }, (_, i) => [`module${String(i)}`, { size: 4096 * i }]),
+  );
+  const { places } = placeQuarters(planQuarters(storeWith(...SYSTEM, facts('modules', modules))));
+  const quarters = places.filter(({ section }) => section === null);
+  const buildings = places.filter(({ building }) => building !== null);
+
+  it('keeps buildings inside their quarter, behind the files, and apart from each other', () => {
+    expect(buildings.length).toBeGreaterThan(200);
+    for (const { box, quarter } of buildings) {
+      const ground = quarters.find((place) => place.quarter === quarter);
+      expect(ground !== undefined && contains(ground.box, box)).toBe(true);
+      expect(box.z + box.depth).toBeLessThan(-0.5);
+    }
+    const pairs = (all: readonly Place[]) =>
+      all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlap(a.box, b.box)));
+    expect(pairs(quarters)).toEqual([]);
+    expect(pairs(buildings)).toEqual([]);
+  });
+
+  it('finds a building from above', () => {
+    for (const place of buildings) {
+      const { x, z, width, depth } = place.box;
+      const ray = {
+        origin: { x: x + width / 2, y: 2, z: z + depth / 2 },
+        direction: { x: 0, y: -1, z: 0 },
+      };
+      expect(pickPlace({ places, walls: [] }, ray)?.place.id).toBe(place.id);
+    }
+  });
+});
