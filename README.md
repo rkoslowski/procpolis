@@ -11,8 +11,8 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 **Status: M1 and M2 are done: the filesystem and the state of the system as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
-deleted files show up within a tenth of a second. Eleven lenses color the city, for example by setuid
-bits, file capabilities, broken links or filesystem, and a click shows everything known about a file.
+deleted files show up within a tenth of a second. Twelve lenses color the city, for example by setuid
+bits, running programs, file capabilities, broken links or filesystem, and a click shows everything known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
@@ -21,7 +21,12 @@ Behind the files stand six quarters with the state of the system: the power stat
 its protections, each explained and marked if it could be stronger), the reservoir (memory), the weather station
 (temperatures, fans, battery) and the shipyard (system images). Settings and sensors are read every ten seconds, all
 else every second. The [city map](docs/city-map.md) says where
-everything else will go. Next, M3: processes as inhabitants.
+everything else will go.
+
+M3 is in progress. Every process is a figure on the roof of its program: the more memory it uses, the taller, and
+the busier, the redder. Kernel threads are the staff of the citadel, and programs without a building, such as those in
+containers, stay in the guest house. Next come the split into a privileged sensor and a server without any rights,
+then users, rights, control groups and sandboxes.
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
 

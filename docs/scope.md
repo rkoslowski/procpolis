@@ -78,23 +78,23 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Process list | M3 | | |
-| Process tree | M3 | | |
-| Threads | M3 | | |
-| Command line, cwd, root | M3 | | Command lines are redacted in public recordings |
+| Process list | M3 | yes | Every process is a figure; compared with `ps` |
+| Process tree | M3 | yes | Parent and children in the inspector; a click goes there |
+| Threads | M3 | | So far how many; their names come with the ride-alongs. The load of single threads is left out |
+| Command line, cwd, root | M3 | yes | Command lines are redacted in public recordings |
 | Environment | Out | | Privacy; already excluded in the inventory |
-| State | M3 | | |
+| State | M3 | yes | |
 | Zombies and orphans | M3 ride | | |
 | Sessions, process groups, TTY | M3 ride | | |
 | Credentials | M3 ride | | |
-| CPU usage | M3 | | |
+| CPU usage | M3 | yes | Color of the figure; twice a second |
 | Current CPU and affinity | M3 ride | | |
 | Scheduling class and priority | T4 | | Including sched_ext |
 | Context switches | M3 ride | | |
 | Wait channel | T4 | | |
 | I/O counters | M3 ride | | |
 | OOM score | M3 ride | | |
-| Kernel threads | M3 | | Citadel staff |
+| Kernel threads | M3 | yes | Citadel staff |
 | ptrace relations | M3 ride | | |
 | seccomp and NoNewPrivs | M3 ride | | |
 | Lifecycle events live | M4 | | eBPF tracepoints |
@@ -103,14 +103,14 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Syscalls live | M4 | | Stretch: system-wide counters; per process in T4 |
 | Delay accounting | T4 | | |
 | Run queue per CPU | T4 | | |
-| Deleted executables | M3 ride | | |
+| Deleted executables | M3 ride | yes | A square of their own in the guest house |
 
 ## Memory (v1 8, later 10, out 2)
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | System totals | M2 ride | yes | Reservoir: how much is used for what |
-| Per-process usage | M3 ride | | RSS first; PSS later |
+| Per-process usage | M3 ride | yes | RSS, as the height of the figure; PSS later |
 | Memory map | T5 | | |
 | Shared libraries | T5 | | Shared-library tunnels |
 | Region details | T5 | | |
