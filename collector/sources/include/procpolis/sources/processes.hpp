@@ -17,9 +17,10 @@ namespace procpolis::sources {
 
 /// Reads /proc/PID of every process, again and again (ADR 0017).
 ///
-/// What always changes is read in every pass: that is one file per process. The rest is read when a
-/// process is new or has changed its name, as it does when it starts another program, and now and
-/// then for everyone.
+/// What always changes is read in every pass: that is one file per process. Only those that have
+/// done nothing for a while are looked at in every fourth pass. On a desktop that is almost
+/// everyone, and it halves the cost. The rest is read when a process is new or has changed its
+/// name, as it does when it starts another program, and now and then for everyone.
 ///
 /// The directory and that one file stay open for as long as the process lives. Once it has ended,
 /// reading from them fails, even if another process has its PID by then. So nothing is ever mixed
@@ -38,7 +39,10 @@ private:
         common::UniqueFd dir;
         common::UniqueFd stat;
         std::string name;
-        std::uint64_t seen{}; ///< The last pass it was in.
+        std::uint64_t seen{};   ///< The last pass it was in.
+        std::uint64_t active{}; ///< The last pass in which it was new or had used anything.
+        /// What the last look at it found, without details.
+        model::ProcessSighting sighting;
     };
 
     [[nodiscard]] common::Result<model::ProcessSighting> read_one(int proc, std::uint32_t pid);

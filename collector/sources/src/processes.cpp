@@ -32,6 +32,11 @@ namespace {
 /// Details are read in every tenth pass, and not for everyone in the same one.
 constexpr std::uint64_t kDetailPasses = 10;
 
+/// Who has used nothing in this many passes is looked at less often, until that changes. Details
+/// then take the first pass that both numbers allow: the twentieth.
+constexpr std::uint64_t kAsleepAfter = 10;
+constexpr std::uint64_t kAsleepPasses = 4;
+
 /// Longer command lines are cut off. Browsers are started with some of 2,000 bytes, and the kernel
 /// allows 2 MB.
 constexpr std::size_t kMaxCommand = 4096;
@@ -129,6 +134,13 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
 
     std::array<char, 1024> buffer{}; // the name has at most 64 bytes, and there are 50 numbers
     Known& known = known_[pid];
+    if (known.stat && passes_ - known.active > kAsleepAfter &&
+        (passes_ + pid) % kAsleepPasses != 0) {
+        // Its PID was listed, so it is there. If the kernel has given it to somebody else
+        // meanwhile, that shows two seconds later.
+        known.seen = passes_;
+        return known.sighting;
+    }
     auto stat = parse_process_stat(read_start(known.stat, buffer));
     const bool is_new = !stat;
     if (is_new) {
@@ -159,6 +171,11 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
         .info = {},
         .program = {},
         .tracer_pid = {}};
+
+    if (is_new || sighting.usage != known.sighting.usage) {
+        known.active = passes_;
+    }
+    known.sighting = sighting;
 
     const bool is_renamed = known.name != stat->name;
     // One that has ended, but whose parent hasn't asked how, has no details any more. What was

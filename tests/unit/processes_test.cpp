@@ -287,16 +287,26 @@ TEST_CASE("ProcessSource reads details again when there is a reason") {
     while (is_detailed(source)) { // away from the next turn
     }
 
+    // It has done nothing for a while, so it may take four passes until somebody looks.
+    const auto look = [&] {
+        for (int i = 0; i < 4; ++i) {
+            const auto seen = find(must(source.read()), 42);
+            if (seen.info) {
+                return seen;
+            }
+        }
+        return model::ProcessSighting{};
+    };
     SECTION("it runs another program, so it has another name") {
         system.write("proc/42/stat", stat_line(42, "ls"));
-        CHECK(is_detailed(source));
+        CHECK(must(look().info).name == "ls");
     }
     SECTION("it is another process with the same PID") {
         std::filesystem::resize_file(system.path("proc/42/stat"),
                                      0); // what is open answers no more
         std::filesystem::rename(system.path("proc/42"), system.path("ended"));
         system.write("proc/42/stat", stat_line(42, "bash", 501));
-        const auto other = find(must(source.read()), 42);
+        const auto other = look();
         CHECK(other.info.has_value());
         CHECK(other.started > 5);
     }
@@ -312,6 +322,38 @@ TEST_CASE("ProcessSource reads details again when there is a reason") {
             CHECK_FALSE(is_detailed(source));
         }
     }
+}
+
+TEST_CASE("ProcessSource looks less often at those that sleep, and notices when they wake up") {
+    const test::FakeSystem system;
+    const auto use = [&](int ticks) {
+        auto line = stat_line(42, "bash");
+        system.write("proc/42/stat",
+                     line.replace(line.find(" 250 "), 5, std::format(" {} ", ticks)));
+    };
+    const auto root = system.root();
+    sources::ProcessSource source{root};
+    const auto used = [&] { return find(must(source.read()), 42).usage.user; };
+    // Nobody who is busy is ever missed, however little it does.
+    use(100);
+    double before = used();
+    for (int ticks = 101; ticks < 130; ++ticks) {
+        use(ticks);
+        const double now = used();
+        CHECK(now > before);
+        before = now;
+    }
+    for (int i = 0; i < 20; ++i) {
+        CHECK(used() == before); // asleep, but always there
+    }
+    use(200);
+    int passes = 1;
+    while (used() == before && passes < 10) {
+        ++passes;
+    }
+    CHECK(passes <= 4);
+    use(201);
+    CHECK(used() > 200.0 / static_cast<double>(::sysconf(_SC_CLK_TCK))); // and awake again
 }
 
 TEST_CASE("ProcessSource cuts off a very long command line") {
