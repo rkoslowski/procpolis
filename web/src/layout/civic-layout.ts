@@ -140,9 +140,7 @@ function placeQuarter(quarter: Quarter, ground: Rect, places: Place[], walls: Bo
   if (sections.length === 0) {
     return;
   }
-  const weights = sections.map(
-    ({ weight, buildings, people }) => weight ?? buildings.length + (people?.length ?? 0),
-  );
+  const weights = sections.map(({ weight, buildings }) => weight ?? buildings.length);
   split(weights, 0, sections.length, inner, (index, rect) => {
     const section = sections[index];
     if (section !== undefined) {

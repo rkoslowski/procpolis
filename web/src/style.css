@@ -88,6 +88,7 @@ details.panel[open] {
 }
 
 #system-panel,
+#people-panel,
 #changes-panel {
   flex: none;
   max-height: 45vh;

@@ -10,7 +10,8 @@ import {
   type Check,
   type Mark,
 } from '../store/security';
-import { formatCount, formatFact, formatSize } from '../ui/format';
+import { formatFact, formatPeople, formatSize } from '../ui/format';
+import { roomFor } from './civic-layout';
 import type { Crowd } from './people';
 
 // Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
@@ -48,7 +49,7 @@ export interface Section {
   readonly buildings: readonly Building[];
   /** IDs of the processes that stand here. Only in a section without buildings. */
   readonly people?: readonly number[];
-  /** How much ground it gets. By default, as much as it has buildings or people. */
+  /** How much ground it gets. By default, as much as it has buildings. */
   readonly weight?: number;
   /** The buildings stand along the edge of the quarter, as towers of its wall. */
   readonly isWall?: boolean;
@@ -702,17 +703,22 @@ function shipyard(desk: Desk): Quarter {
   };
 }
 
+/** Ground for this many, or a single guest would stand on a thin strip. */
+const SMALLEST_SQUARE = 20;
+
 function guestHouse(_desk: Desk, { hidden, homeless, foreign }: Crowd): Quarter {
   const square = (name: string, about: string, people: readonly number[]): Section => ({
     name,
     about,
     buildings: [],
     people,
+    // Rounded, because people come and go all the time, and that must not move the others.
+    weight: Math.max(SMALLEST_SQUARE, roomFor(people.length)),
   });
   return {
     name: 'Guest house',
     about: 'Running programs whose file has no building in the city.',
-    summary: `${formatCount(hidden.length + homeless.length + foreign.length)} processes`,
+    summary: formatPeople(hidden.length + homeless.length + foreign.length),
     sections: [
       square(
         'From elsewhere',

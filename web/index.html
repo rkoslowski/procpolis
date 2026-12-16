@@ -11,7 +11,7 @@
   <body>
     <canvas
       id="city"
-      aria-label="The city: districts are directories, buildings are files. Behind them, quarters show the state of the system."
+      aria-label="The city: districts are directories, buildings are files, people are running programs. Behind them, quarters show the state of the system."
     ></canvas>
     <div id="labels" aria-hidden="true"></div>
     <div id="left" class="column">
@@ -19,6 +19,10 @@
       <details id="system-panel" class="panel" open>
         <summary>System</summary>
         <ol id="quarters" class="entities"></ol>
+      </details>
+      <details id="people-panel" class="panel" open>
+        <summary id="people-title">Inhabitants</summary>
+        <ol id="people" class="entities"></ol>
       </details>
       <details id="changes-panel" class="panel" open>
         <summary>Recent changes</summary>

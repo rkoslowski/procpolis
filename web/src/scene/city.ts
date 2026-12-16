@@ -2,13 +2,17 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
 import type { CivicPlan } from '../layout/civic-layout';
+import { PeopleLayout, personSpot, processOf, type Crowd, type Square } from '../layout/people';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
+import type { ProcessStore } from '../store/processes';
+import { processName } from '../ui/process';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
+import { People } from './people';
 
 const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
@@ -27,7 +31,10 @@ const FLIGHT_MS = 700;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
 const MAX_UPDATE_RANGES = 2000;
 
-/** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
+/**
+ * Something to point at: a store row (a file or directory), or the id of a place in a quarter or of
+ * a person (personSpot).
+ */
 export type Spot = number | string;
 
 /** A camera movement in progress. */
@@ -56,6 +63,9 @@ export class City {
   private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
+  private readonly people = new People();
+  private readonly peopleLayout = new PeopleLayout();
+  private processes: ProcessStore | null = null;
   private labelsDue = 0;
   private mesh: THREE.InstancedMesh | null = null;
   private layout: CityLayout | null = null;
@@ -105,7 +115,7 @@ export class City {
     });
     this.outline.visible = false;
     this.beam.visible = false;
-    this.scene.add(this.outline, this.beam, this.landmarks.group);
+    this.scene.add(this.outline, this.beam, this.landmarks.group, this.people.group);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -150,18 +160,44 @@ export class City {
 
   /** Gives rows their color again after something other than their box changed. */
   recolor(rows: readonly number[]): void {
-    if (this.mesh === null) {
+    const { mesh } = this;
+    if (mesh === null) {
       return;
     }
-    for (const row of rows) {
-      this.writeColor(this.mesh, row);
+    // Those that aren't drawn yet get their color when they are.
+    const drawn = rows.filter((row) => row < mesh.count);
+    for (const row of drawn) {
+      this.writeColor(mesh, row);
     }
-    this.upload(this.mesh.instanceColor, rows);
+    this.upload(mesh.instanceColor, drawn);
   }
 
   /** Shows the quarters next to the files. */
   showPlaces(plan: CivicPlan): void {
     this.landmarks.show(plan);
+    this.placeMarker();
+  }
+
+  /**
+   * Puts everyone where they belong. To be called again after update() and showPlaces(), which can
+   * move the ground they stand on.
+   */
+  showPeople({ atHome }: Crowd, processes: ProcessStore): void {
+    this.processes = processes;
+    const squares: Square[] = [];
+    for (const [row, people] of atHome) {
+      const box = this.boxOf(row);
+      if (box !== null) {
+        squares.push({ key: this.store?.ids[row] ?? 0, box, people });
+      }
+    }
+    for (const place of this.landmarks.places) {
+      const people = place.building === null ? place.section?.people : undefined;
+      if (people !== undefined) {
+        squares.push({ key: place.id, box: this.landmarks.worldBox(place), people });
+      }
+    }
+    this.people.show(this.peopleLayout.place(squares, processes), processes);
     this.placeMarker();
   }
 
@@ -173,6 +209,10 @@ export class City {
 
   /** The box of something, or null if it isn't in the city. */
   private boxOf(spot: Spot): Box | null {
+    const person = processOf(spot);
+    if (person !== null) {
+      return this.people.find(person);
+    }
     if (typeof spot === 'string') {
       const place = this.landmarks.find(spot);
       return place === undefined ? null : this.landmarks.worldBox(place);
@@ -183,6 +223,9 @@ export class City {
 
   /** How far away the camera has to be for a good view of something. */
   private viewDistance(spot: Spot, { width, depth, height }: Box): number {
+    if (processOf(spot) !== null) {
+      return height * 12;
+    }
     const size = Math.max(width, depth);
     const isGround =
       typeof spot === 'string'
@@ -249,9 +292,20 @@ export class City {
     this.beam.position.set(x + width / 2, top, z + depth / 2);
   }
 
-  /** The names for quarters, their sections and their buildings. */
+  /** The names for quarters, their sections and their buildings, and for people. */
   private nameables(): Nameable[] {
-    return this.landmarks.places.map((place) => {
+    const people = this.people.all.map(({ id, box }): Nameable => {
+      const { x, z, width, depth, base, height } = box;
+      return {
+        at: new THREE.Vector3(x + width / 2, base + height * 1.15, z + depth / 2),
+        width: height * 1.5,
+        name: () => {
+          const process = this.processes?.byId.get(id);
+          return process === undefined ? '' : processName(process);
+        },
+      };
+    });
+    const places = this.landmarks.places.map((place): Nameable => {
       const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
       const { quarter, section, building } = place;
       return building === null
@@ -267,6 +321,7 @@ export class City {
             name: () => displayName(building.name, 40),
           };
     });
+    return [...places, ...people];
   }
 
   /** Lights up buildings that just changed. */
@@ -395,10 +450,12 @@ export class City {
     const { ray } = this.raycaster;
     const file = pickRow(this.layout, ray);
     const place = this.landmarks.pick(ray);
-    if (place !== null && place.distance < (file?.distance ?? Infinity)) {
-      return place.id;
+    const person = this.people.pick(ray);
+    const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
+    if (person !== null && person.distance <= nearest) {
+      return personSpot(person.id);
     }
-    return file?.row ?? null;
+    return place?.distance === nearest ? place.id : (file?.row ?? null);
   }
 
   /** Draws continuously. `beforeFrame` runs first; its time is that of performance.now(). */

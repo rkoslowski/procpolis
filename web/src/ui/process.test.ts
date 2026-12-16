@@ -1,0 +1,92 @@
+import { expect, it } from 'vitest';
+
+import { personSpot, processOf } from '../layout/people';
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
+import { FactStore } from '../store/facts';
+import { FsStore } from '../store/fs-store';
+import { ProcessStore, type Process } from '../store/processes';
+import { columns, dir, file, pass, process } from '../store/testing';
+import { busiest, formatLoad, inspectProcess, processName, relatives } from './process';
+
+const inspected = (subject: Process, uptime?: number): Map<string, string> => {
+  const processes = new ProcessStore();
+  processes.apply([subject], pass(1, { [subject.id]: { user: 90, memory: 2048 } }), null);
+  const facts = new FactStore();
+  if (uptime !== undefined) {
+    const value = {
+      item: '',
+      key: 'uptime',
+      value: uptime,
+      unit: FactUnit.Seconds,
+      counter: false,
+    };
+    facts.apply([{ name: 'load', readNs: 0n, facts: [value] }]);
+  }
+  return new Map(inspectProcess(subject, processes, facts));
+};
+
+it('tells a process from everything else that one can point at', () => {
+  expect(processOf(personSpot(7))).toBe(7);
+  expect(processOf('memory/all')).toBeNull();
+  expect(processOf(7)).toBeNull(); // a file
+  expect(processOf(null)).toBeNull();
+});
+
+it('completes the names that the kernel cut off', () => {
+  const exe = '/usr/libexec/gnome-session-binary';
+  expect(processName(process(1, { name: 'gnome-session-b', exe }))).toBe('gnome-session-binary');
+  expect(processName(process(1, { name: 'Web Content', exe }))).toBe('Web Content');
+  expect(processName(process(1, { name: 'a\u202eb' }))).toBe('a⟨U+202E⟩b');
+});
+
+it('writes command lines with clear borders between the arguments', () => {
+  const command = (text: string) => inspected(process(1, { command: text })).get('Command');
+  expect(command('sh\0-c\0echo hi\0\0')).toBe("sh -c 'echo hi'");
+  expect(command('grep\0\0a.txt\0')).toBe("grep '' a.txt");
+  expect(command('sshd: somebody [priv]\0')).toBe('sshd: somebody [priv]');
+  expect(command('a\0b\u202e\0')).toBe("a 'b⟨U+202E⟩'");
+  expect(command('')).toBeUndefined();
+});
+
+it('shows what is known, and leaves out what is not', () => {
+  const facts = inspected(process(1, { started: 40, root: '/srv/jail' }), 100);
+  expect(facts.get('Running for')).toBe('1 min 0 s');
+  expect(facts.get('Root folder')).toBe('/srv/jail');
+  expect(facts.get('Load')).toBe('load not known yet');
+  expect(facts.get('Memory')).toBe('2.0 KiB');
+  expect(facts.has('Program')).toBe(false);
+
+  const thread = inspected(process(1, { flags: ProcessFlags.KernelThread }));
+  expect(thread.has('Memory')).toBe(false);
+  expect(thread.has('Running for')).toBe(false);
+  expect(thread.get('Note')).toContain('kernel');
+});
+
+it('writes small loads with more digits', () => {
+  const digits = [0, 0.0123, 0.5, 3.2].map((load) => formatLoad(load).split(' ')[0]);
+  expect(digits).toEqual(['0%', '1.2%', '50%', '320%']);
+});
+
+it('lists the busiest first, then the largest', () => {
+  const processes = new ProcessStore();
+  const people = [1, 2, 3, 4].map((id) => process(id));
+  processes.apply(people, pass(1, { 1: {}, 2: {}, 3: { memory: 10 }, 4: {} }), null);
+  processes.apply([], pass(2, { 2: { user: 0.5 } }), null);
+  const names = (limit: number) => busiest([1, 2, 3, 4, 99], processes, limit).map((p) => p.name);
+  expect(names(10)).toEqual(['p2', 'p3', 'p1', 'p4']);
+  expect(names(2)).toEqual(['p2', 'p3']);
+});
+
+it('leads from a process to its program, its parent and its children', () => {
+  const files = new FsStore();
+  files.applyCreates(columns([dir(1, 0, '/usr'), file(2, 1, 1024, 'bash')]));
+  const processes = new ProcessStore();
+  const shell = process(11, { program: 2, parent: 10 });
+  processes.apply([process(10), shell, process(12, { parent: 11 })], null, null);
+  expect(relatives(shell, processes, files).map(({ id, name }) => [id, name])).toEqual([
+    [2, 'Program: bash'],
+    [personSpot(10), 'Started by: p10'],
+    [personSpot(12), 'Child: p12'],
+  ]);
+});

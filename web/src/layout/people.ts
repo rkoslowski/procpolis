@@ -61,6 +61,13 @@ export interface Person {
   readonly box: Box;
 }
 
+/** What to call a process among the things that one can point at, see Spot in scene/city.ts. */
+const SPOT = 'process/';
+export const personSpot = (id: number): string => `${SPOT}${String(id)}`;
+/** The ID of the process that a spot means, or null if it is something else. */
+export const processOf = (spot: number | string | null): number | null =>
+  typeof spot === 'string' && spot.startsWith(SPOT) ? Number(spot.slice(SPOT.length)) : null;
+
 /** Width of a person whose height is 1. */
 export const PERSON_WIDTH = 0.45;
 /** Compared with the ground one person has: the smallest and the tallest. */
@@ -71,30 +78,39 @@ const TALLEST = 1.5;
 const memoryShare = (bytes: number): number =>
   Math.min(1, Math.log2(Math.max(1, bytes / 2 ** 20)) / 14);
 
+/** Who stands where on a square, and how many it has room for. */
+interface Seating {
+  readonly seats: ReadonlyMap<number, number>;
+  readonly capacity: number;
+}
+
 /**
  * Gives everyone a place to stand. It is kept for as long as the process runs: if people closed up
  * whenever somebody leaves, a whole square would move each time.
  */
 export class PeopleLayout {
-  /** By square and process. */
-  private seats = new Map<Square['key'], ReadonlyMap<number, number>>();
+  private before = new Map<Square['key'], Seating>();
 
   place(squares: readonly Square[], processes: ProcessStore): Person[] {
-    const seats = new Map<Square['key'], ReadonlyMap<number, number>>();
+    const now = new Map<Square['key'], Seating>();
     const result: Person[] = [];
     for (const { key, box, people } of squares) {
-      const taken = assignSeats(people, this.seats.get(key));
-      seats.set(key, taken);
+      const before = this.before.get(key);
+      const seats = assignSeats(people, before?.seats);
       let last = 0;
-      for (const seat of taken.values()) {
+      for (const seat of seats.values()) {
         last = Math.max(last, seat);
       }
-      const capacity = roomFor(last + 1);
+      const needed = roomFor(last + 1);
+      // A square that is too large for a moment moves nobody. One that stays empty shrinks.
+      const kept = before?.capacity ?? 0;
+      const capacity = needed > kept || needed * 2 < kept ? needed : kept;
+      now.set(key, { seats, capacity });
       const columns = Math.max(1, Math.round(Math.sqrt((capacity * box.width) / box.depth)));
       const cellWidth = box.width / columns;
       const cellDepth = box.depth / Math.ceil(capacity / columns);
       const cell = Math.min(cellWidth, cellDepth);
-      for (const [id, seat] of taken) {
+      for (const [id, seat] of seats) {
         const memory = processes.usage(id)?.memory ?? 0;
         const height = cell * (SHORTEST + (TALLEST - SHORTEST) * memoryShare(memory));
         const width = height * PERSON_WIDTH;
@@ -111,7 +127,7 @@ export class PeopleLayout {
         });
       }
     }
-    this.seats = seats;
+    this.before = now;
     return result;
   }
 }
