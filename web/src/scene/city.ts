@@ -191,7 +191,7 @@ export class City {
       return size * 1.5; // fills the view
     }
     // A building is shown with its neighborhood. Those in the quarters are taller than wide.
-    return typeof spot === 'string' ? size * 5 + height * 1.5 : size * 15 + height * 2;
+    return typeof spot === 'string' ? size * 5 + height * 2.5 : size * 15 + height * 2;
   }
 
   /** Moves the camera to something. It keeps its direction of view. */
@@ -201,7 +201,12 @@ export class City {
       return;
     }
     const distance = this.viewDistance(spot, box);
-    const toTarget = new THREE.Vector3(box.x + box.width / 2, box.base, box.z + box.depth / 2);
+    const toTarget = new THREE.Vector3(
+      box.x + box.width / 2,
+      // The towers in the quarters are so tall that their middle is what to look at.
+      box.base + (typeof spot === 'string' ? box.height / 2 : 0),
+      box.z + box.depth / 2,
+    );
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
     this.cameraMoved = true;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -16,10 +16,11 @@ const COLORS: Readonly<Record<Exclude<Shade, number>, number>> = {
 };
 /** How fast buildings follow their facts: after this time, about two thirds of the way. */
 const EASE_MS = 250;
-/** A box without any height has no normals, and is drawn black. */
-const FLAT = 1e-6;
-/** What is in a tank is a little narrower than the tank. */
+/** What is in a tank is a little narrower than the tank, and ends below its lid when it is full. */
 const FILLING = 0.86;
+const FULL = 0.99;
+/** The bottom of an empty tank. Without any height, it would flicker and be drawn black. */
+const FLAT = 5e-4;
 const EMPTY: CivicPlan = { places: [], walls: [] };
 
 /** From a cool blue for 0 over yellow to red for 1. */
@@ -117,7 +118,7 @@ export class Landmarks {
     this.moving = false;
     this.plan.places.forEach(({ id, box, building }, i) => {
       const level = building?.level ?? null;
-      const target = box.height * (level ?? 1);
+      const target = level === null ? box.height : Math.max(FLAT, box.height * level * FULL);
       const height = this.heights.get(id) ?? 0;
       const isThere = Math.abs(target - height) < 1e-5;
       const next = isThere ? target : height + (target - height) * step;
@@ -152,7 +153,7 @@ export class Landmarks {
     if (mesh === null) {
       return;
     }
-    const matrix = new THREE.Matrix4().makeScale(box.width, Math.max(FLAT, height), box.depth);
+    const matrix = new THREE.Matrix4().makeScale(box.width, Math.max(1e-6, height), box.depth);
     mesh.setMatrixAt(i, matrix.setPosition(box.x, box.base, box.z));
     mesh.instanceMatrix.needsUpdate = true;
   }
