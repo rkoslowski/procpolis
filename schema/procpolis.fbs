@@ -275,6 +275,9 @@ table Process {
   rights: Rights;
   /// ID of the process that watches it and can change it, such as a debugger. 0 if there is none.
   tracer: uint;
+  /// The control group it is in, as a path below the root of all groups. Raw bytes. systemd names
+  /// the groups after its units.
+  cgroup: [ubyte];
 }
 
 /// What changes all the time, as columns of the same length: one pass over all processes. It has

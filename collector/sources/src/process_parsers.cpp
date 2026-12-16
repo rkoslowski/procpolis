@@ -119,6 +119,19 @@ std::optional<ProcessStatus> parse_process_status(std::string_view text) {
     return found == kRequired ? std::optional{std::move(status)} : std::nullopt;
 }
 
+std::string_view parse_cgroup(std::string_view text) {
+    // One line for each hierarchy. Number 0 is the only one that systemd still uses. The kernel
+    // refuses groups with a line break in their name, so that this stays readable.
+    constexpr std::string_view kUnified = "0::";
+    std::string_view path;
+    each_line(text, [&](std::string_view line) {
+        if (line.starts_with(kUnified)) {
+            path = line.substr(kUnified.size());
+        }
+    });
+    return path;
+}
+
 std::vector<std::uint32_t> parse_id_map(std::string_view text) {
     std::vector<std::uint32_t> map;
     each_line(text, [&](std::string_view line) {

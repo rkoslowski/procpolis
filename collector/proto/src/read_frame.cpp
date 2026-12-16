@@ -138,7 +138,8 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                                   .exe = std::string{read_bytes(process.exe())},
                                   .cwd = std::string{read_bytes(process.cwd())},
                                   .root = std::string{read_bytes(process.root())},
-                                  .rights = std::move(rights)},
+                                  .rights = std::move(rights),
+                                  .cgroup = std::string{read_bytes(process.cgroup())}},
                          .tracer = process.tracer()};
 }
 

@@ -83,7 +83,7 @@ Result<UniqueFd> open_directory(int base, const std::string& path) {
 
 // getdents64 fills a buffer with many entries per call. readdir() wraps the same call, but hides
 // the buffer size and returns errors through errno only.
-Result<std::vector<std::string>> read_names(int fd) {
+Result<std::vector<std::string>> read_names(int fd, bool only_folders) {
     std::vector<std::string> names;
     alignas(dirent64) std::array<char, std::size_t{64} * 1024> buffer{};
     for (;;) {
@@ -101,7 +101,8 @@ Result<std::vector<std::string>> read_names(int fd) {
             std::memcpy(&length, rest.substr(offsetof(dirent64, d_reclen)).data(), sizeof length);
             std::string_view name = rest.substr(offsetof(dirent64, d_name));
             name = name.substr(0, name.find('\0'));
-            if (name != "." && name != "..") {
+            const auto type = static_cast<unsigned char>(rest.at(offsetof(dirent64, d_type)));
+            if (name != "." && name != ".." && (!only_folders || type == DT_DIR)) {
                 names.emplace_back(name);
             }
             rest.remove_prefix(length);

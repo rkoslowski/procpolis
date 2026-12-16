@@ -4,6 +4,7 @@ add_library(procpolis_sources
     src/facts.cpp
     src/fs_ops.cpp
     src/fs_source.cpp
+    src/group_facts.cpp
     src/inotify.cpp
     src/kernel_facts.cpp
     src/mounts.cpp

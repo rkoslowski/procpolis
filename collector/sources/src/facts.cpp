@@ -1,5 +1,6 @@
 #include <procpolis/sources/facts.hpp>
 
+#include "group_facts.hpp"
 #include "kernel_facts.hpp"
 #include "repeat.hpp"
 #include "user_facts.hpp"
@@ -246,6 +247,12 @@ std::span<const FactReader> vital_facts() noexcept {
         FactReader{.group = "softirqs", .read = read_softirqs},
         FactReader{.group = "swap", .read = read_swap},
     };
+    return kReaders;
+}
+
+std::span<const FactReader> group_facts() noexcept {
+    static constexpr std::array kReaders{
+        FactReader{.group = "control groups", .read = read_control_groups}};
     return kReaders;
 }
 

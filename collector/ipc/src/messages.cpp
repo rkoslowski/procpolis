@@ -73,10 +73,10 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
         const auto text = [&](const std::string& bytes) {
             return proto::create_optional_bytes(fbb, bytes);
         };
-        info = wire::CreateProcessInfo(fbb, process.info->flags, text(process.info->name),
-                                       text(process.info->command), text(process.info->exe),
-                                       text(process.info->cwd), text(process.info->root),
-                                       proto::create_rights(fbb, process.info->rights));
+        info = wire::CreateProcessInfo(
+            fbb, process.info->flags, text(process.info->name), text(process.info->command),
+            text(process.info->exe), text(process.info->cwd), text(process.info->root),
+            proto::create_rights(fbb, process.info->rights), text(process.info->cgroup));
     }
     const auto program = to_wire(process.program.value_or(model::FileKey{}));
     const proto::Usage& usage = process.usage;
@@ -203,7 +203,8 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                         .command = std::string{proto::read_bytes(info->command())},
                         .exe = std::string{proto::read_bytes(info->exe())},
                         .cwd = std::string{proto::read_bytes(info->cwd())},
-                        .root = std::string{proto::read_bytes(info->root())}};
+                        .root = std::string{proto::read_bytes(info->root())},
+                        .cgroup = std::string{proto::read_bytes(info->cgroup())}};
         if (info->rights() != nullptr) {
             process.info->rights = proto::read_rights(*info->rights());
             if (!process.info->rights) {

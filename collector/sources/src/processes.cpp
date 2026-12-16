@@ -182,6 +182,7 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
     info.command = read_file(known.dir.get(), "cmdline", command);
     info.cwd = read_link(known.dir.get(), "cwd").value_or("");
     info.root = read_link(known.dir.get(), "root").value_or("");
+    info.cgroup = parse_cgroup(read_file(known.dir.get(), "cgroup", command));
     read_rights(proc, known.dir.get(), sighting, info);
     return sighting;
 }

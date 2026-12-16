@@ -97,6 +97,10 @@ std::string line(const proto::ProcessEntity& process) {
                        rights.seccomp_filters, quote(rights.label), numbers(rights.namespaces),
                        numbers(rights.uid_map), numbers(rights.gid_map));
     }
+    if (!info.cgroup.empty()) {
+        std::format_to(std::back_inserter(result), "cgroup {} {}\n", process.id,
+                       quote(info.cgroup));
+    }
     if (process.tracer != 0) {
         std::format_to(std::back_inserter(result), "tracer {} of={}\n", process.tracer, process.id);
     }

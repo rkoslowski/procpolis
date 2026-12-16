@@ -65,7 +65,7 @@ std::size_t encoded_size(const ProcessEntity& process) {
         rights = kRightsBytes + info.rights->label.size() + ids * sizeof(std::uint32_t);
     }
     return kProcessBytes + rights + info.name.size() + info.command.size() + info.exe.size() +
-           info.cwd.size() + info.root.size();
+           info.cwd.size() + info.root.size() + info.cgroup.size();
 }
 
 /// What one frame holds. Any of it may be empty.
@@ -148,7 +148,7 @@ flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,
     return CreateProcess(fbb, process.id, process.parent, process.program, process.pid,
                          process.started, static_cast<std::uint16_t>(info.flags), text(info.name),
                          text(info.command), text(info.exe), text(info.cwd), text(info.root),
-                         create_rights(fbb, info.rights), process.tracer);
+                         create_rights(fbb, info.rights), process.tracer, text(info.cgroup));
 }
 
 flatbuffers::Offset<ProcessStats> create_stats(flatbuffers::FlatBufferBuilder& fbb,

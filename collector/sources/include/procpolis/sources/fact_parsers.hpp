@@ -2,6 +2,7 @@
 
 #include <procpolis/proto/messages.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +31,22 @@ public:
 private:
     std::vector<proto::FactEntry> entries_;
 };
+
+// Files of a control group. All of them add facts about `group`, which is its path.
+
+/// cpu.stat: the processor time that it used.
+void parse_group_time(std::string_view group, std::string_view text, FactList& facts);
+/// cpu.max: how many processors it may use, unless it may use all.
+void parse_group_processors(std::string_view group, std::string_view text, FactList& facts);
+/// io.stat: what it read and wrote. Only devices for which `counts` is true, by their numbers.
+void parse_group_disks(std::string_view group, std::string_view text,
+                       const std::function<bool(std::string_view)>& counts, FactList& facts);
+/// cpu.pressure and others: the share of the last ten seconds that some of it had to wait.
+void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
+                         FactList& facts);
+/// Files with one number, or with the word "max" for no limit, which adds nothing.
+void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
+                        FactList& facts, proto::FactUnit unit = proto::FactUnit::None);
 
 /// /proc/meminfo: every line, sizes in bytes.
 void parse_meminfo(std::string_view text, FactList& facts);

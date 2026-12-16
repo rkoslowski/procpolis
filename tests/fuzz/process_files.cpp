@@ -28,5 +28,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         std::abort();
     }
     (void)parse_namespace(text);
+    (void)parse_cgroup(text);
     return 0;
 }

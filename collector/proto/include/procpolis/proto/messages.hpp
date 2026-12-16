@@ -156,6 +156,7 @@ struct ProcessInfo {
     std::string cwd{};
     std::string root{};
     std::optional<ProcessRights> rights{};
+    std::string cgroup{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessInfo&) const = default;

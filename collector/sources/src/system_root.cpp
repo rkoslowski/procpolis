@@ -51,8 +51,18 @@ std::string SystemRoot::read_word(const std::string& path) const {
 }
 
 std::vector<std::string> SystemRoot::list(const std::string& path) const {
+    return sorted(path, false);
+}
+
+std::vector<std::string> SystemRoot::folders(const std::string& path) const {
+    return sorted(path, true);
+}
+
+std::vector<std::string> SystemRoot::sorted(const std::string& path, bool only_folders) const {
     auto names = open(path, O_RDONLY | O_DIRECTORY)
-                     .and_then([](const common::UniqueFd& fd) { return read_names(fd.get()); })
+                     .and_then([&](const common::UniqueFd& fd) {
+                         return read_names(fd.get(), only_folders);
+                     })
                      .value_or(std::vector<std::string>{});
     // strverscmp compares runs of digits as numbers: hwmon2 comes before hwmon10.
     std::ranges::sort(names, [](const std::string& a, const std::string& b) {

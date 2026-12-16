@@ -25,7 +25,8 @@ public:
     /// The facts of one group as "item|key|value" lines, which are easy to compare.
     [[nodiscard]] std::vector<std::string> read(std::string_view group) const {
         std::vector<std::string> lines;
-        for (const auto readers : {sources::vital_facts(), sources::slow_facts()}) {
+        for (const auto readers :
+             {sources::vital_facts(), sources::group_facts(), sources::slow_facts()}) {
             for (const auto& reader : readers) {
                 if (reader.group != group) {
                     continue;
@@ -239,4 +240,44 @@ TEST_CASE("read_groups says who belongs to them") {
     system.write("usr/lib/group", "kvm:x:36:qemu\nwheel:x:10:\n");
     CHECK(system.read("groups") == Lines{"wheel|id|10", "wheel|members|anna,ben", "anna|id|1000",
                                          "kvm|id|36", "kvm|members|qemu"});
+}
+
+TEST_CASE("read_control_groups walks the tree and says what each group uses") {
+    const FakeSystem system;
+    const std::string tree = "sys/fs/cgroup/";
+    system.write(tree + "cpu.stat",
+                 "usage_usec 9000000\nuser_usec 1\n"); // the root has little more
+    system.write(tree + "system.slice/cpu.stat", "usage_usec 2500000\n");
+    system.write(tree + "system.slice/cpu.max", "max 100000\n");
+    system.write(tree + "system.slice/memory.current", "4096\n");
+    system.write(tree + "system.slice/memory.max", "max\n");
+    const auto service = tree + "system.slice/a\\x2db.service/";
+    system.write(service + "cpu.max", "50000 100000\n");
+    system.write(service + "memory.max", "8192\n");
+    system.write(service + "pids.current", "3\n");
+    system.write(service + "pids.max", "10\n");
+    // A disk, and an encrypted one on top of it. Nothing may count twice.
+    system.write("sys/dev/block/259:0/device/model", "x");
+    system.write("sys/dev/block/253:0/size", "1");
+    system.write(service + "io.stat", "259:0 rbytes=100 wbytes=20 rios=1 wios=1 dbytes=0 dios=0\n"
+                                      "253:0 rbytes=100 wbytes=20 rios=1 wios=1 dbytes=0 dios=0\n");
+    system.write(service + "memory.pressure", "some avg10=1.50 avg60=0.00 avg300=0.00 total=1\n"
+                                              "full avg10=9.00 avg60=0.00 avg300=0.00 total=1\n");
+    CHECK(system.read("control groups") ==
+          Lines{"/|processor time|9", "/system.slice|processor time|2.5",
+                "/system.slice|memory|4096", "/system.slice/a\\x2db.service|processor limit|0.5",
+                "/system.slice/a\\x2db.service|memory limit|8192",
+                "/system.slice/a\\x2db.service|read|100",
+                "/system.slice/a\\x2db.service|written|20",
+                "/system.slice/a\\x2db.service|threads|3",
+                "/system.slice/a\\x2db.service|thread limit|10",
+                "/system.slice/a\\x2db.service|waiting for memory|1.5"});
+}
+
+TEST_CASE("read_control_groups ends, however many groups somebody makes") {
+    const FakeSystem system;
+    for (int i = 0; i < 2100; ++i) {
+        system.write(std::format("sys/fs/cgroup/{}/pids.current", i), "1\n");
+    }
+    CHECK(system.read("control groups").size() == 1999); // and the root, which has no number here
 }

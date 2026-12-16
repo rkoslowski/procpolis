@@ -71,6 +71,7 @@ table ProcessInfo {
   cwd: [ubyte];
   root: [ubyte];
   rights: procpolis.proto.Rights;
+  cgroup: [ubyte];
 }
 
 table ProcessSighting {

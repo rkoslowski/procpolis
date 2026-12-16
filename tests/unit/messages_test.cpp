@@ -339,7 +339,8 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                           .cwd = random_text(),
                           .root = random_text(),
                           .rights =
-                              pick(2) == 0 ? std::optional{test::some_rights()} : std::nullopt},
+                              pick(2) == 0 ? std::optional{test::some_rights()} : std::nullopt,
+                          .cgroup = random_text()},
                  .tracer = pick(9)});
         }
         for (std::uint32_t i = pick(3); i > 0; --i) {

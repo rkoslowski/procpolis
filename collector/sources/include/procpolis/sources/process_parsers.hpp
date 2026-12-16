@@ -42,6 +42,9 @@ struct ProcessStatus {
 /// Nothing if the IDs or the capabilities are missing: 0 would mean root.
 [[nodiscard]] std::optional<ProcessStatus> parse_process_status(std::string_view text);
 
+/// The path in /proc/PID/cgroup. Empty if there is none. Points into `text`.
+[[nodiscard]] std::string_view parse_cgroup(std::string_view text);
+
 /// /proc/PID/uid_map or gid_map, as triples. Empty if all IDs mean the same outside.
 [[nodiscard]] std::vector<std::uint32_t> parse_id_map(std::string_view text);
 

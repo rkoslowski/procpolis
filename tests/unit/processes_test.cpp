@@ -193,12 +193,20 @@ TEST_CASE("parse_id_map and parse_namespace read what the kernel writes") {
     }
 }
 
+TEST_CASE("parse_cgroup finds the one hierarchy that systemd uses") {
+    CHECK(sources::parse_cgroup("0::/user.slice/a b.scope\n") == "/user.slice/a b.scope");
+    CHECK(sources::parse_cgroup("5:cpu:/old\n0::/new\n") == "/new");
+    CHECK(sources::parse_cgroup("5:cpu:/old\n").empty());
+    CHECK(sources::parse_cgroup("").empty());
+}
+
 TEST_CASE("ProcessSource reads the rights of a process, and who watches it") {
     const test::FakeSystem system;
     system.write("proc/42/stat", stat_line(42, "guarded"));
     system.write("proc/42/status", kStatus);
     system.write("proc/42/attr/current", std::string{"a_u:a_r:guarded_t:s0\0", 21});
     system.write("proc/42/uid_map", "0 1000 1\n");
+    system.write("proc/42/cgroup", "0::/a.slice/b.service\n");
     system.write("proc/42/gid_map", "0 0 4294967295\n");
     const std::array names{"cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"};
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -212,6 +220,7 @@ TEST_CASE("ProcessSource reads the rights of a process, and who watches it") {
 
     auto guarded = find(must(source.read()), 42);
     CHECK(guarded.tracer_pid == 70);
+    CHECK(must(guarded.info).cgroup == "/a.slice/b.service");
     auto rights = must(must(guarded.info).rights);
     CHECK(rights.uids[1] == 0);
     CHECK(rights.label == "a_u:a_r:guarded_t:s0");

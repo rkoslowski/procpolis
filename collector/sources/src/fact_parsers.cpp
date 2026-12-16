@@ -190,6 +190,69 @@ void parse_pressure(std::string_view resource, std::string_view text, FactList& 
     });
 }
 
+void parse_group_time(std::string_view group, std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        if (take_word(line) == "usage_usec") {
+            if (const auto micros = to_number(take_word(line))) {
+                facts.counter(group, "processor time", *micros / kMicrosPerSecond,
+                              proto::FactUnit::Seconds);
+            }
+        }
+    });
+}
+
+void parse_group_processors(std::string_view group, std::string_view text, FactList& facts) {
+    auto rest = trim(text);
+    const auto time = to_number(take_word(rest)); // or "max"
+    const auto period = to_number(take_word(rest));
+    if (time && period && *period > 0) {
+        facts.number(group, "processor limit", *time / *period);
+    }
+}
+
+void parse_group_disks(std::string_view group, std::string_view text,
+                       const std::function<bool(std::string_view)>& counts, FactList& facts) {
+    double read = 0;
+    double written = 0;
+    bool found = false;
+    each_line(text, [&](std::string_view line) {
+        const auto device = take_word(line);
+        if (device.empty() || !counts(device)) {
+            return;
+        }
+        for (auto word = take_word(line); !word.empty(); word = take_word(line)) {
+            const auto key = take_until(word, "=");
+            const auto bytes = to_number(word).value_or(0);
+            read += key == "rbytes" ? bytes : 0;
+            written += key == "wbytes" ? bytes : 0;
+        }
+        found = true;
+    });
+    if (found) {
+        facts.counter(group, "read", read, proto::FactUnit::Bytes);
+        facts.counter(group, "written", written, proto::FactUnit::Bytes);
+    }
+}
+
+void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
+                         FactList& facts) {
+    constexpr std::string_view kStart = "some avg10=";
+    if (text.starts_with(kStart)) {
+        auto rest = text.substr(kStart.size());
+        if (const auto share = parse_real(take_word(rest))) {
+            facts.number(group, std::format("waiting for {}", resource), *share,
+                         proto::FactUnit::Percent);
+        }
+    }
+}
+
+void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
+                        FactList& facts, proto::FactUnit unit) {
+    if (const auto value = to_number(trim(text))) {
+        facts.number(group, key, *value, unit);
+    }
+}
+
 void parse_interrupts(std::string_view text, FactList& facts) {
     const auto processors = take_processors(text);
     std::vector<double> sums(processors.size());
