@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,6 +61,22 @@ flatbuffers::Offset<FactGroup> create_group(flatbuffers::FlatBufferBuilder& fbb,
     return CreateFactGroup(fbb, name, group.read_ns, fbb.CreateVector(facts));
 }
 
+flatbuffers::Offset<Rights> create_rights(flatbuffers::FlatBufferBuilder& fbb,
+                                          const std::optional<ProcessRights>& rights) {
+    if (!rights) {
+        return 0;
+    }
+    const auto list = [&](std::span<const std::uint32_t> values) {
+        return values.empty() ? 0 : fbb.CreateVector(values.data(), values.size());
+    };
+    return CreateRights(fbb, list(rights->uids), list(rights->gids), list(rights->groups),
+                        rights->cap_effective, rights->cap_permitted, rights->cap_inheritable,
+                        rights->cap_bounding, rights->cap_ambient, rights->no_new_privs,
+                        rights->seccomp, rights->seccomp_filters,
+                        create_optional_bytes(fbb, rights->label), list(rights->namespaces),
+                        list(rights->uid_map), list(rights->gid_map));
+}
+
 std::string_view read_bytes(const ByteVector* bytes) {
     if (bytes == nullptr) {
         return {};
@@ -100,6 +118,39 @@ std::optional<Facts> read_group(const FactGroup& group) {
         }
     }
     return facts;
+}
+
+std::optional<ProcessRights> read_rights(const Rights& table) {
+    const auto list = [](const flatbuffers::Vector<std::uint32_t>* values) {
+        return values == nullptr ? std::vector<std::uint32_t>{}
+                                 : std::vector<std::uint32_t>(values->begin(), values->end());
+    };
+    ProcessRights rights{.uids = {},
+                         .gids = {},
+                         .groups = list(table.groups()),
+                         .cap_effective = table.cap_effective(),
+                         .cap_permitted = table.cap_permitted(),
+                         .cap_inheritable = table.cap_inheritable(),
+                         .cap_bounding = table.cap_bounding(),
+                         .cap_ambient = table.cap_ambient(),
+                         .no_new_privs = table.no_new_privs(),
+                         .seccomp = table.seccomp(),
+                         .seccomp_filters = table.seccomp_filters(),
+                         .label = std::string{read_bytes(table.label())},
+                         .namespaces = list(table.namespaces()),
+                         .uid_map = list(table.uid_map()),
+                         .gid_map = list(table.gid_map())};
+    const auto uids = list(table.uids());
+    const auto gids = list(table.gids());
+    // Missing IDs must not be read as 0, because that is root.
+    if (uids.size() != rights.uids.size() || gids.size() != rights.gids.size() ||
+        (!rights.namespaces.empty() && rights.namespaces.size() != kNamespaceKinds) ||
+        rights.uid_map.size() % 3 != 0 || rights.gid_map.size() % 3 != 0) {
+        return std::nullopt;
+    }
+    std::ranges::copy(uids, rights.uids.begin());
+    std::ranges::copy(gids, rights.gids.begin());
+    return rights;
 }
 
 } // namespace procpolis::proto

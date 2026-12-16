@@ -68,13 +68,39 @@ std::string line(const proto::FsEntity& entity) {
     return result += '\n';
 }
 
+std::string numbers(std::span<const std::uint32_t> values) {
+    std::string result;
+    for (const std::uint32_t value : values) {
+        std::format_to(std::back_inserter(result), "{}{}", result.empty() ? "" : ",", value);
+    }
+    return result;
+}
+
 std::string line(const proto::ProcessEntity& process) {
     const proto::ProcessInfo& info = process.info;
-    return std::format("process {} parent={} program={} pid={} started={} flags={} {} command={} "
-                       "exe={} cwd={} root={}\n",
-                       process.id, process.parent, process.program, process.pid,
-                       decimal(process.started), std::to_underlying(info.flags), quote(info.name),
-                       quote(info.command), quote(info.exe), quote(info.cwd), quote(info.root));
+    std::string result =
+        std::format("process {} parent={} program={} pid={} started={} flags={} {} command={} "
+                    "exe={} cwd={} root={}\n",
+                    process.id, process.parent, process.program, process.pid,
+                    decimal(process.started), std::to_underlying(info.flags), quote(info.name),
+                    quote(info.command), quote(info.exe), quote(info.cwd), quote(info.root));
+    // Lines of their own, and only if there is something to say: older recordings have none.
+    if (info.rights) {
+        const proto::ProcessRights& rights = *info.rights;
+        std::format_to(std::back_inserter(result),
+                       "rights {} uids={} gids={} groups={} caps={:x}/{:x}/{:x}/{:x}/{:x} nnp={:d} "
+                       "seccomp={}/{} label={} namespaces={} uid_map={} gid_map={}\n",
+                       process.id, numbers(rights.uids), numbers(rights.gids),
+                       numbers(rights.groups), rights.cap_effective, rights.cap_permitted,
+                       rights.cap_inheritable, rights.cap_bounding, rights.cap_ambient,
+                       rights.no_new_privs, std::to_underlying(rights.seccomp),
+                       rights.seccomp_filters, quote(rights.label), numbers(rights.namespaces),
+                       numbers(rights.uid_map), numbers(rights.gid_map));
+    }
+    if (process.tracer != 0) {
+        std::format_to(std::back_inserter(result), "tracer {} of={}\n", process.tracer, process.id);
+    }
+    return result;
 }
 
 std::string line(const proto::UsageEntry& entry) {

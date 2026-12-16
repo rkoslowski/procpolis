@@ -70,10 +70,11 @@ private:
     };
 
     struct Process {
-        /// `parent` and `program` are what clients were told last. links_of() knows better.
+        /// The IDs of others in it are what clients were told last. links_of() knows better.
         proto::ProcessEntity entity;
         std::uint32_t parent_pid{};
         std::optional<FileKey> program;
+        std::uint32_t tracer_pid{};
         proto::Usage usage;
         bool dirty{false};
         bool usage_dirty{false};
@@ -84,6 +85,7 @@ private:
     struct Links {
         std::uint32_t parent{};
         std::uint32_t program{};
+        std::uint32_t tracer{};
     };
 
     void apply(Listing listing);

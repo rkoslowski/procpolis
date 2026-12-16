@@ -1,5 +1,7 @@
 #include <procpolis/ipc/messages.hpp>
 
+#include "rights.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -70,13 +72,16 @@ model::Batch full_batch() {
                                         .command = std::string{"a\0b\0", 4},
                                         .exe = "/sbin/init",
                                         .cwd = "/",
-                                        .root = "/"},
-             .program = model::FileKey{.dev = 1, .ino = 2, .birth_ns = 3}},
+                                        .root = "/",
+                                        .rights = test::some_rights()},
+             .program = model::FileKey{.dev = 1, .ino = 2, .birth_ns = 3},
+             .tracer_pid = 2},
             {.pid = 2,
              .started = 1.0,
              .usage = {},
              .info = std::nullopt,
-             .program = std::nullopt}}};
+             .program = std::nullopt,
+             .tracer_pid = 0}}};
     return batch;
 }
 
@@ -133,6 +138,13 @@ TEST_CASE("broken messages are refused") {
     SECTION("a start in infinity") {
         model::ProcessPass pass;
         pass.processes.emplace_back().started = std::numeric_limits<double>::infinity();
+        impossible.processes = pass;
+    }
+    SECTION("a map of IDs that is cut off") {
+        auto rights = test::some_rights();
+        rights.uid_map.pop_back();
+        model::ProcessPass pass;
+        pass.processes.emplace_back().info = proto::ProcessInfo{.rights = rights};
         impossible.processes = pass;
     }
     SECTION("a fact that is no number") {

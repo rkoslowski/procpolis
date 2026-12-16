@@ -120,6 +120,13 @@ std::optional<ProcessEntity> read_process(const Process& process) {
     if (!std::isfinite(process.started())) {
         return std::nullopt;
     }
+    std::optional<ProcessRights> rights;
+    if (process.rights() != nullptr) {
+        rights = read_rights(*process.rights());
+        if (!rights) {
+            return std::nullopt;
+        }
+    }
     return ProcessEntity{.id = process.id(),
                          .parent = process.parent(),
                          .program = process.program(),
@@ -130,7 +137,9 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                                   .command = std::string{read_bytes(process.command())},
                                   .exe = std::string{read_bytes(process.exe())},
                                   .cwd = std::string{read_bytes(process.cwd())},
-                                  .root = std::string{read_bytes(process.root())}}};
+                                  .root = std::string{read_bytes(process.root())},
+                                  .rights = std::move(rights)},
+                         .tracer = process.tracer()};
 }
 
 std::optional<UsagePass> read_stats(const ProcessStats& stats) {

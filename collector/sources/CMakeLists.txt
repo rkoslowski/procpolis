@@ -9,7 +9,8 @@ add_library(procpolis_sources
     src/mounts.cpp
     src/process_parsers.cpp
     src/processes.cpp
-    src/system_root.cpp)
+    src/system_root.cpp
+    src/user_facts.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
 
 target_include_directories(procpolis_sources PUBLIC include)

@@ -19,5 +19,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             std::abort();
         }
     }
+    if (const auto status = parse_process_status(text)) {
+        if (status->rights.groups.size() > size) {
+            std::abort();
+        }
+    }
+    if (parse_id_map(text).size() % 3 != 0) {
+        std::abort();
+    }
+    (void)parse_namespace(text);
     return 0;
 }

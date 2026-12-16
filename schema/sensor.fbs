@@ -70,6 +70,7 @@ table ProcessInfo {
   exe: [ubyte];
   cwd: [ubyte];
   root: [ubyte];
+  rights: procpolis.proto.Rights;
 }
 
 table ProcessSighting {
@@ -84,6 +85,7 @@ table ProcessSighting {
   /// Absent if it wasn't read in this pass.
   info: ProcessInfo;
   program: FileKey;
+  tracer_pid: uint;
 }
 
 table ProcessPass {

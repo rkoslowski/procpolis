@@ -16,9 +16,11 @@
 #include <climits>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace procpolis::sources {
 
@@ -74,6 +76,51 @@ void read_program(int dir, model::ProcessSighting& sighting, proto::ProcessInfo&
     }
 }
 
+/// Reads a small file of a process. Empty if that isn't possible.
+std::string_view read_file(int dir, const char* name, std::span<char> buffer) {
+    const UniqueFd fd{::openat(dir, name, O_RDONLY | O_CLOEXEC)};
+    return fd ? read_start(fd, buffer) : std::string_view{};
+}
+
+std::vector<std::uint32_t> read_namespaces(int dir) {
+    constexpr std::array<const char*, proto::kNamespaceKinds> kLinks{
+        "ns/cgroup", "ns/ipc", "ns/mnt", "ns/net", "ns/pid", "ns/time", "ns/user", "ns/uts"};
+    std::vector<std::uint32_t> result;
+    for (const char* link : kLinks) {
+        const auto target = read_link(dir, link);
+        const auto number = target ? parse_namespace(*target) : std::nullopt;
+        if (!number) {
+            return {}; // it belongs to somebody else, and then the rest does too
+        }
+        result.push_back(*number);
+    }
+    return result;
+}
+
+void read_rights(int proc, int dir, model::ProcessSighting& sighting, proto::ProcessInfo& info) {
+    // Enough for a thousand groups. With more, the rights stay unknown.
+    std::array<char, 16384> buffer{};
+    auto status = parse_process_status(read_file(dir, "status", buffer));
+    if (!status) {
+        return;
+    }
+    auto& rights = info.rights.emplace(std::move(status->rights));
+    if (status->tracer != 0) {
+        // That is a thread. /proc doesn't list threads next to processes, but it has them.
+        const auto path = std::to_string(status->tracer) + "/status";
+        const auto tracer = parse_process_status(read_file(proc, path.c_str(), buffer));
+        sighting.tracer_pid = tracer ? tracer->pid : 0;
+    }
+    auto label = read_file(dir, "attr/current", buffer);
+    while (label.ends_with('\0') || label.ends_with('\n')) {
+        label.remove_suffix(1);
+    }
+    rights.label = label;
+    rights.namespaces = read_namespaces(dir);
+    rights.uid_map = parse_id_map(read_file(dir, "uid_map", buffer));
+    rights.gid_map = parse_id_map(read_file(dir, "gid_map", buffer));
+}
+
 } // namespace
 
 Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t pid) {
@@ -110,7 +157,8 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
                   .threads = stat->threads,
                   .state = stat->state},
         .info = {},
-        .program = {}};
+        .program = {},
+        .tracer_pid = {}};
 
     const bool is_renamed = known.name != stat->name;
     // One that has ended, but whose parent hasn't asked how, has no details any more. What was
@@ -131,10 +179,10 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
     // shortcut: this reads the memory of the process and waits for a lock on it, so a process that
     // is stuck in the kernel can block it, as it blocks ps; if that happens, read it elsewhere.
     std::array<char, kMaxCommand> command{};
-    const UniqueFd cmdline{::openat(known.dir.get(), "cmdline", O_RDONLY | O_CLOEXEC)};
-    info.command = read_start(cmdline, command);
+    info.command = read_file(known.dir.get(), "cmdline", command);
     info.cwd = read_link(known.dir.get(), "cwd").value_or("");
     info.root = read_link(known.dir.get(), "root").value_or("");
+    read_rights(proc, known.dir.get(), sighting, info);
     return sighting;
 }
 

@@ -207,6 +207,46 @@ enum ProcessFlags : ushort (bit_flags) {
   ProgramDeleted,
 }
 
+/// The filter for system calls (seccomp).
+enum SeccompMode : ubyte {
+  None,
+  /// Only read, write and exit.
+  Strict,
+  /// Programs that decide about each call.
+  Filter,
+}
+
+/// What a process may do, and what keeps it from doing more.
+table Rights {
+  /// Four user IDs: who started it, whose rights it has, whose it can take back, and whose count for
+  /// files. The same for groups.
+  uids: [uint];
+  gids: [uint];
+  /// Further groups it belongs to.
+  groups: [uint];
+  /// Single rights of root, as masks: bit n is capability n. First those that count now, then those
+  /// it can switch on, those that a program it starts can inherit, the most it can ever get, and those that
+  /// every program it starts keeps.
+  cap_effective: ulong;
+  cap_permitted: ulong;
+  cap_inheritable: ulong;
+  cap_bounding: ulong;
+  cap_ambient: ulong;
+  /// It can't gain rights any more by starting a program with setuid or capabilities.
+  no_new_privs: bool;
+  seccomp: SeccompMode;
+  seccomp_filters: uint;
+  /// What the security module calls it, such as an SELinux context. Raw bytes.
+  label: [ubyte];
+  /// Which namespaces it lives in, as the kernel numbers them: cgroup, ipc, mnt, net, pid, time, user,
+  /// uts. Empty if the collector may not see that.
+  namespaces: [uint];
+  /// What the IDs in its user namespace mean outside, as triples: first ID inside, first ID outside, how
+  /// many. Empty if all mean the same.
+  uid_map: [uint];
+  gid_map: [uint];
+}
+
 /// A process: what hardly changes while it runs (ADR 0017). One that the client knows is replaced.
 /// The texts are raw bytes, like names of files.
 table Process {
@@ -231,6 +271,10 @@ table Process {
   cwd: [ubyte];
   /// What it takes for "/".
   root: [ubyte];
+  /// Absent for kernel threads, which may do everything.
+  rights: Rights;
+  /// ID of the process that watches it and can change it, such as a debugger. 0 if there is none.
+  tracer: uint;
 }
 
 /// What changes all the time, as columns of the same length: one pass over all processes. It has

@@ -53,10 +53,18 @@ std::size_t encoded_size(const FsEntity& entity) {
 
 /// One Process table with the offsets and lengths of its texts, rounded up.
 constexpr std::size_t kProcessBytes = 128;
+/// The same for one Rights table.
+constexpr std::size_t kRightsBytes = 192;
 
 std::size_t encoded_size(const ProcessEntity& process) {
     const ProcessInfo& info = process.info;
-    return kProcessBytes + info.name.size() + info.command.size() + info.exe.size() +
+    std::size_t rights = 0;
+    if (info.rights) {
+        const std::size_t ids =
+            info.rights->groups.size() + info.rights->uid_map.size() + info.rights->gid_map.size();
+        rights = kRightsBytes + info.rights->label.size() + ids * sizeof(std::uint32_t);
+    }
+    return kProcessBytes + rights + info.name.size() + info.command.size() + info.exe.size() +
            info.cwd.size() + info.root.size();
 }
 
@@ -139,7 +147,8 @@ flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,
     const auto text = [&](const std::string& bytes) { return create_optional_bytes(fbb, bytes); };
     return CreateProcess(fbb, process.id, process.parent, process.program, process.pid,
                          process.started, static_cast<std::uint16_t>(info.flags), text(info.name),
-                         text(info.command), text(info.exe), text(info.cwd), text(info.root));
+                         text(info.command), text(info.exe), text(info.cwd), text(info.root),
+                         create_rights(fbb, info.rights), process.tracer);
 }
 
 flatbuffers::Offset<ProcessStats> create_stats(flatbuffers::FlatBufferBuilder& fbb,

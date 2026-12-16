@@ -39,6 +39,25 @@ std::string stat_line(std::uint32_t pid, std::string_view name, std::uint64_t st
 
 constexpr std::uint32_t kKernelThread = 0x00200000 | 0x40;
 
+/// /proc/PID/status of a program that has given up most rights, shortened.
+constexpr std::string_view kStatus = "Name:\ta\\nUid:\t0\n"
+                                     "State:\tS (sleeping)\n"
+                                     "Tgid:\t42\n"
+                                     "Pid:\t43\n"
+                                     "TracerPid:\t77\n"
+                                     "Uid:\t1000\t0\t1\t2\n"
+                                     "Gid:\t10\t20\t30\t40\n"
+                                     "Groups:\t10 1000 \n"
+                                     "VmRSS:\t    8772 kB\n"
+                                     "CapInh:\t0000000000000001\n"
+                                     "CapPrm:\t0000000000000003\n"
+                                     "CapEff:\t0000000000000002\n"
+                                     "CapBnd:\t000001ffffffffff\n"
+                                     "CapAmb:\t0000000000000000\n"
+                                     "NoNewPrivs:\t1\n"
+                                     "Seccomp:\t2\n"
+                                     "Seccomp_filters:\t3\n";
+
 using test::must;
 
 sources::ProcessStat parse(std::string_view text) {
@@ -123,6 +142,88 @@ TEST_CASE("parse_process_stat rejects what is no such line") {
     for (std::size_t length = 0; length < whole.find(" 25 "); ++length) {
         CHECK_FALSE(parse_process_stat(std::string_view{whole}.substr(0, length)).has_value());
     }
+}
+
+TEST_CASE("parse_process_status finds what a process may do") {
+    const auto status = must(sources::parse_process_status(kStatus));
+    CHECK(status.pid == 42);
+    CHECK(status.tracer == 77);
+    CHECK(status.rights == proto::ProcessRights{.uids = {1000, 0, 1, 2},
+                                                .gids = {10, 20, 30, 40},
+                                                .groups = {10, 1000},
+                                                .cap_effective = 2,
+                                                .cap_permitted = 3,
+                                                .cap_inheritable = 1,
+                                                .cap_bounding = 0x1ffffffffff,
+                                                .cap_ambient = 0,
+                                                .no_new_privs = true,
+                                                .seccomp = proto::SeccompMode::Filter,
+                                                .seccomp_filters = 3,
+                                                .label = {},
+                                                .namespaces = {},
+                                                .uid_map = {},
+                                                .gid_map = {}});
+}
+
+TEST_CASE("Missing rights are never taken for those of root") {
+    CHECK_FALSE(sources::parse_process_status("").has_value());
+    for (const std::string_view line : {"Uid:\t1000\t0\t1\t2\n", "CapEff:\t0000000000000002\n"}) {
+        std::string text{kStatus};
+        text.erase(text.find(line), line.size());
+        CHECK_FALSE(sources::parse_process_status(text).has_value());
+    }
+    for (const std::string_view uids : {"1000", "1000 0 1", "1000 0 1 x", "1000 0 1 -2"}) {
+        std::string text{kStatus};
+        text.replace(text.find("1000\t0\t1\t2"), 10, uids);
+        CHECK_FALSE(sources::parse_process_status(text).has_value());
+    }
+}
+
+TEST_CASE("parse_id_map and parse_namespace read what the kernel writes") {
+    using Map = std::vector<std::uint32_t>;
+    CHECK(sources::parse_id_map("         0          0 4294967295\n").empty());
+    CHECK(sources::parse_id_map(
+              "         0       1000          1\n         1     524288      65536\n") ==
+          Map{0, 1000, 1, 1, 524288, 65536});
+    CHECK(sources::parse_id_map("0 1\n\nx y z\n5 6 7").size() == 3);
+    CHECK(sources::parse_namespace("net:[4026531840]") == 4026531840);
+    for (const std::string_view text :
+         {"", "net", "net:[", "net:[]", "net:[12", "net:[99999999999]"}) {
+        CHECK_FALSE(sources::parse_namespace(text).has_value());
+    }
+}
+
+TEST_CASE("ProcessSource reads the rights of a process, and who watches it") {
+    const test::FakeSystem system;
+    system.write("proc/42/stat", stat_line(42, "guarded"));
+    system.write("proc/42/status", kStatus);
+    system.write("proc/42/attr/current", std::string{"a_u:a_r:guarded_t:s0\0", 21});
+    system.write("proc/42/uid_map", "0 1000 1\n");
+    system.write("proc/42/gid_map", "0 0 4294967295\n");
+    const std::array names{"cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"};
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        system.link(std::format("proc/42/ns/{}", names.at(i)), std::format("x:[{}]", i + 1));
+    }
+    // Its debugger is a thread of process 70. /proc doesn't list it, but it is there.
+    system.write("proc/77/status",
+                 "Tgid:\t70\n" + std::string{kStatus}.substr(kStatus.find("Uid:\t1")));
+    const auto root = system.root();
+    sources::ProcessSource source{root};
+
+    auto guarded = find(must(source.read()), 42);
+    CHECK(guarded.tracer_pid == 70);
+    auto rights = must(must(guarded.info).rights);
+    CHECK(rights.uids[1] == 0);
+    CHECK(rights.label == "a_u:a_r:guarded_t:s0");
+    CHECK(rights.namespaces == std::vector<std::uint32_t>{1, 2, 3, 4, 5, 6, 7, 8});
+    CHECK(rights.uid_map == std::vector<std::uint32_t>{0, 1000, 1});
+    CHECK(rights.gid_map.empty());
+
+    // All or none: a list with holes would be about other namespaces.
+    std::filesystem::remove(system.path("proc/42/ns/net"));
+    sources::ProcessSource again{root};
+    guarded = find(must(again.read()), 42);
+    CHECK(must(must(guarded.info).rights).namespaces.empty());
 }
 
 TEST_CASE("ProcessSource reads everything about a process when it is new") {
@@ -247,6 +348,9 @@ TEST_CASE("ProcessSource finds real processes and the files they run") {
     const auto info = must(nap.info);
     CHECK(info.name == "nap");
     CHECK(info.exe == (dir / "nap").string());
+    const auto rights = must(info.rights);
+    CHECK(rights.uids == std::array{::getuid(), ::geteuid(), ::geteuid(), ::geteuid()});
+    CHECK(rights.namespaces.size() == proto::kNamespaceKinds);
     CHECK(info.command == (dir / "nap").string() + std::string{"\0001000\0", 6});
     CHECK(info.cwd == std::filesystem::current_path());
     CHECK(info.flags == proto::ProcessFlags{});

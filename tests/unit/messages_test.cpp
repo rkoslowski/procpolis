@@ -1,4 +1,7 @@
 #include <procpolis/proto/messages.hpp>
+#include <procpolis/proto/tables.hpp>
+
+#include "rights.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,6 +18,7 @@
 #include <vector>
 
 namespace proto = procpolis::proto;
+namespace test = procpolis::test;
 
 namespace {
 
@@ -333,7 +337,10 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                           .command = random_text(),
                           .exe = random_text(),
                           .cwd = random_text(),
-                          .root = random_text()}});
+                          .root = random_text(),
+                          .rights =
+                              pick(2) == 0 ? std::optional{test::some_rights()} : std::nullopt},
+                 .tracer = pick(9)});
         }
         for (std::uint32_t i = pick(3); i > 0; --i) {
             delta.ended.push_back(pick(1U << 31U));
@@ -460,6 +467,25 @@ TEST_CASE("read_frame rejects processes with numbers that are none") {
     CHECK_FALSE(is_accepted(1, {.user = kNone}));
     CHECK_FALSE(is_accepted(1, {.system = kNone}));
     CHECK_FALSE(is_accepted(1, {.memory = std::numeric_limits<double>::infinity()}));
+}
+
+TEST_CASE("Rights without the IDs of the user are rejected, not taken for those of root") {
+    flatbuffers::FlatBufferBuilder fbb;
+    const std::vector<std::uint32_t> four{1, 2, 3, 4};
+    const std::vector<std::uint32_t> three{1, 2, 3};
+    const auto is_accepted = [&](const auto* uids, const auto* gids, const auto* namespaces) {
+        fbb.Clear();
+        fbb.Finish(proto::CreateRightsDirect(fbb, uids, gids, nullptr, 0, 0, 0, 0, 0, false,
+                                             proto::SeccompMode::None, 0, nullptr, namespaces));
+        return proto::read_rights(*flatbuffers::GetRoot<proto::Rights>(fbb.GetBufferPointer()))
+            .has_value();
+    };
+    const std::vector<std::uint32_t>* none = nullptr;
+    CHECK(is_accepted(&four, &four, none));
+    CHECK_FALSE(is_accepted(none, &four, none));
+    CHECK_FALSE(is_accepted(&four, none, none));
+    CHECK_FALSE(is_accepted(&three, &four, none));
+    CHECK_FALSE(is_accepted(&four, &four, &three));
 }
 
 TEST_CASE("read_frame rejects usage columns of different lengths") {

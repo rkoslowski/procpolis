@@ -212,3 +212,31 @@ TEST_CASE("follow_facts reads at once, again later, and stops without waiting") 
     CHECK(batches == 1);
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{10});
 }
+
+TEST_CASE("read_users knows those of the image and those that systemd makes up") {
+    const FakeSystem system;
+    system.write("etc/passwd", "root:x:0:0:Super User:/root:/bin/bash\n"
+                               "# a comment\n"
+                               "+::::::\n"
+                               "broken\n"
+                               "broken2:x:abc:1::/:\n"
+                               "anna:x:1000:1000:Her Real Name:/home/anna:/bin/zsh\n");
+    system.write("usr/lib/passwd", "root:x:99:99::/elsewhere:/bin/false\n"
+                                   "daemon:x:2:2:daemon:/sbin:/usr/sbin/nologin\n");
+    system.write("run/systemd/dynamic-uid/61234", "made-up\n");
+    system.write("run/systemd/dynamic-uid/direct:made-up", "");
+    CHECK(system.read("users") == Lines{"root|id|0", "root|group|0", "root|home|/root",
+                                        "root|shell|/bin/bash", "anna|id|1000", "anna|group|1000",
+                                        "anna|home|/home/anna", "anna|shell|/bin/zsh",
+                                        "daemon|id|2", "daemon|group|2", "daemon|home|/sbin",
+                                        "daemon|shell|/usr/sbin/nologin", "made-up|id|61234",
+                                        "made-up|shell|none: exists only while its service runs"});
+}
+
+TEST_CASE("read_groups says who belongs to them") {
+    const FakeSystem system;
+    system.write("etc/group", "wheel:x:10:anna,ben\nanna:x:1000:\nbroken:x\n");
+    system.write("usr/lib/group", "kvm:x:36:qemu\nwheel:x:10:\n");
+    CHECK(system.read("groups") == Lines{"wheel|id|10", "wheel|members|anna,ben", "anna|id|1000",
+                                         "kvm|id|36", "kvm|members|qemu"});
+}

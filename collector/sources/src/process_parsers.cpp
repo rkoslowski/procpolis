@@ -4,8 +4,12 @@
 
 #include <procpolis/common/parse.hpp>
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
+#include <span>
+#include <system_error>
 
 namespace procpolis::sources {
 
@@ -46,6 +50,93 @@ std::optional<ProcessStat> parse_process_stat(std::string_view text) {
                        .threads = *threads,
                        .started = *started,
                        .memory_pages = *memory};
+}
+
+namespace {
+
+/// Reads as many numbers as there is room for. False if one is missing or isn't one.
+bool read_numbers(std::string_view text, std::span<std::uint32_t> numbers) {
+    return std::ranges::all_of(numbers, [&](std::uint32_t& number) {
+        const auto value = common::parse_decimal<std::uint32_t>(take_word(text));
+        number = value.value_or(0);
+        return value.has_value();
+    });
+}
+
+bool read_mask(std::string_view text, std::uint64_t& mask) {
+    constexpr int kHexadecimal = 16;
+    const char* end = std::to_address(text.end());
+    const auto result = std::from_chars(std::to_address(text.begin()), end, mask, kHexadecimal);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+} // namespace
+
+std::optional<ProcessStatus> parse_process_status(std::string_view text) {
+    ProcessStatus status;
+    proto::ProcessRights& rights = status.rights;
+    int found = 0;
+    // The name comes first, but the kernel escapes line breaks in it. So it can't fake a line.
+    each_line(text, [&](std::string_view line) {
+        const auto key = take_until(line, ":");
+        const auto value = trim(line);
+        const auto number = [&] { return common::parse_decimal<std::uint32_t>(value).value_or(0); };
+        if (key == "Uid") {
+            found += read_numbers(value, rights.uids) ? 1 : 0;
+        } else if (key == "Gid") {
+            found += read_numbers(value, rights.gids) ? 1 : 0;
+        } else if (key == "Groups") {
+            for (auto rest = value; !rest.empty();) {
+                if (const auto group = common::parse_decimal<std::uint32_t>(take_word(rest))) {
+                    rights.groups.push_back(*group);
+                }
+            }
+        } else if (key == "CapEff") {
+            found += read_mask(value, rights.cap_effective) ? 1 : 0;
+        } else if (key == "CapPrm") {
+            found += read_mask(value, rights.cap_permitted) ? 1 : 0;
+        } else if (key == "CapInh") {
+            found += read_mask(value, rights.cap_inheritable) ? 1 : 0;
+        } else if (key == "CapBnd") {
+            found += read_mask(value, rights.cap_bounding) ? 1 : 0;
+        } else if (key == "CapAmb") {
+            found += read_mask(value, rights.cap_ambient) ? 1 : 0;
+        } else if (key == "NoNewPrivs") {
+            rights.no_new_privs = value == "1";
+        } else if (key == "Seccomp") {
+            rights.seccomp = value == "0"   ? proto::SeccompMode::None
+                             : value == "1" ? proto::SeccompMode::Strict
+                                            : proto::SeccompMode::Filter;
+        } else if (key == "Seccomp_filters") {
+            rights.seccomp_filters = number();
+        } else if (key == "TracerPid") {
+            status.tracer = number();
+        } else if (key == "Tgid") {
+            status.pid = number();
+        }
+    });
+    constexpr int kRequired = 7;
+    return found == kRequired ? std::optional{std::move(status)} : std::nullopt;
+}
+
+std::vector<std::uint32_t> parse_id_map(std::string_view text) {
+    std::vector<std::uint32_t> map;
+    each_line(text, [&](std::string_view line) {
+        std::array<std::uint32_t, 3> range{};
+        if (read_numbers(line, range)) {
+            map.insert(map.end(), range.begin(), range.end());
+        }
+    });
+    static const std::vector<std::uint32_t> all_the_same{0, 0, 0xffffffff};
+    return map == all_the_same ? std::vector<std::uint32_t>{} : map;
+}
+
+std::optional<std::uint32_t> parse_namespace(std::string_view target) {
+    const auto open = target.find('[');
+    if (open == std::string_view::npos || !target.ends_with(']')) {
+        return std::nullopt;
+    }
+    return common::parse_decimal<std::uint32_t>(target.substr(open + 1, target.size() - open - 2));
 }
 
 } // namespace procpolis::sources

@@ -449,7 +449,8 @@ model::ProcessSighting process(std::uint32_t pid, std::uint32_t parent, double s
             .parent_pid = parent,
             .usage = {},
             .info = proto::ProcessInfo{.name = "p" + std::to_string(pid)},
-            .program = {}};
+            .program = {},
+            .tracer_pid = {}};
 }
 
 void pass(model::World& world, std::uint64_t read_ns,
@@ -498,6 +499,18 @@ TEST_CASE("World links processes to their parents and to the files they run") {
         const auto delta = world.take_delta();
         REQUIRE(delta.processes.size() == 1);
         CHECK(delta.processes[0].program == 0);
+    }
+    SECTION("a debugger that comes and goes") {
+        shell.tracer_pid = 11;
+        pass(world, 2, {process(1, 0), shell, child});
+        auto delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].tracer == known.at(11).id);
+        pass(world, 3, {process(1, 0), shell});
+        delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].tracer == 0);
+        CHECK(processes(world).at(10) == delta.processes[0]);
     }
     SECTION("a parent that ends, so that another process takes over its child") {
         pass(world, 2, {process(1, 0), process(11, 1)});

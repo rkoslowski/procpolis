@@ -77,6 +77,7 @@ void observe(std::span<const std::uint8_t> data) {
             if (next() % 2 == 1) {
                 process.info.emplace();
                 process.program = key();
+                process.tracer_pid = next() % 4U;
             }
             break;
         }

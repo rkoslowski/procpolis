@@ -75,14 +75,15 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
         };
         info = wire::CreateProcessInfo(fbb, process.info->flags, text(process.info->name),
                                        text(process.info->command), text(process.info->exe),
-                                       text(process.info->cwd), text(process.info->root));
+                                       text(process.info->cwd), text(process.info->root),
+                                       proto::create_rights(fbb, process.info->rights));
     }
     const auto program = to_wire(process.program.value_or(model::FileKey{}));
     const proto::Usage& usage = process.usage;
     return wire::CreateProcessSighting(fbb, process.pid, process.started, process.parent_pid,
                                        usage.user, usage.system, usage.memory, usage.threads,
                                        static_cast<std::uint8_t>(usage.state), info,
-                                       process.program ? &program : nullptr);
+                                       process.program ? &program : nullptr, process.tracer_pid);
 }
 
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
@@ -194,7 +195,8 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                                              .threads = table.threads(),
                                              .state = static_cast<char>(table.state())},
                                    .info = std::nullopt,
-                                   .program = std::nullopt};
+                                   .program = std::nullopt,
+                                   .tracer_pid = table.tracer_pid()};
     if (const wire::ProcessInfo* info = table.info()) {
         process.info = {.flags = info->flags(),
                         .name = std::string{proto::read_bytes(info->name())},
@@ -202,6 +204,12 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                         .exe = std::string{proto::read_bytes(info->exe())},
                         .cwd = std::string{proto::read_bytes(info->cwd())},
                         .root = std::string{proto::read_bytes(info->root())}};
+        if (info->rights() != nullptr) {
+            process.info->rights = proto::read_rights(*info->rights());
+            if (!process.info->rights) {
+                return std::nullopt;
+            }
+        }
     }
     if (table.program() != nullptr) {
         process.program = from_wire(table.program());

@@ -3,6 +3,7 @@
 #include <procpolis/proto/procpolis_generated.h>
 #include <procpolis/proto/schema_hash.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -121,6 +122,30 @@ struct Facts {
     bool operator==(const Facts&) const = default;
 };
 
+/// cgroup, ipc, mnt, net, pid, time, user, uts.
+inline constexpr std::size_t kNamespaceKinds = 8;
+
+/// What a process may do (schema: Rights).
+struct ProcessRights {
+    std::array<std::uint32_t, 4> uids{};
+    std::array<std::uint32_t, 4> gids{};
+    std::vector<std::uint32_t> groups;
+    std::uint64_t cap_effective{};
+    std::uint64_t cap_permitted{};
+    std::uint64_t cap_inheritable{};
+    std::uint64_t cap_bounding{};
+    std::uint64_t cap_ambient{};
+    bool no_new_privs{};
+    SeccompMode seccomp{};
+    std::uint32_t seccomp_filters{};
+    std::string label;
+    std::vector<std::uint32_t> namespaces;
+    std::vector<std::uint32_t> uid_map;
+    std::vector<std::uint32_t> gid_map;
+
+    bool operator==(const ProcessRights&) const = default;
+};
+
 /// What hardly changes while a process runs (schema: Process). The strings are raw bytes.
 struct ProcessInfo {
     ProcessFlags flags{};
@@ -130,6 +155,7 @@ struct ProcessInfo {
     std::string exe{};
     std::string cwd{};
     std::string root{};
+    std::optional<ProcessRights> rights{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessInfo&) const = default;
@@ -143,6 +169,7 @@ struct ProcessEntity {
     std::uint32_t pid{};
     double started{};
     ProcessInfo info;
+    std::uint32_t tracer{};
 
     bool operator==(const ProcessEntity&) const = default;
 };

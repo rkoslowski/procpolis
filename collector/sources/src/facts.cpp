@@ -2,6 +2,7 @@
 
 #include "kernel_facts.hpp"
 #include "repeat.hpp"
+#include "user_facts.hpp"
 
 #include <unistd.h>
 
@@ -261,6 +262,8 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "boot entries", .read = read_boot_entries},
         FactReader{.group = "processors", .read = read_processors},
         FactReader{.group = "power", .read = read_power},
+        FactReader{.group = "users", .read = read_users},
+        FactReader{.group = "groups", .read = read_groups},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
     };
