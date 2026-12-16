@@ -17,7 +17,6 @@
 #include <vector>
 
 using namespace procpolis;
-namespace fs = std::filesystem;
 
 namespace {
 

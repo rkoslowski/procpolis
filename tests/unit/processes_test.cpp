@@ -3,6 +3,7 @@
 #include <procpolis/sources/processes.hpp>
 
 #include "fake_system.hpp"
+#include "must.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -38,14 +39,7 @@ std::string stat_line(std::uint32_t pid, std::string_view name, std::uint64_t st
 
 constexpr std::uint32_t kKernelThread = 0x00200000 | 0x40;
 
-/// What is in an optional or an expected. Fails the test if there is nothing.
-template <typename Maybe>
-auto must(Maybe maybe) {
-    if (!maybe) {
-        throw std::logic_error{"there is nothing"};
-    }
-    return *std::move(maybe);
-}
+using test::must;
 
 sources::ProcessStat parse(std::string_view text) {
     return must(parse_process_stat(text));

@@ -1,5 +1,6 @@
 #include <procpolis/model/world.hpp>
 
+#include "must.hpp"
 #include "world_paths.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,7 @@
 namespace model = procpolis::model;
 namespace proto = procpolis::proto;
 using procpolis::test::Client;
+using procpolis::test::must;
 
 namespace {
 
@@ -536,19 +538,18 @@ TEST_CASE("World sends only what changed about processes, but every pass") {
     pass(world, 2, {busy, idle, unknown});
     auto delta = world.take_delta();
     CHECK(delta.processes.empty());
-    REQUIRE(delta.usage.has_value());
-    CHECK(delta.usage->read_ns == 2);
-    REQUIRE(delta.usage->entries.size() == 1);
-    CHECK(delta.usage->entries[0].usage.user == 0.5);
+    const auto usage = must(delta.usage);
+    CHECK(usage.read_ns == 2);
+    REQUIRE(usage.entries.size() == 1);
+    CHECK(usage.entries[0].usage.user == 0.5);
     CHECK(processes(world).at(10).info.name == "p10");
-    CHECK(world.snapshot().usage->entries.size() == 2);
+    CHECK(must(world.snapshot().usage).entries.size() == 2);
 
     // Nothing was used: a client has to hear that, or its processes stay busy forever.
     pass(world, 3, {busy, idle});
     CHECK(world.has_changes());
     delta = world.take_delta();
-    REQUIRE(delta.usage.has_value());
-    CHECK(delta.usage->entries.empty());
+    CHECK(must(delta.usage).entries.empty());
 
     // One that nobody has heard of ends in silence.
     pass(world, 4, {busy, idle, process(13, 0)});
