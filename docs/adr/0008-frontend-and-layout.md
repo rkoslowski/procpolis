@@ -1,7 +1,7 @@
 # 8. Frontend: plain Three.js + TypeScript + Vite; layout computed in the browser
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0016](0016-every-fact-has-a-place.md) adds quarters for what isn't a file
 
 ## Context
 

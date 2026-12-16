@@ -26,6 +26,8 @@ Three observations on the development machine shape the design:
   A group with counters is sent every time, so that a rate can drop to zero.
 - **The collector doesn't judge.** Whether `kptr_restrict = 0` is a weakness is an opinion that may change. A
   recording holds the value; the browser holds the opinion.
+- **What only identifies the machine is not read**: serial numbers (of batteries and disks), the machine ID, the
+  host name. They say nothing about the state of the system.
 - **Two threads of their own**, one for the values that change all the time (every second), one for
   settings and sensors (every 10 seconds). A slow sensor then delays neither the processor load nor the
   files. They are plain `std::jthread`s that sleep on a condition variable with a `stop_token`.

@@ -65,12 +65,12 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Disk usage | M1 ride | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang |
 | Block devices | T7 | | |
 | btrfs subvolumes and snapshots | T7 | | |
-| ostree / composefs deployments | M2 | | |
+| ostree / composefs deployments | M2 | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | T5 | | "Lit windows" |
 | File change events | M1 | yes | inotify; fanotify after v1 |
 | Live file I/O | T4 | | |
 | File locks | M3 ride | | |
-| Swap | M2 ride | | City vitals |
+| Swap | M2 ride | yes | Reservoir |
 | Volatile dirs | M1 ride | yes | tmpfs from mountinfo |
 | Hidden files and dirs | M1 ride | yes | A lens, no collector work |
 
@@ -109,7 +109,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| System totals | M2 ride | | City vitals |
+| System totals | M2 ride | yes | Reservoir: how much is used for what |
 | Per-process usage | M3 ride | | RSS first; PSS later |
 | Memory map | T5 | | |
 | Shared libraries | T5 | | Shared-library tunnels |
@@ -121,14 +121,14 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Buddy allocator | T5 | | |
 | Zones and NUMA nodes | Out | | One NUMA node on the target machine |
 | Slab caches | T5 | | |
-| Huge pages and THP | M2 ride | | |
+| Huge pages and THP | M2 ride | yes | Reservoir; the mode is at the keep |
 | KSM | Out | | Normally inactive on Fedora desktops |
-| Paging activity | M2 ride | | |
+| Paging activity | M2 ride | yes | Reservoir, the pumps |
 | Page faults live | T4 | | |
-| zram and swap | M2 ride | | |
-| Memory pressure | M2 ride | | |
+| zram and swap | M2 ride | yes | Reservoir: stored, compressed, and the memory it takes |
+| Memory pressure | M2 ride | yes | Power station, the control room |
 | OOM kills | T4 | | |
-| Kernel memory | M2 ride | | |
+| Kernel memory | M2 ride | yes | Reservoir, one tank |
 
 ## systemd, services and boot (v1 3, later 11, out 4)
 
@@ -148,8 +148,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | logind sessions, seats, users | T3 | | |
 | Other systemd daemons | Out | | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | T3 | | |
-| Boot entries and kernel cmdline | M2 ride | | Citadel facts |
-| Secure Boot state | M2 ride | | Citadel facts |
+| Boot entries and kernel cmdline | M2 ride | yes | Shipyard; the command line is at the keep |
+| Secure Boot state | M2 ride | yes | Citadel, the wall. Explained and judged, like all protections |
 | TPM measured boot | Out | | Root-only hashes with no visual meaning |
 | initramfs | Out | | An offline archive, not live state |
 
@@ -195,21 +195,21 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | sudo and polkit rules | T1 | | |
 | Process credentials | M3 ride | | |
 | Process capabilities | M3 ride | | |
-| SELinux mode and policy | M2 ride | | Mode in v1; policy and booleans in T1 |
+| SELinux mode and policy | M2 ride | yes | Mode in v1; policy and booleans in T1 |
 | SELinux process domains | M3 ride | | |
 | SELinux file labels | T1 | | |
 | SELinux denials live | T1 | | Audit netlink; the attack-chain video |
 | seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along |
-| Active LSMs | M2 ride | | Citadel facts |
-| Yama ptrace scope | M2 ride | | Citadel facts |
-| Kernel lockdown | M2 ride | | Citadel facts |
-| Hardening sysctls | M2 ride | | Citadel facts |
+| Active LSMs | M2 ride | yes | Citadel, the guards, in the order in which they are asked |
+| Yama ptrace scope | M2 ride | yes | Citadel, the wall |
+| Kernel lockdown | M2 ride | yes | Citadel, the wall |
+| Hardening sysctls | M2 ride | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
 | Audit subsystem | T1 | | |
 | Kernel keyrings | T1 | | |
 | Module signing and IMA/EVM | T1 | | |
 | Firewall | T1 | | |
 | Listening attack surface | M5 | | |
-| CPU vulnerability mitigations | M2 ride | | Citadel facts |
+| CPU vulnerability mitigations | M2 ride | yes | Citadel, the shields |
 | Portal permissions | T3 | | |
 | Input device readers | T1 | | |
 | Secret service | Out | | Privacy, little value |
@@ -264,12 +264,12 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Version and build config | M2 ride | | Citadel facts |
-| Loaded modules | M2 ride | | Annexes; signed or not |
-| Taint flags | M2 ride | | |
+| Version and build config | M2 ride | yes | Citadel, the keep and the build options: those that protect or explain the kernel, not all of them |
+| Loaded modules | M2 ride | yes | Citadel: size, users, signed or not |
+| Taint flags | M2 ride | yes | Citadel, the keep: every reason in words |
 | Syscall gates | M4 | | Stretch |
-| Interrupts | M2 ride | | City vitals |
-| Softirqs | M2 ride | | City vitals |
+| Interrupts | M2 ride | yes | Bell tower: per device and per processor, but not which device rings which processor |
+| Softirqs | M2 ride | yes | Bell tower |
 | Kernel threads | M3 | | |
 | Workqueues | T4 | | |
 | Scheduler | T4 | | |
@@ -277,24 +277,24 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Kernel symbols | Out | | Security-sensitive addresses, no visual |
 | Loaded eBPF programs and maps | T1 | | |
 | Tracing infrastructure | Out | | A list of tracepoints; meta, not system state |
-| sysctl tunables | M2 ride | | Hardening subset; the full list later |
+| sysctl tunables | M2 ride | yes | Hardening subset; the full list later |
 | Kernel log | T3 | | News ticker |
 | Crashes and oopses | T7 | | pstore |
-| Livepatches | M2 ride | | |
+| Livepatches | M2 ride | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out | | Since kernel 5.18 there is no entropy count worth showing |
-| Kernel memory use | M2 ride | | |
+| Kernel memory use | M2 ride | yes | Reservoir. Sums only: the list of slab caches needs root (T5) |
 | Loaded firmware | T7 | | |
 
 ## Hardware and devices (v1 4, later 14, out 3)
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| CPU topology | M2 ride | | City vitals |
-| CPU frequency and idle states | M2 ride | | City vitals |
+| CPU topology | M2 ride | yes | Power station: threads of one core stand side by side |
+| CPU frequency and idle states | M2 ride | yes | Power station |
 | CPU caches | T7 | | |
 | Hardware counters | T7 | | |
-| Temperatures and fans | M2 ride | | Drives haze and lighting |
-| Power and battery | M2 ride | | |
+| Temperatures and fans | M2 ride | yes | Weather station. Haze and lighting come with the visual pass (M6) |
+| Power and battery | M2 ride | yes | Weather station |
 | Energy use | T7 | | |
 | GPU | T7 | | |
 | PCI tree | T7 | | |
@@ -315,8 +315,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Uptime and load average | M2 ride | | City vitals |
-| Pressure stall info | M2 ride | | City vitals |
+| Uptime and load average | M2 ride | yes | Power station, the load tower |
+| Pressure stall info | M2 ride | yes | Power station, the control room |
 | Clocks and time sync | T3 | | |
 | Journal | T3 | | |
 | Journal live stream | T3 | | |
