@@ -28,6 +28,7 @@ describe('checkSetting', () => {
   it('does not judge trade-offs, hidden values and what it does not know', () => {
     expect(mark('user.max_user_namespaces', 0)).toBe('info');
     expect(mark('kernel.modules_disabled', 0)).toBe('info');
+    expect(mark('kernel.kexec_load_disabled', 0)).toBe('info'); // kdump needs it
     expect(mark('kernel.dmesg_restrict', 'readable only by root')).toBe('info');
     expect(checkSetting('kernel.new_thing', 1)).toBeNull();
     expect(checkSetting('constructor', 1)).toBeNull();
@@ -47,7 +48,9 @@ it('reads the words of the kernel about vulnerabilities', () => {
   expect(checkVulnerability('Vulnerable: No microcode').mark).toBe('weak');
   // Protected in one way and open in another.
   expect(checkVulnerability('Mitigation: PTI; SMT vulnerable').mark).toBe('weak');
+  expect(checkVulnerability('KVM: Mitigation: VMX disabled').mark).toBe('good');
   expect(checkVulnerability('Unknown: Dependent on hypervisor status').mark).toBe('info');
+  expect(checkVulnerability('Unknown: No mitigations').mark).toBe('info');
 });
 
 describe('taint', () => {

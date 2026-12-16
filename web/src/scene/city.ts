@@ -106,6 +106,7 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
+    this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
       this.resize();

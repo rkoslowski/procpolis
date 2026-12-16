@@ -98,7 +98,7 @@ const SETTINGS = table<Rule>({
   'kernel.kexec_load_disabled': {
     about:
       'Whether it is forbidden to start another kernel without a restart, and so past the checks of the firmware. Recording a crash of the kernel (kdump) needs 0.',
-    judge: atLeast(1),
+    judge: betterIf(1),
   },
   'kernel.modules_disabled': {
     about:
@@ -256,12 +256,18 @@ export function checkVulnerability(state: Value): Check {
   return {
     about:
       'A hole in the design of processors. The kernel knows whether this one is affected and what it does about it.',
-    mark: /vulnerable/i.test(text)
-      ? 'weak'
-      : /^not affected|mitigation/i.test(text)
-        ? 'good'
-        : 'info',
+    mark: markVulnerability(text),
   };
+}
+
+function markVulnerability(text: string): Mark {
+  if (/vulnerable/i.test(text)) {
+    return 'weak'; // also "Mitigation: ...; SMT vulnerable"
+  }
+  if (/^unknown/i.test(text)) {
+    return 'info'; // also "Unknown: No mitigations"
+  }
+  return /not affected|mitigation/i.test(text) ? 'good' : 'info';
 }
 
 /** The bits of /proc/sys/kernel/tainted, from bit 0 on. */
