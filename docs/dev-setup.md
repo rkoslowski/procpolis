@@ -66,6 +66,17 @@ reports whether it could list and read `/proc/1/fd`. The results are in
 
 ## Privileged runs (from M3)
 
-`just sensor-up` installs the sensor to `/usr/local/libexec/procpolis/` (sudo, SELinux label
-`usr_t`) and starts it as a transient systemd unit with only the capabilities the current
-milestone needs. `just sensor-down` stops it; `journalctl -u procpolis-sensor-dev` shows its log.
+Without rights, the city lacks much: the programs of other users, their open files, folders that only
+root may read. `just sensor-up` (sudo) installs the sensor as a service that may see them:
+
+- It copies the sensor to `/usr/local/libexec/procpolis/`, because SELinux doesn't let systemd start
+  programs from a home directory, and
+  [the unit](../deploy/systemd/procpolis-sensor.service) to `/run/systemd/system/`, where it is gone
+  after a restart of the system.
+- `just run`, `run-dev` and `record` use that sensor as long as it runs. The server still runs with your
+  rights, without sudo.
+- After a change of the sensor or the schema, run `just sensor-up` again.
+- `just sensor-down` stops and removes it; `journalctl -u procpolis-sensor` shows its log.
+
+While it runs, every program of yours can connect to it and see what it sees
+([ADR 0019](adr/0019-the-view-of-pid-1.md)).

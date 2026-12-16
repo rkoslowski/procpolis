@@ -17,8 +17,8 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 - **Build, test, lint, Node**: inside the Fedora 44 distrobox `procpolis` (`containers/`).
   From the host, `just` recipes enter the box themselves. Never install toolchains on the host.
 - **Running the collector**: on the host. The box sees its own `/usr`, and its root is not host root.
-- **Privileged runs** (from M3): only through `just sensor-up` (transient systemd unit, minimal
-  capabilities). Never run the server, the frontend or a build as root.
+- **Privileged runs** (from M3): only through `just sensor-up` (`deploy/systemd/`, minimal
+  capabilities, ADR 0019). Never run the server, the frontend or a build as root.
 
 ## Commands
 
@@ -31,6 +31,7 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 | `just web-install` / `just web-test` | Install web dependencies from the lockfile; run Vitest |
 | `just web-dev` + `just run-dev` | Vite dev server, plus the server admitting the Vite origin |
 | `just run` | Build the web app and run sensor and server on the host |
+| `just sensor-up` / `just sensor-down` | Sensor as a service that may see everything; `just run` then uses it (host, sudo) |
 | `just record` / `just inspect <file>` | `just run` that also records to `recordings/`; check a recording |
 | `just golden-update` | Rewrite `tests/fixtures/small.txt` after a schema change (never `small.ppr`) |
 | `just fmt` / `just lint` | Format; run clang-tidy, ESLint and tsc |

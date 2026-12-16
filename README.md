@@ -26,8 +26,8 @@ everything else will go.
 M3 is in progress. Every process is a figure on the roof of its program: the more memory it uses, the taller, and
 the busier, the redder. Kernel threads are the staff of the citadel, and programs without a building, such as those in
 containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
-server that can't open any file. Next, the sensor gets the rights to see everything; then come users, rights, control
-groups and sandboxes.
+server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything. Next come users,
+rights, control groups and sandboxes.
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
 
