@@ -99,20 +99,20 @@ open_roots(std::span<const std::filesystem::path> paths) {
     return roots;
 }
 
-FsSource::FsSource(std::vector<FsRoot> roots, Sink sink)
-    : roots_{std::move(roots)}, sink_{std::move(sink)},
+common::Result<FileKey> key_of_file(const std::filesystem::path& path) {
+    const UniqueFd fd{::open(path.c_str(), O_PATH | O_CLOEXEC)};
+    if (!fd) {
+        return common::fail_errno();
+    }
+    return read_stat(fd.get(), "").transform([](const Stat& stat) { return stat.key; });
+}
+
+FsSource::FsSource(std::vector<FsRoot> roots, Sink sink, FileKeys excluded)
+    : roots_{std::move(roots)}, sink_{std::move(sink)}, excluded_{std::move(excluded)},
       inotify_{::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)}, max_watched_{max_watched_directories()} {
     if (!inotify_) {
         throw std::system_error{common::last_os_error(), "inotify_init1"};
     }
-}
-
-void FsSource::ignore(int fd) {
-    const auto stat = read_stat(fd, "");
-    if (!stat) {
-        throw std::system_error{stat.error(), "statx"};
-    }
-    ignored_ = stat->key;
 }
 
 ScanStats FsSource::scan(const std::stop_token& stop) {
@@ -210,7 +210,7 @@ void FsSource::visit_one(const Pending& dir, Depth depth, model::Batch& batch, S
             listing.unreadable |= is_permission_error(stat.error());
             continue;
         }
-        if (stat->key == ignored_) {
+        if (excluded_.contains(stat->key)) {
             continue;
         }
         if (is_directory(*stat)) {
@@ -367,7 +367,7 @@ bool FsSource::read_events(Hints& hints) {
 void FsSource::look_again(const Hints& hints) {
     model::Batch batch;
     std::vector<Pending> unknown;
-    boost::unordered_flat_set<FileKey> touched;
+    FileKeys touched;
     for (const auto& [wd, name] : hints) {
         const auto watch = key_by_wd_.find(wd);
         if (watch == key_by_wd_.end()) {
@@ -380,7 +380,7 @@ void FsSource::look_again(const Hints& hints) {
             continue;
         }
         auto stat = read_stat(dir.fd.get(), name);
-        if (stat && stat->key == ignored_) {
+        if (stat && excluded_.contains(stat->key)) {
             stat = std::unexpected{std::make_error_code(std::errc::no_such_file_or_directory)};
         }
         if (!stat && !is_gone(stat.error())) {

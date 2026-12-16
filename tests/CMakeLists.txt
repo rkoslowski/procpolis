@@ -9,6 +9,7 @@ target_compile_options(procpolis_test_support INTERFACE
 
 add_executable(procpolis_unit_tests
     unit/capabilities_test.cpp
+    unit/confinement_test.cpp
     unit/fact_parsers_test.cpp
     unit/facts_test.cpp
     unit/files_test.cpp
@@ -30,15 +31,20 @@ add_executable(procpolis_unit_tests
     unit/unique_fd_test.cpp
     unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis::sources procpolis::record procpolis::ipc
+    procpolis::server_lib procpolis::sensor_lib procpolis::record
     procpolis_test_support Catch2::Catch2WithMain)
 target_compile_definitions(procpolis_unit_tests PRIVATE
     PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
-# End-to-end: a real server on an ephemeral port, driven by a synchronous Beast client.
-add_executable(procpolis_e2e_tests e2e/server_test.cpp)
+# End-to-end: a real server on an ephemeral port, driven by a synchronous Beast client, and the
+# programs themselves.
+add_executable(procpolis_e2e_tests e2e/sensor_test.cpp e2e/server_test.cpp)
 target_link_libraries(procpolis_e2e_tests PRIVATE
-    procpolis::server_lib procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
+    procpolis::server_lib procpolis::sensor_lib procpolis_test_support Catch2::Catch2WithMain)
+target_compile_definitions(procpolis_e2e_tests PRIVATE
+    PROCPOLIS_SENSOR="$<TARGET_FILE:procpolis-sensor>"
+    PROCPOLIS_SERVER="$<TARGET_FILE:procpolis-server>")
+add_dependencies(procpolis_e2e_tests procpolis-sensor procpolis-server)
 
 # PRE_TEST: list the test cases when ctest runs, not at build time. Discovery at build time
 # would run every sanitizer build's binary once more during the build.

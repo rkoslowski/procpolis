@@ -19,21 +19,23 @@ constexpr std::chrono::milliseconds kTick{33};
 
 WorldStream::WorldStream(asio::io_context& ioc) : ioc_{ioc}, timer_{ioc} {}
 
-void WorldStream::post(model::Batch batch) {
-    asio::post(ioc_, [this, batch = std::move(batch)]() mutable {
-        world_.apply(std::move(batch));
-        if (tick_scheduled_ || !world_.has_changes()) {
-            return;
+void WorldStream::apply(model::Batch batch) {
+    world_.apply(std::move(batch));
+    if (tick_scheduled_ || !world_.has_changes()) {
+        return;
+    }
+    tick_scheduled_ = true;
+    timer_.expires_after(kTick);
+    timer_.async_wait([this](const boost::system::error_code& error) {
+        if (!error) {
+            tick_scheduled_ = false;
+            publish();
         }
-        tick_scheduled_ = true;
-        timer_.expires_after(kTick);
-        timer_.async_wait([this](const boost::system::error_code& error) {
-            if (!error) {
-                tick_scheduled_ = false;
-                publish();
-            }
-        });
     });
+}
+
+void WorldStream::post(model::Batch batch) {
+    asio::post(ioc_, [this, batch = std::move(batch)]() mutable { apply(std::move(batch)); });
 }
 
 void WorldStream::subscribe(std::shared_ptr<Outbox> outbox) {

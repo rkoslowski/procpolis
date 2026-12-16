@@ -1,11 +1,14 @@
 // procpolis-server: serves the web app and streams the world model over a WebSocket.
 //
-// The roots are scanned at startup and followed from then on. The access URL with the token is
+// It knows nothing about the system but what procpolis-sensor tells it, and can't find out: before
+// it listens to anybody, it gives up its rights (ADR 0018). The access URL with the token is
 // printed once to stdout, which is the terminal of the person who started the server; logs go to
 // stderr and never contain the token.
 
+#include <procpolis/server/confinement.hpp>
 #include <procpolis/server/options.hpp>
 #include <procpolis/server/recorder.hpp>
+#include <procpolis/server/sensor_link.hpp>
 #include <procpolis/server/server.hpp>
 #include <procpolis/server/world_stream.hpp>
 
@@ -13,17 +16,12 @@
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/token.hpp>
 #include <procpolis/record/snapshot.hpp>
-#include <procpolis/sources/facts.hpp>
-#include <procpolis/sources/fs_source.hpp>
-#include <procpolis/sources/mounts.hpp>
-#include <procpolis/sources/processes.hpp>
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/asio/signal_set.hpp>
-
-#include <sys/resource.h>
 
 #include <chrono>
 #include <csignal>
@@ -31,12 +29,11 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
-#include <functional>
 #include <mutex>
 #include <optional>
 #include <print>
 #include <span>
-#include <stop_token>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -56,47 +53,8 @@ std::optional<std::filesystem::path> token_path() {
     return std::filesystem::path{runtime_dir} / "procpolis" / "token";
 }
 
-/// Lets the process open as many descriptors as the administrator allows: following a directory
-/// takes one. The default is 1024 on most systems, kept low only for programs that use select().
-void raise_descriptor_limit() {
-    rlimit limit{};
-    if (::getrlimit(RLIMIT_NOFILE, &limit) == 0) {
-        limit.rlim_cur = limit.rlim_max;
-        ::setrlimit(RLIMIT_NOFILE, &limit); // best effort: with less, less of the city is live
-    }
-}
-
-/// How often facts are read (ADR 0015).
-constexpr std::chrono::seconds kVitalInterval{1};
-constexpr std::chrono::seconds kSlowInterval{10};
-/// How often all processes are looked at (ADR 0017).
-constexpr std::chrono::milliseconds kProcessInterval{500};
-
-void rethrow(const std::exception_ptr& error) {
-    if (error) {
-        std::rethrow_exception(error);
-    }
-}
-
-/// Reads mounts and files once, calls `on_scanned`, then follows changes until `loop` is stopped.
-void run_sources(sources::MountSource& mounts, sources::FsSource& source,
-                 boost::asio::io_context& loop, const std::function<void()>& on_scanned,
-                 const std::stop_token& stop) {
-    mounts.read();
-    boost::asio::co_spawn(loop, mounts.follow(), rethrow);
-    boost::asio::co_spawn(loop, mounts.refresh(), rethrow);
-
-    const auto start = std::chrono::steady_clock::now();
-    const auto stats = source.scan(stop);
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - start);
-    // Counts only, no paths: they are personal data (CLAUDE.md).
-    common::log_info("scanned {} directories in {} ms ({} without permission, {} failed)",
-                     stats.directories, elapsed.count(), stats.unreadable, stats.failed);
-    on_scanned();
-    boost::asio::co_spawn(loop, source.follow(), rethrow);
-    loop.run();
-}
+/// How long to wait for a sensor that was started together with us, and for its first words.
+constexpr std::chrono::seconds kSensorPatience{5};
 
 int run(std::span<const std::string_view> args) {
     auto options = server::parse_options(args);
@@ -127,23 +85,18 @@ int run(std::span<const std::string_view> args) {
         common::log_info("no --web-root given: only the WebSocket is served");
     }
 
-    auto roots = sources::open_roots(options->roots);
-    if (!roots) {
-        std::println(stderr, "procpolis-server: --root {}", roots.error());
-        return 2;
+    auto sensor = server::connect_to_sensor(options->sensor, kSensorPatience);
+    if (!sensor) {
+        std::println(stderr, "procpolis-server: no sensor at {}: {}", options->sensor.string(),
+                     sensor.error().message());
+        return 1;
     }
-    raise_descriptor_limit();
 
-    // One thread each for the network, the world model, the filesystem (ADR 0005, ADR 0013) and the
-    // processes (ADR 0017), and two for facts (ADR 0015).
-    // They share nothing and talk only by posting work to each other's io_context.
+    // One thread each for the network, the world model and the recording (ADR 0005). They share
+    // nothing and talk only by posting work to each other's io_context.
     boost::asio::io_context model_loop{1};
-    boost::asio::io_context fs_loop{1};
     server::WorldStream stream{model_loop};
-    const auto sink = [&](model::Batch batch) { stream.post(std::move(batch)); };
-    sources::MountSource mounts{sink};
-    sources::FsSource source{std::move(*roots), sink};
-    const sources::SystemRoot system;
+    server::SensorLink link{model_loop, std::move(*sensor), stream};
 
     std::optional<server::Recorder> recorder;
     if (options->record) {
@@ -153,7 +106,6 @@ int run(std::span<const std::string_view> args) {
                          file.error().message());
             return 2;
         }
-        source.ignore(file->get());
         recorder.emplace(std::move(*file), stream);
     }
 
@@ -178,6 +130,15 @@ int run(std::span<const std::string_view> args) {
         }
     }
 
+    // Everything is open that will ever be needed. From here on, the world outside gets in.
+    const auto token_dir =
+        token_file.transform([](const std::filesystem::path& path) { return path.parent_path(); });
+    if (const auto confined = server::confine(token_dir); !confined) {
+        common::log_error("cannot give up the rights of the server: {}",
+                          confined.error().message());
+        return 1;
+    }
+
     common::log_info("listening on 127.0.0.1:{}", *port);
     if (!options->allow_origins.empty()) {
         common::log_info("development mode: extra WebSocket origins are allowed");
@@ -196,6 +157,7 @@ int run(std::span<const std::string_view> args) {
     // main loop and is thrown again from here.
     std::mutex failure_mutex;
     std::exception_ptr failure;
+    bool sensor_lost = false; // only for the thread of `ioc`
     const auto guarded = [&](const auto& work) {
         try {
             work();
@@ -220,30 +182,24 @@ int run(std::span<const std::string_view> args) {
                 recorder->start(); // only now, so that it begins with the whole city
             }
         };
-        std::jthread fs_thread{[&](const std::stop_token& stop) {
-            guarded([&] { run_sources(mounts, source, fs_loop, on_scanned, stop); });
-        }};
-        const auto follow = [&](auto readers, auto interval) {
-            return std::jthread{[&, readers, interval](const std::stop_token& stop) {
-                guarded([&] { sources::follow_facts(system, readers, interval, sink, stop); });
-            }};
+        const auto on_sensor_end = [&](const std::exception_ptr& error, std::string reason) {
+            if (error) {
+                std::rethrow_exception(error);
+            }
+            if (reason.empty()) {
+                return; // we hung up ourselves
+            }
+            boost::asio::post(ioc, [&, reason = std::move(reason)] {
+                common::log_error("{}", reason);
+                sensor_lost = true;
+                server.stop();
+                ioc.stop();
+            });
         };
-        std::jthread vital_thread = follow(sources::vital_facts(), kVitalInterval);
-        std::jthread slow_thread = follow(sources::slow_facts(), kSlowInterval);
-        std::jthread process_thread{[&](const std::stop_token& stop) {
-            guarded([&] { sources::follow_processes(system, kProcessInterval, sink, stop); });
-        }};
+        boost::asio::co_spawn(model_loop, link.follow(on_scanned, kSensorPatience), on_sensor_end);
         ioc.run();
         // In the direction of the data, so that everything seen so far is still recorded.
-        fs_thread.request_stop();
-        vital_thread.request_stop();
-        slow_thread.request_stop();
-        process_thread.request_stop();
-        fs_loop.stop();
-        fs_thread.join();
-        vital_thread.join();
-        slow_thread.join();
-        process_thread.join();
+        link.stop();
         if (recorder) {
             recorder->finish();
             record_thread.join();
@@ -262,7 +218,7 @@ int run(std::span<const std::string_view> args) {
         common::log_info("recording finished, state {:016x} (compare with procpolis-inspect)",
                          record::state_hash(stream.world().snapshot()));
     }
-    return 0;
+    return sensor_lost ? 1 : 0;
 }
 
 } // namespace

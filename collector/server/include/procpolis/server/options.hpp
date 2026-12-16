@@ -1,5 +1,7 @@
 #pragma once
 
+#include <procpolis/ipc/messages.hpp>
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -14,8 +16,8 @@ namespace procpolis::server {
 struct Options {
     std::uint16_t port{7407};
     std::optional<std::filesystem::path> web_root;
-    /// Directory trees to show. At least one, unless `help` is set.
-    std::vector<std::filesystem::path> roots;
+    /// Where the sensor waits for us.
+    std::filesystem::path sensor{ipc::kSystemSocket};
     std::vector<std::string> allow_origins;
     /// A new file for the recording (ADR 0014).
     std::optional<std::filesystem::path> record;

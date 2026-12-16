@@ -1,5 +1,6 @@
 #pragma once
 
+#include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/model/observation.hpp>
 
@@ -38,6 +39,11 @@ struct FsRoot {
 [[nodiscard]] std::expected<std::vector<FsRoot>, std::string>
 open_roots(std::span<const std::filesystem::path> paths);
 
+using FileKeys = boost::unordered_flat_set<model::FileKey>;
+
+/// Which file or directory a path leads to at the moment.
+[[nodiscard]] common::Result<model::FileKey> key_of_file(const std::filesystem::path& path);
+
 struct ScanStats {
     std::size_t directories{};
     /// Directories that need more permissions than we have.
@@ -54,12 +60,10 @@ class FsSource {
 public:
     using Sink = std::function<void(model::Batch)>;
 
+    /// Treats what is in `excluded` as if it didn't exist. That is for our own recordings: each
+    /// change in them would be recorded, which changes them again.
     /// Throws std::system_error if the kernel refuses an inotify instance.
-    FsSource(std::vector<FsRoot> roots, Sink sink);
-
-    /// Treats the file behind `fd` as if it didn't exist. For our own recording: each change in it
-    /// would be recorded, which changes it again. Call it before scan(). Throws std::system_error.
-    void ignore(int fd);
+    FsSource(std::vector<FsRoot> roots, Sink sink, FileKeys excluded = {});
 
     /// Reads all roots and starts watching them. Blocks until done, or until `stop` is requested.
     /// Also recovers from lost events: directories that are watched already stay watched.
@@ -116,13 +120,13 @@ private:
     std::vector<FsRoot> roots_;
     Sink sink_;
     std::stop_token stop_;
-    std::optional<model::FileKey> ignored_;
+    FileKeys excluded_;
     common::UniqueFd inotify_;
     std::size_t max_watched_;
     // A node map: references to its elements survive insertions.
     boost::unordered_node_map<model::FileKey, Watched> watched_;
     boost::unordered_flat_map<int, model::FileKey> key_by_wd_;
-    boost::unordered_flat_set<model::FileKey> unwatched_;
+    FileKeys unwatched_;
     /// Directories that lost the name they were known by. They may have got another one.
     std::vector<model::FileKey> detached_;
     proto::Coverage coverage_;

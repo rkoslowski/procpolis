@@ -6,6 +6,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 in_box := "tools/dev/in-box"
 server := "build/release/collector/server/procpolis-server"
+sensor := "build/release/collector/sensor/procpolis-sensor"
 vite_origin := "http://127.0.0.1:5173"
 # What the city shows: the system image, the folder this repository is in, and shared memory.
 roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
@@ -52,13 +53,23 @@ web-build: gen
 web-dev: gen
     {{ in_box }} pnpm --dir web dev
 
-# Build everything (release) and run the server with the web app (host only)
-run *args: (build "release") web-build
-    {{ server }} {{ roots }} --web-root web/dist {{ args }}
+# Build everything (release) and run the city: a sensor and the server with the web app (host only)
+run *args: (build "release") web-build (_city "--web-root" "web/dist" args)
 
-# Run the server for `just web-dev`: admits the Vite origin (host only, development only)
-run-dev *args: (build "release")
-    {{ server }} {{ roots }} --allow-origin {{ vite_origin }} {{ args }}
+# The same for `just web-dev`: admits the Vite origin (host only, development only)
+run-dev *args: (build "release") (_city "--allow-origin" vite_origin args)
+
+# Run a sensor with your own rights, and the server as long as you like
+_city *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p recordings # or it can't be excluded
+    # A folder of its own, so that nothing is left over from before and several cities can run.
+    dir=$(mktemp -d "${XDG_RUNTIME_DIR:?}/procpolis-sensor.XXXXXX")
+    # In the background, bash makes it ignore Ctrl+C. So the server ends first, as it should.
+    {{ sensor }} {{ roots }} --exclude recordings --socket "$dir/sensor.sock" &
+    trap 'kill %1 2>/dev/null || true; rm -r "$dir"' EXIT
+    {{ server }} --sensor "$dir/sensor.sock" {{ args }}
 
 # Record the session to a new file in recordings/ (git-ignored) while running the server (host only)
 record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".ppr") args)

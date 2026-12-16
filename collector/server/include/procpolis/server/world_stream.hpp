@@ -14,13 +14,17 @@ namespace procpolis::server {
 
 /// Owns the world model and turns its changes into frames (ADR 0003, ADR 0005).
 ///
-/// Everything happens on the thread that runs `ioc`. The public functions (except world()) only
-/// post work there, so any thread may call them.
+/// Everything happens on the thread that runs `ioc`. The public functions (except apply() and
+/// world()) only post work there, so any thread may call them.
 class WorldStream {
 public:
     explicit WorldStream(boost::asio::io_context& ioc);
 
-    /// Applies observations. The next tick sends what they changed.
+    /// Applies observations. The next tick sends what they changed. Only for the thread that runs
+    /// `ioc`.
+    void apply(model::Batch batch);
+
+    /// The same for any other thread.
     void post(model::Batch batch);
 
     /// Sends the full state to `outbox`, and from then on every frame. Because one thread does

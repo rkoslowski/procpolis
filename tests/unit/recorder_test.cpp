@@ -142,9 +142,10 @@ TEST_CASE("A recording in a watched folder doesn't record itself") {
     REQUIRE(roots.has_value());
     asio::io_context fs_loop{1};
     server::WorldStream* stream = nullptr;
+    const auto own = procpolis::sources::key_of_file(dir / "self.ppr");
+    REQUIRE(own.has_value());
     procpolis::sources::FsSource source{
-        std::move(*roots), [&](model::Batch batch) { stream->post(std::move(batch)); }};
-    source.ignore(file->get());
+        std::move(*roots), [&](model::Batch batch) { stream->post(std::move(batch)); }, {*own}};
 
     Recording recording{std::move(*file)};
     stream = &recording.stream();

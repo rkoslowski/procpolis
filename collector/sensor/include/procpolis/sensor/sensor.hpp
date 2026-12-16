@@ -1,0 +1,40 @@
+#pragma once
+
+#include <procpolis/common/result.hpp>
+#include <procpolis/common/unique_fd.hpp>
+#include <procpolis/sources/fs_source.hpp>
+
+#include <sys/types.h>
+
+#include <expected>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace procpolis::sensor {
+
+/// The files to look at.
+struct Files {
+    std::vector<sources::FsRoot> roots;
+    sources::FileKeys excluded;
+};
+
+/// Opens everything that was named on the command line. Returns a message for the user.
+[[nodiscard]] std::expected<Files, std::string>
+open_files(std::span<const std::filesystem::path> roots,
+           std::span<const std::filesystem::path> excludes);
+
+/// Creates the socket on which the sensor waits. Everybody may knock: who gets in is decided in
+/// accept_server().
+[[nodiscard]] common::Result<common::UniqueFd> listen_at(const std::filesystem::path& path);
+
+/// Waits for a server that runs as `user`. Nobody can send anything through the connection that it
+/// returns, only receive. Throws std::system_error if the socket is broken.
+[[nodiscard]] common::UniqueFd accept_server(int listener, uid_t user);
+
+/// Sends everything that is to be seen, and then every change, until the server goes away. Throws
+/// what a source throws.
+void observe(int server, Files files);
+
+} // namespace procpolis::sensor
