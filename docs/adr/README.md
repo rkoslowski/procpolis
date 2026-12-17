@@ -21,5 +21,8 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0014](0014-recordings.md) | Recordings: the stream of a client, written to a file | Accepted |
 | [0015](0015-facts.md) | Facts: what isn't a file travels in groups | Accepted |
 | [0016](0016-every-fact-has-a-place.md) | Every fact has a place in the city | Accepted |
+| [0017](0017-processes.md) | Processes: entities that are read again and again | Accepted |
+| [0018](0018-sensor-link.md) | The sensor talks, the server only listens | Accepted, amends 0002 |
+| [0019](0019-the-view-of-pid-1.md) | The privileged sensor looks with the eyes of PID 1 | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

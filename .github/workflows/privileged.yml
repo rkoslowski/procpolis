@@ -1,0 +1,46 @@
+name: privileged
+
+# Runs the sensor as the service that `just sensor-up` installs, with its real user, rights and
+# protections (ADR 0019). That needs a systemd, so this job is not in a container like the others: it
+# starts one itself. It also shows that the sensor works on a kernel that isn't Fedora's.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [collector/**, schema/**, deploy/**, tests/service/**, CMake*, .github/workflows/privileged.yml]
+
+permissions: {}
+
+concurrency:
+  group: privileged-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+
+  service:
+    name: the sensor as a service
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PROCPOLIS_IMAGE: ${{ needs.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the registry of the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+      - name: Build
+        run: podman run --rm --volume "$PWD:/src" --workdir /src "$PROCPOLIS_IMAGE" just build release
+      - run: tests/service/run.sh

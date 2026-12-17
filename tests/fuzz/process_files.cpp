@@ -1,0 +1,23 @@
+// libFuzzer target: the parsers of files in /proc/PID. Every process chooses its own name, so part
+// of them is written by whoever wants to. Build with `cmake --preset fuzz`, run with `just fuzz
+// process_files`.
+
+#include <procpolis/sources/process_parsers.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <string_view>
+
+using namespace procpolis::sources;
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    const std::string_view text{reinterpret_cast<const char*>(data),
+                                size}; // NOLINT(*-reinterpret-cast)
+    if (const auto stat = parse_process_stat(text)) {
+        if (stat->state < 'A' || stat->state > 'z') {
+            std::abort();
+        }
+    }
+    return 0;
+}

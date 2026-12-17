@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Shade } from '../layout/civic';
 import { pickPlace, type CivicPlan, type Place } from '../layout/civic-layout';
 import type { Box, Ray } from '../layout/treemap';
+import { heat } from './heat';
 
 const GROUND = 0x141b33;
 const SECTION = 0x1e2847;
@@ -22,11 +23,6 @@ const FULL = 0.99;
 /** The bottom of an empty tank. Without any height, it would flicker and be drawn black. */
 const FLAT = 5e-4;
 const EMPTY: CivicPlan = { places: [], walls: [] };
-
-/** From a cool blue for 0 over yellow to red for 1. */
-function heat(color: THREE.Color, share: number): void {
-  color.setHSL(0.56 * (1 - share), 0.35 + 0.5 * share, 0.5);
-}
 
 /**
  * Draws the quarters (ADR 0016). Like the files, all of them are one unit cube drawn many times; the

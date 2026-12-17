@@ -1,0 +1,120 @@
+// What the sensor tells the server (ADR 0018): one model::Batch per message, sent as a size-prefixed
+// `Message` through a Unix socket.
+//
+// Both programs must be built from the same schema files, which the first message proves. So the
+// evolution rules of procpolis.fbs don't apply here: nothing ever reads an old message.
+
+include "procpolis.fbs";
+
+namespace procpolis.sensor;
+
+file_identifier "PPSE";
+
+/// Identifies an inode (model::FileKey).
+struct FileKey {
+  dev: ulong;
+  ino: ulong;
+  birth_ns: long;
+}
+
+/// What the kernel reports about an inode, without the parts that hardly any file has. A struct, not
+/// a table: every field is always there, and a struct then needs no list of which ones are.
+struct FileMeta {
+  kind: procpolis.proto.EntityKind;
+  attrs: procpolis.proto.FsAttrs;
+  mode: uint;
+  uid: uint;
+  gid: uint;
+  links: uint;
+  size: double;
+  allocated: double;
+  mtime: double;
+  inode: double;
+}
+
+struct Capabilities {
+  permitted: ulong;
+  inheritable: ulong;
+  root_uid: uint;
+  effective: bool;
+}
+
+/// One name in a directory, and the inode behind it.
+table Entry {
+  name: [ubyte];
+  key: FileKey;
+  meta: FileMeta;
+  /// Where a symlink points.
+  target: [ubyte];
+  capabilities: Capabilities;
+}
+
+table Sighting {
+  dir: FileKey;
+  entry: Entry;
+  gone: bool;
+}
+
+table Listing {
+  dir: FileKey;
+  /// Of the directory itself. Absent if it wasn't read again.
+  meta: FileMeta;
+  unreadable: bool;
+  entries: [Entry];
+}
+
+table ProcessInfo {
+  flags: procpolis.proto.ProcessFlags;
+  name: [ubyte];
+  command: [ubyte];
+  exe: [ubyte];
+  cwd: [ubyte];
+  root: [ubyte];
+}
+
+table ProcessSighting {
+  pid: uint;
+  started: double;
+  parent_pid: uint;
+  user: double;
+  system: double;
+  memory: double;
+  threads: uint;
+  state: ubyte;
+  /// Absent if it wasn't read in this pass.
+  info: ProcessInfo;
+  program: FileKey;
+}
+
+table ProcessPass {
+  read_ns: ulong;
+  processes: [ProcessSighting];
+}
+
+/// The first message.
+table Hello {
+  /// The first 64 bits of a SHA-256 over both schema files.
+  schema_hash: ulong;
+}
+
+/// Observations that belong together (model::Batch). What is absent was not looked at.
+table Batch {
+  roots: [Entry];
+  sightings: [Sighting];
+  listings: [Listing];
+  coverage: procpolis.proto.FsCoverage;
+  mounts: [procpolis.proto.Mount];
+  facts: [procpolis.proto.FactGroup];
+  processes: ProcessPass;
+}
+
+union Body {
+  Hello,
+  Batch,
+}
+
+table Message {
+  body: Body;
+}
+
+root_type Message;

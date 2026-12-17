@@ -31,7 +31,7 @@ constexpr std::string_view kUsage =
 
 struct Outcome {
     record::Summary summary;
-    record::Snapshot state;
+    proto::Snapshot state;
     std::size_t unread_bytes{};
     std::optional<record::ReplayError> error;
 };
@@ -50,9 +50,10 @@ void print_report(const Outcome& outcome, std::size_t file_bytes) {
     for (const proto::Facts& group : outcome.state.facts) {
         facts += group.entries.size();
     }
-    std::println("final state   {} files and folders, {} mounts, {} facts in {} groups",
-                 outcome.state.entities.size(), outcome.state.mounts.size(), facts,
-                 outcome.state.facts.size());
+    std::println(
+        "final state   {} files and folders, {} processes, {} mounts, {} facts in {} groups",
+        outcome.state.entities.size(), outcome.state.processes.size(), outcome.state.mounts.size(),
+        facts, outcome.state.facts.size());
     std::println("state         {:016x}", record::state_hash(outcome.state));
     if (seen.gaps > 0) {
         std::println("gaps          {}: the disk was too slow, so changes are missing", seen.gaps);

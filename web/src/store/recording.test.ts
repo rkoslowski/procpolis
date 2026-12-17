@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 
 import factsGolden from '../../../tests/fixtures/facts.txt?raw';
 import factsRecording from '../../../tests/fixtures/facts.ppr?inline';
+import processesGolden from '../../../tests/fixtures/processes.txt?raw';
+import processesRecording from '../../../tests/fixtures/processes.ppr?inline';
 import smallGolden from '../../../tests/fixtures/small.txt?raw';
 import smallRecording from '../../../tests/fixtures/small.ppr?inline';
 import { FrameFlags } from '../protocol/generated/procpolis/proto/frame-flags.js';
@@ -10,6 +12,7 @@ import { ChangeLog } from './changes';
 import { FactStore } from './facts';
 import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
+import { ProcessStore } from './processes';
 
 // The C++ replay and these stores read the same recordings and must end in the same state (ADR 0014).
 // The expected text comes from procpolis-inspect --canonical; see tests/unit/golden_test.cpp.
@@ -63,6 +66,7 @@ function canonical(
   coverage: Coverage,
   mounts: readonly Mount[],
   known: FactStore,
+  processes: ProcessStore,
 ): string {
   const lines = [
     `coverage scanning=${flag(coverage.scanning)} unwatched=${String(coverage.unwatched)}`,
@@ -107,12 +111,35 @@ function canonical(
             `${flag(caps.effective)}/${String(caps.rootUid)}`),
     );
   }
+  const running = [...processes.byId.values()].sort((a, b) => a.id - b.id);
+  for (const p of running) {
+    lines.push(
+      `process ${String(p.id)} parent=${String(p.parent)} program=${String(p.program)} ` +
+        `pid=${String(p.pid)} started=${decimal(p.started)} flags=${String(p.flags)} ` +
+        `${quote(p.name)} command=${quote(p.command)} exe=${quote(p.exe)} cwd=${quote(p.cwd)} ` +
+        `root=${quote(p.root)}`,
+    );
+  }
+  if (processes.readNs !== null) {
+    lines.push(`usage read=${String(processes.readNs)}`);
+    for (const { id } of running) {
+      const usage = processes.usage(id);
+      if (usage !== undefined) {
+        const { user, system, memory, threads, state } = usage;
+        lines.push(
+          `usage ${String(id)} user=${decimal(user)} system=${decimal(system)} ` +
+            `memory=${whole(memory)} threads=${String(threads)} state=${quote(state)}`,
+        );
+      }
+    }
+  }
   return `${lines.join('\n')}\n`;
 }
 
 it.each([
   ['files', smallRecording, smallGolden],
   ['facts', factsRecording, factsGolden],
+  ['processes', processesRecording, processesGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -123,6 +150,7 @@ it.each([
   let coverage: Coverage = { scanning: true, unwatched: 0 };
   let mounts: readonly Mount[] = [];
   const known = new FactStore();
+  const processes = new ProcessStore();
   let inKeyframe = false;
   for (const frame of frames) {
     if (frame?.kind !== 'frame') {
@@ -133,15 +161,17 @@ it.each([
       inKeyframe = true;
       store.clear();
       known.clear();
+      processes.clear();
     }
     log.apply(store, frame.fsCreates, frame.fsDeletes, 0);
     coverage = frame.coverage ?? coverage;
     mounts = frame.mounts ?? mounts;
     known.apply(frame.facts);
+    processes.apply(frame.processes, frame.usage, frame.processEnds);
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
     }
   }
   expect(frames.length).toBeGreaterThan(4);
-  expect(canonical(store, coverage, mounts, known)).toBe(asDecoded(golden));
+  expect(canonical(store, coverage, mounts, known, processes)).toBe(asDecoded(golden));
 });

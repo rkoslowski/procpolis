@@ -1,7 +1,7 @@
 # 2. Split the collector into a privileged sensor and an unprivileged server
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0018](0018-sensor-link.md) amends it: the sensor accepts no messages at all, and the server can open no files.
 
 ## Context
 
@@ -20,7 +20,7 @@ the directory belongs to the process's user with mode 0500, so listing it also n
 Two binaries, two processes:
 
 - **`procpolis-sensor`** (privileged): all data sources and their change detection. No network
-  sockets. Runs as a systemd unit with `DynamicUser=yes`, only the capabilities the current
+  sockets. Runs as a systemd unit with a user of its own (ADR 0019), only the capabilities the current
   milestone needs (as `AmbientCapabilities`), and systemd hardening. It does not link Boost.Beast
   or any HTTP code.
 - **`procpolis-server`** (unprivileged): world model, 30 Hz tick, client sessions, static files,

@@ -41,6 +41,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   Reservoir: plot(0.23, 0.22, 0.3),
   'Weather station': plot(0.48, 0.18, 0.3),
   Shipyard: plot(0.69, 0.14, 0.3),
+  'Guest house': plot(0.86, 0.16, 0.3),
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-0.82, 0.14, 0.3);
@@ -83,11 +84,11 @@ function alongEdge({ x, z, width, depth }: Rect, share: number): { x: number; z:
 }
 
 /**
- * How many buildings a section has room for: up to a quarter more than it has, so that one building
+ * How many buildings (or people) a section has room for: up to a quarter more than it has, so that one building
  * more rarely moves the others. The treemap rounds up to powers of two, but that leaves up to half
  * of the ground empty, which shows when a section stands alone.
  */
-function roomFor(count: number): number {
+export function roomFor(count: number): number {
   const step = 2 ** Math.max(0, Math.floor(Math.log2(count)) - 2);
   return Math.ceil(count / step) * step;
 }
@@ -163,6 +164,9 @@ function placeSection(
     building: null,
   });
   const { buildings } = section;
+  if (buildings.length === 0) {
+    return; // a square for people, who are placed in people.ts
+  }
   const capacity = roomFor(buildings.length);
   // An even number of columns keeps pairs in one row, such as two processors that share a core.
   const columns =

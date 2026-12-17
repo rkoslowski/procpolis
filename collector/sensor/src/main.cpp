@@ -1,0 +1,106 @@
+// procpolis-sensor: reads the state of the system and sends it to procpolis-server.
+//
+// It can run with rights that the server must not have (ADR 0002, ADR 0018). So it does as little
+// else as possible: it knows no network, and it never reads anything from the server.
+
+#include <procpolis/sensor/options.hpp>
+#include <procpolis/sensor/sensor.hpp>
+#include <procpolis/sensor/view.hpp>
+
+#include <procpolis/common/log.hpp>
+
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include <cstddef>
+#include <cstdio>
+#include <exception>
+#include <format>
+#include <iterator>
+#include <print>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace procpolis;
+
+/// Lets the process open as many descriptors as the administrator allows: following a directory
+/// takes one, and each process two. The default is 1024 on most systems, kept low only for programs
+/// that use select().
+void raise_descriptor_limit() {
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) == 0) {
+        limit.rlim_cur = limit.rlim_max;
+        ::setrlimit(RLIMIT_NOFILE, &limit); // best effort: with less, less of the city is live
+    }
+}
+
+int run(std::span<const std::string_view> args) {
+    const auto options = sensor::parse_options(args);
+    if (!options) {
+        std::print(stderr, "procpolis-sensor: {}\n\n{}", options.error(), sensor::usage());
+        return 2;
+    }
+    if (options->help) {
+        std::print("{}", sensor::usage());
+        return 0;
+    }
+    if (options->view_of) {
+        if (const auto entered = sensor::enter_view_of(*options->view_of); !entered) {
+            std::println(stderr, "procpolis-sensor: --view-of {}: {}", *options->view_of,
+                         entered.error().message());
+            return 1;
+        }
+    }
+    // A wrong path should be reported now, and not when the first server comes.
+    if (const auto files = sensor::open_files(options->roots, options->excludes); !files) {
+        std::println(stderr, "procpolis-sensor: {}", files.error());
+        return 2;
+    }
+    raise_descriptor_limit();
+
+    const auto listener = sensor::listen_at(options->socket);
+    if (!listener) {
+        std::println(stderr, "procpolis-sensor: --socket {}: {}", options->socket.string(),
+                     listener.error().message());
+        return 2;
+    }
+    const uid_t user = options->user.value_or(::getuid());
+    common::log_info("the sensor waits for the server of user {}", user);
+    for (;;) {
+        const auto server = sensor::accept_server(listener->get(), user);
+        common::log_info("the server is connected");
+        // Opened again each time: hours may have passed, and every server begins with a new scan.
+        if (auto files = sensor::open_files(options->roots, options->excludes)) {
+            if (options->view_of) {
+                files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
+            }
+            sensor::observe(server.get(), std::move(*files));
+        } else {
+            common::log_error("cannot open the files: {}", files.error());
+        }
+        common::log_info("the server is gone");
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const std::span raw{argv, static_cast<std::size_t>(argc)};
+        const std::vector<std::string_view> args(std::next(raw.begin()), raw.end());
+        return run(args);
+    } catch (const std::exception& e) {
+        // fputs, not println: nothing in a last-resort handler may throw again.
+        std::fputs("procpolis-sensor: fatal: ", stderr);
+        std::fputs(e.what(), stderr);
+        std::fputs("\n", stderr);
+        return 1;
+    } catch (...) {
+        std::fputs("procpolis-sensor: fatal: unknown exception\n", stderr);
+        return 1;
+    }
+}

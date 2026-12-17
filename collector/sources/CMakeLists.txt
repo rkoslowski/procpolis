@@ -7,6 +7,8 @@ add_library(procpolis_sources
     src/inotify.cpp
     src/kernel_facts.cpp
     src/mounts.cpp
+    src/process_parsers.cpp
+    src/processes.cpp
     src/system_root.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
 

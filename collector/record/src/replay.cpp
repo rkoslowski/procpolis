@@ -50,6 +50,20 @@ void Replay::State::apply(proto::Delta delta) {
         std::string name = group.name;
         facts.insert_or_assign(std::move(name), std::move(group));
     }
+    for (proto::ProcessEntity& process : delta.processes) {
+        const std::uint32_t id = process.id;
+        processes.insert_or_assign(id, std::move(process));
+    }
+    if (delta.usage) {
+        usage_ns = delta.usage->read_ns;
+        for (const proto::UsageEntry& entry : delta.usage->entries) {
+            usage.insert_or_assign(entry.id, entry.usage);
+        }
+    }
+    for (const std::uint32_t id : delta.ended) {
+        processes.erase(id);
+        usage.erase(id);
+    }
 }
 
 std::expected<void, ReplayError> Replay::apply(std::span<const std::uint8_t> message) {
@@ -121,8 +135,8 @@ std::expected<void, ReplayError> Replay::apply(proto::FrameContent frame) {
     return {};
 }
 
-Snapshot Replay::snapshot() const {
-    Snapshot snapshot;
+proto::Snapshot Replay::snapshot() const {
+    proto::Snapshot snapshot;
     if (state_) {
         snapshot.coverage = state_->coverage;
         snapshot.mounts = state_->mounts;
@@ -131,6 +145,14 @@ Snapshot Replay::snapshot() const {
         for (const auto& [id, known] : state_->entities) {
             snapshot.entities.push_back(
                 {.id = id, .parent = known.parent, .meta = known.meta, .name = known.name});
+        }
+        snapshot.processes.assign_range(state_->processes | std::views::values);
+        if (state_->usage_ns) {
+            auto& pass = snapshot.usage.emplace(
+                proto::UsagePass{.read_ns = *state_->usage_ns, .entries = {}});
+            for (const auto& [id, usage] : state_->usage) {
+                pass.entries.push_back({.id = id, .usage = usage});
+            }
         }
     }
     return snapshot;

@@ -1,12 +1,12 @@
 # Threat model
 
-Status: initial version (M0). It is completed in M3, when the privileged sensor arrives.
+Status: the split into sensor and server is in place (ADR 0018), and so is the unit that gives the sensor its rights (ADR 0019).
 
 ## What is worth protecting
 
 | Asset | Why it matters |
 | --- | --- |
-| Host integrity | The sensor (from M3) holds capabilities that together are as good as root |
+| Host integrity | The sensor can hold capabilities that are as good as root (`just sensor-up`) |
 | The stream's content | It shows what is normally root-only: all processes, credentials, open files, sockets |
 | The user's privacy in recordings | Paths, user names, command lines and IP addresses identify the user. So does the command line of the kernel, with the identifiers of its disks; the list of security settings tells an attacker where to start |
 | The viewer's browser | It renders names that other users and remote parties control |
@@ -31,10 +31,15 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | A system image or a USB device with hostile names (boot entries, sensors, modules) | Leads a reader out of its tree, or breaks the display | Facts are read with `openat2` and `RESOLVE_IN_ROOT`; limits on length and count; the same sanitizer as for file names; names are looked up in maps, so `constructor` finds nothing | M2 |
 | A local user who renames directories during a scan | Leads the collector out of the chosen tree through a symlink | `openat2` with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV` | M1 |
 | A crafted client message | Memory corruption or exhaustion in the server | 4 KiB limit; FlatBuffers Verifier; fuzzing | M0/M2 |
+| A local process that chooses its own name, arguments and folder | Breaks a parser in the sensor, or the display | `/proc` files are parsed as bytes with limits, fuzzed; the same sanitizer as for file names | M3 |
 | A client that stops reading | Memory exhaustion in the server | At most 8 MiB of live frames and one keyframe are queued per client | M1 |
 | A crafted recording file | Crash or hang in tools or the browser | Size limit per message; Verifier plus our own checks of column lengths, offsets and alignment in C++; bounds-checked frame reader in TS; fuzzing | M1 |
 | Another local user | Reads a recording | Created with mode 0600; never overwrites or follows an existing file | M1 |
-| An attacker who compromised the server | Pivot to root | Server has no capabilities, NoNewPrivs, dumpable=0, Landlock, seccomp; the sensor accepts only a minimal verified message set from one uid | M3 |
+| An attacker who compromised the server | Reads your files, or attacks the sensor and becomes root | The server has no capabilities, NoNewPrivs and Landlock: it can't open any file or start a connection. The sensor never reads from it, and the kernel refuses what it sends | M3 |
+| Another program of the same user | Reads the token or the stream from the server's memory | The server is not dumpable, so `ptrace` and `/proc/PID/mem` are closed to it | M3 |
+| Another local user | Connects to the sensor | `SO_PEERCRED`: only the user it was started for gets an answer | M3 |
+| A process, file or device that makes the sensor fail | Takes over a program with rights, or uses up the system's memory | A user of its own that owns nothing, three capabilities (one given up at the start), no network, a filter for system calls, limits for memory, processor and threads; parsers are fuzzed | M3 |
+| A program that takes the sensor's place | Feeds the server false or broken data | The socket is in a directory that only the owner of the sensor can write to; every message is verified, and the decoder and the model are fuzzed | M3 |
 | Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M6 |
 
 ## Accepted risks
@@ -42,6 +47,8 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 - Whoever can read the token file (the same user, or root) sees the full stream, including
   information that is normally root-only. That is the purpose of the tool; it is stated here so
   nobody mistakes it for a sandbox.
+- While the privileged sensor runs, every program of the user it was started for can connect to it directly, without
+  the token, and see the same. `just sensor-down` ends that.
 - Facts about the system leave out what identifies the machine and says nothing about its state: serial
   numbers, the machine ID and the host name are not read (ADR 0015).
 - During development, `--allow-origin` admits the Vite dev server's origin. It is never on by default.

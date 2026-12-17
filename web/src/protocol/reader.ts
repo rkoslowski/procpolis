@@ -8,9 +8,11 @@ import type { FsCreates } from './generated/procpolis/proto/fs-creates.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import type { ProcessStats } from './generated/procpolis/proto/process-stats.js';
 import type { Capabilities } from '../store/capabilities';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
+import type { Process, UsagePass } from '../store/processes';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
 export const PROTOCOL_VERSION = 1;
@@ -21,10 +23,12 @@ const HEADER_BYTES = 12; // size prefix + root offset + identifier
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 /** The kernel's own default limit is 100,000 mounts (fs.mount-max). */
 const MAX_MOUNTS = 100_000;
-/** PATH_MAX. The kernel reports no longer paths. */
-const MAX_MOUNT_TEXT_BYTES = 4096;
+/** PATH_MAX: the kernel reports no longer paths. The collector cuts off command lines there too. */
+const MAX_TEXT_BYTES = 4096;
 /** In one message, far above any real number. A hostile count would keep the reader busy. */
 const MAX_FACTS = 100_000;
+/** The kernel has no more than 2^22 PIDs, and no desktop comes near this. */
+const MAX_PROCESSES = 100_000;
 
 /** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
@@ -80,6 +84,12 @@ export type ServerMessage =
       readonly mounts: readonly Mount[] | null;
       /** Groups that are new or different. Each one is complete. */
       readonly facts: readonly FactGroup[];
+      /** New or changed. */
+      readonly processes: readonly Process[];
+      /** IDs of processes that have ended. */
+      readonly processEnds: Uint32Array | null;
+      /** Null if nobody looked. */
+      readonly usage: UsagePass | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -184,7 +194,7 @@ function readMounts(frame: Frame): Mount[] | null {
       mount?.sourceArray(),
       mount?.optionsArray(),
     ].map((bytes) => bytes ?? new Uint8Array(0));
-    if (mount == null || texts.some((bytes) => bytes.length > MAX_MOUNT_TEXT_BYTES)) {
+    if (mount == null || texts.some((bytes) => bytes.length > MAX_TEXT_BYTES)) {
       return null;
     }
     const [point = '', root = '', fsType = '', source = '', options = ''] = texts.map((bytes) =>
@@ -239,6 +249,77 @@ function readFacts(frame: Frame): FactGroup[] | null {
   return groups;
 }
 
+/** Returns null if it is malformed. */
+function readProcesses(frame: Frame): Process[] | null {
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const processes: Process[] = [];
+  if (frame.processesLength() > MAX_PROCESSES) {
+    return null;
+  }
+  for (let i = 0; i < frame.processesLength(); i++) {
+    const process = frame.processes(i);
+    const texts = [
+      process?.nameArray(),
+      process?.commandArray(),
+      process?.exeArray(),
+      process?.cwdArray(),
+      process?.rootArray(),
+    ];
+    if (
+      process === null ||
+      !Number.isFinite(process.started()) ||
+      texts.some((bytes) => (bytes?.length ?? 0) > MAX_TEXT_BYTES)
+    ) {
+      return null;
+    }
+    const [name = '', command = '', exe = '', cwd = '', root = ''] = texts.map((bytes) =>
+      decoder.decode(bytes ?? undefined),
+    );
+    processes.push({
+      id: process.id(),
+      parent: process.parent(),
+      program: process.program(),
+      pid: process.pid(),
+      started: process.started(),
+      flags: process.flags(),
+      name,
+      command,
+      exe,
+      cwd,
+      root,
+    });
+  }
+  return processes;
+}
+
+/** Returns null if it is malformed. */
+function readUsage(stats: ProcessStats): UsagePass | null {
+  const ids = stats.idsArray() ?? new Uint32Array(0);
+  const n = ids.length;
+  // A column that is missing holds zeros, as for files.
+  const user = stats.userArray() ?? new Float64Array(n);
+  const system = stats.systemArray() ?? new Float64Array(n);
+  const memory = stats.memoryArray() ?? new Float64Array(n);
+  const threads = stats.threadsArray() ?? new Uint32Array(n);
+  const states = stats.statesArray() ?? new Uint8Array(n);
+  const numbers = [user, system, memory];
+  if (
+    [...numbers, threads, states].some((column) => column.length !== n) ||
+    !numbers.every((column) => column.every(Number.isFinite))
+  ) {
+    return null;
+  }
+  const entries = Array.from(ids, (id, i) => ({
+    id,
+    user: user[i] ?? 0,
+    system: system[i] ?? 0,
+    memory: memory[i] ?? 0,
+    threads: threads[i] ?? 0,
+    state: String.fromCharCode(states[i] ?? 0),
+  }));
+  return { readNs: stats.readNs(), entries };
+}
+
 function readBody(message: Message): ServerMessage | null {
   switch (message.bodyType()) {
     case Body.Hello: {
@@ -273,7 +354,15 @@ function readBody(message: Message): ServerMessage | null {
       const coverage = frame.fsCoverage(new FsCoverage());
       const mounts = readMounts(frame);
       const facts = readFacts(frame);
-      if (mounts === null || facts === null) {
+      const processes = readProcesses(frame);
+      const stats = frame.processStats();
+      const usage = stats === null ? null : readUsage(stats);
+      if (
+        mounts === null ||
+        facts === null ||
+        processes === null ||
+        (stats !== null && usage === null)
+      ) {
         return null;
       }
       return {
@@ -288,6 +377,9 @@ function readBody(message: Message): ServerMessage | null {
         },
         mounts: mounts.length > 0 ? mounts : null,
         facts,
+        processes,
+        processEnds: frame.processEndsArray(),
+        usage,
       };
     }
     default:

@@ -1,6 +1,7 @@
 #include <procpolis/sources/mounts.hpp>
 
 #include "fs_ops.hpp"
+#include "text.hpp"
 
 #include <procpolis/common/log.hpp>
 #include <procpolis/common/parse.hpp>
@@ -30,33 +31,8 @@ namespace asio = boost::asio;
 
 namespace {
 
-constexpr const char* kMountInfo = "/proc/self/mountinfo";
-
 /// How often free space is read again. The kernel doesn't report when it changes.
 constexpr std::chrono::seconds kUsageInterval{10};
-
-constexpr bool is_octal(char c) {
-    return c >= '0' && c <= '7';
-}
-
-/// Undoes the kernel's escaping: a space, tab, newline or backslash in a path is written as a
-/// backslash and three octal digits, because spaces separate the fields.
-std::string unescape(std::string_view field) {
-    std::string result;
-    result.reserve(field.size());
-    while (!field.empty()) {
-        if (field.size() >= 4 && field[0] == '\\' &&
-            std::ranges::all_of(field.substr(1, 3), is_octal)) {
-            const int value = (field[1] - '0') * 64 + (field[2] - '0') * 8 + (field[3] - '0');
-            result += static_cast<char>(value);
-            field.remove_prefix(4);
-        } else {
-            result += field.front();
-            field.remove_prefix(1);
-        }
-    }
-    return result;
-}
 
 bool is_read_only(std::string_view options) {
     return options == "ro" || options.starts_with("ro,");
@@ -136,15 +112,16 @@ std::vector<proto::MountEntry> parse_mountinfo(std::string_view text) {
     return mounts;
 }
 
-MountSource::MountSource(Sink sink)
-    : sink_{std::move(sink)}, changes_{::open(kMountInfo, O_RDONLY | O_CLOEXEC)} {
+MountSource::MountSource(Sink sink, std::filesystem::path table)
+    : sink_{std::move(sink)}, table_{std::move(table)},
+      changes_{::open(table_.c_str(), O_RDONLY | O_CLOEXEC)} {
     if (!changes_) {
-        throw std::system_error{common::last_os_error(), kMountInfo};
+        throw std::system_error{common::last_os_error(), table_.string()};
     }
 }
 
 void MountSource::read() {
-    const common::UniqueFd file{::open(kMountInfo, O_RDONLY | O_CLOEXEC)};
+    const common::UniqueFd file{::open(table_.c_str(), O_RDONLY | O_CLOEXEC)};
     const auto text = file ? read_all(file.get()) : common::fail_errno();
     if (!text) {
         common::log_error("cannot read the mount table: {}", text.error().message());

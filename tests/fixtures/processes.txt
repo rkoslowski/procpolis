@@ -1,0 +1,14 @@
+coverage scanning=0 unwatched=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/demo"
+2 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=4096 allocated=4096 mtime=1765800000.000000000 inode=10 "shell"
+process 4 parent=0 program=0 pid=1 started=0.010000000 flags=2 "init" command="" exe="" cwd="" root=""
+process 6 parent=0 program=0 pid=2 started=0.010000000 flags=1 "kworker/0:1-events" command="" exe="" cwd="" root=""
+process 7 parent=4 program=0 pid=101 started=20.750000000 flags=0 "worker" command="worker\x00" exe="/demo/worker" cwd="/" root="/"
+process 8 parent=9 program=0 pid=102 started=20.750000000 flags=4 ") R 1\x0a\xe2\x98" command="\x00\x00a b\x00" exe="/demo/\xe2\x80\xaegone" cwd="/" root="/box"
+process 9 parent=7 program=2 pid=100 started=99.989999999 flags=0 "second" command="" exe="/demo/shell" cwd="" root=""
+usage read=18000000001000000001
+usage 4 user=3.500000000 system=1.250000000 memory=12000000 threads=1 state="S"
+usage 6 user=0.000000000 system=18000000.370000001 memory=0 threads=1 state="I"
+usage 7 user=0.010000000 system=0.000000000 memory=1000000 threads=1 state="Z"
+usage 8 user=0.000000000 system=0.000000000 memory=9007199254740991 threads=4000000 state="R"
+usage 9 user=0.000000000 system=0.000000000 memory=1 threads=1 state="S"

@@ -1,4 +1,5 @@
 #include <procpolis/proto/messages.hpp>
+#include <procpolis/proto/tables.hpp>
 
 #include <boost/unordered/unordered_flat_map.hpp>
 
@@ -32,20 +33,12 @@ T at(const flatbuffers::Vector<T>* column, flatbuffers::uoffset_t i) {
     return column == nullptr ? T{} : column->Get(i);
 }
 
-std::string_view text(const flatbuffers::Vector<std::uint8_t>* bytes) {
-    if (bytes == nullptr) {
-        return {};
-    }
-    return {reinterpret_cast<const char*>(bytes->data()),
-            bytes->size()}; // NOLINT(*-reinterpret-cast)
-}
-
 /// `n` pieces of text in one blob: piece i goes from offset i to offset i + 1.
 class Pieces {
 public:
     Pieces(const flatbuffers::Vector<std::uint32_t>* offsets,
            const flatbuffers::Vector<std::uint8_t>* blob)
-        : offsets_{offsets}, blob_{text(blob)} {}
+        : offsets_{offsets}, blob_{read_bytes(blob)} {}
 
     /// Whether the offsets start at 0, never decrease and end at the end of the blob.
     [[nodiscard]] bool are_valid(std::size_t n) const {
@@ -122,44 +115,46 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
     return entities;
 }
 
-MountEntry read_mount(const Mount& mount) {
-    return {.id = mount.id(),
-            .parent = mount.parent(),
-            .point = std::string{text(mount.point())},
-            .root = std::string{text(mount.root())},
-            .fs_type = std::string{text(mount.fs_type())},
-            .source = std::string{text(mount.source())},
-            .options = std::string{text(mount.options())},
-            .read_only = mount.read_only(),
-            .total = mount.total(),
-            .free = mount.free(),
-            .available = mount.available(),
-            .fs_read_only = mount.fs_read_only()};
-}
-
-std::string_view text(const flatbuffers::String* string) {
-    return string == nullptr ? std::string_view{} : string->string_view();
-}
-
-/// Returns nothing if a number isn't one: NaN differs even from itself, so no two states with it
-/// would be the same.
-std::optional<Facts> read_group(const FactGroup& group) {
-    Facts facts{.name = std::string{text(group.name())}, .read_ns = group.read_ns(), .entries = {}};
-    if (group.facts() != nullptr) {
-        facts.entries.reserve(group.facts()->size());
-        for (const Fact* fact : *group.facts()) {
-            if (!std::isfinite(fact->number())) {
-                return std::nullopt;
-            }
-            facts.entries.push_back({.item = std::string{text(fact->item())},
-                                     .key = std::string{text(fact->key())},
-                                     .number = fact->number(),
-                                     .text = std::string{text(fact->text())},
-                                     .unit = fact->unit(),
-                                     .counter = fact->counter()});
-        }
+/// Returns nothing if its start isn't a number, for the same reason.
+std::optional<ProcessEntity> read_process(const Process& process) {
+    if (!std::isfinite(process.started())) {
+        return std::nullopt;
     }
-    return facts;
+    return ProcessEntity{.id = process.id(),
+                         .parent = process.parent(),
+                         .program = process.program(),
+                         .pid = process.pid(),
+                         .started = process.started(),
+                         .info = {.flags = ProcessFlags{process.flags()},
+                                  .name = std::string{read_bytes(process.name())},
+                                  .command = std::string{read_bytes(process.command())},
+                                  .exe = std::string{read_bytes(process.exe())},
+                                  .cwd = std::string{read_bytes(process.cwd())},
+                                  .root = std::string{read_bytes(process.root())}}};
+}
+
+std::optional<UsagePass> read_stats(const ProcessStats& stats) {
+    const std::size_t n = stats.ids() == nullptr ? 0 : stats.ids()->size();
+    if (!is_valid(stats.user(), n) || !is_valid(stats.system(), n) ||
+        !is_valid(stats.memory(), n) || !is_valid(stats.threads(), n) ||
+        !is_valid(stats.states(), n)) {
+        return std::nullopt;
+    }
+    UsagePass pass{.read_ns = stats.read_ns(), .entries = {}};
+    pass.entries.reserve(n);
+    for (flatbuffers::uoffset_t i = 0; i < n; ++i) {
+        const Usage usage{.user = at(stats.user(), i),
+                          .system = at(stats.system(), i),
+                          .memory = at(stats.memory(), i),
+                          .threads = at(stats.threads(), i),
+                          .state = static_cast<char>(at(stats.states(), i))};
+        if (!std::isfinite(usage.user) || !std::isfinite(usage.system) ||
+            !std::isfinite(usage.memory)) {
+            return std::nullopt;
+        }
+        pass.entries.push_back({.id = stats.ids()->Get(i), .usage = usage});
+    }
+    return pass;
 }
 
 } // namespace
@@ -199,6 +194,25 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
                 return std::nullopt;
             }
             content.delta.facts.push_back(std::move(*facts));
+        }
+    }
+    if (frame.processes() != nullptr) {
+        content.delta.processes.reserve(frame.processes()->size());
+        for (const Process* table : *frame.processes()) {
+            auto process = read_process(*table);
+            if (!process) {
+                return std::nullopt;
+            }
+            content.delta.processes.push_back(std::move(*process));
+        }
+    }
+    if (frame.process_ends() != nullptr) {
+        content.delta.ended.assign(frame.process_ends()->begin(), frame.process_ends()->end());
+    }
+    if (frame.process_stats() != nullptr) {
+        content.delta.usage = read_stats(*frame.process_stats());
+        if (!content.delta.usage) {
+            return std::nullopt;
         }
     }
     return content;

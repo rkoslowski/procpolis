@@ -6,6 +6,11 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 in_box := "tools/dev/in-box"
 server := "build/release/collector/server/procpolis-server"
+sensor := "build/release/collector/sensor/procpolis-sensor"
+installed_sensor := "/usr/local/libexec/procpolis/procpolis-sensor"
+system_unit := "/run/systemd/system/procpolis-sensor.service"
+system_socket := "/run/procpolis/sensor.sock"
+sensor_user := "procpolis-sensor"
 vite_origin := "http://127.0.0.1:5173"
 # What the city shows: the system image, the folder this repository is in, and shared memory.
 roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
@@ -52,13 +57,64 @@ web-build: gen
 web-dev: gen
     {{ in_box }} pnpm --dir web dev
 
-# Build everything (release) and run the server with the web app (host only)
-run *args: (build "release") web-build
-    {{ server }} {{ roots }} --web-root web/dist {{ args }}
+# Build everything (release) and run the city: a sensor and the server with the web app (host only)
+run *args: (build "release") web-build (_city "--web-root" "web/dist" args)
 
-# Run the server for `just web-dev`: admits the Vite origin (host only, development only)
-run-dev *args: (build "release")
-    {{ server }} {{ roots }} --allow-origin {{ vite_origin }} {{ args }}
+# The same for `just web-dev`: admits the Vite origin (host only, development only)
+run-dev *args: (build "release") (_city "--allow-origin" vite_origin args)
+
+# Run the server with the system's sensor if it is there, else with one that has only your rights
+_city *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -S {{ system_socket }} ]]; then
+        echo "Using the sensor of the system. 'just sensor-down' removes it." >&2
+        exec {{ server }} --sensor {{ system_socket }} {{ args }}
+    fi
+    mkdir -p recordings # or it can't be excluded
+    # A folder of its own, so that nothing is left over from before and several cities can run.
+    dir=$(mktemp -d "${XDG_RUNTIME_DIR:?}/procpolis-sensor.XXXXXX")
+    # In the background, bash makes it ignore Ctrl+C. So the server ends first, as it should.
+    {{ sensor }} {{ roots }} --exclude recordings --socket "$dir/sensor.sock" &
+    trap 'kill %1 2>/dev/null || true; rm -r "$dir"' EXIT
+    {{ server }} --sensor "$dir/sensor.sock" {{ args }}
+
+# Install the sensor as a service that may see everything, until the system restarts (host only, sudo)
+sensor-up: _on-host (build "release" "procpolis-sensor")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p recordings
+    files="{{ roots }} --exclude '{{ justfile_directory() }}/recordings'"
+    settings=$(mktemp)
+    trap 'rm "$settings"' EXIT
+    # systemd replaces %-signs in there.
+    printf '[Service]\nEnvironment="PROCPOLIS_USER=%s" "PROCPOLIS_FILES=%s"\n' "$UID" "${files//%/%%}" > "$settings"
+    echo "Installing the sensor, its user and its unit, then starting it (sudo) ..."
+    sudo systemd-sysusers "$PWD/deploy/sysusers.d/procpolis-sensor.conf"
+    # SELinux: systemd may not execute files labeled user_home_t. -Z gives the copy the label that
+    # belongs to its place. Full paths, because Homebrew's coreutils may come first in PATH and
+    # can't set labels.
+    sudo /usr/bin/install -D -m 0755 -Z {{ sensor }} {{ installed_sensor }}
+    sudo /usr/bin/install -D -m 0644 -Z deploy/systemd/procpolis-sensor.service {{ system_unit }}
+    sudo /usr/bin/install -D -m 0644 -Z "$settings" {{ system_unit }}.d/settings.conf
+    sudo systemctl daemon-reload
+    sudo systemctl restart procpolis-sensor
+    sleep 1 # it ends at once if something is wrong
+    systemctl --no-pager --lines 5 status procpolis-sensor
+
+# Stop the sensor of the system and remove it and its user (host only, sudo)
+sensor-down: _on-host
+    sudo systemctl stop procpolis-sensor || true # after a restart of the system, there is none
+    sudo /usr/bin/rm -rf {{ installed_sensor }} {{ system_unit }} {{ system_unit }}.d
+    sudo systemctl daemon-reload
+    if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
+
+# Test the sensor as a service, with its real user and rights, in a container with systemd (host only)
+service-test: _on-host (build "release")
+    tests/service/run.sh
+
+_on-host:
+    @[[ ! -e /run/.containerenv ]] || { echo "this must run on the host, not in the box" >&2; exit 1; }
 
 # Record the session to a new file in recordings/ (git-ignored) while running the server (host only)
 record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".ppr") args)
@@ -69,7 +125,7 @@ inspect *args: (build "release" "procpolis-inspect")
 
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
-    for name in small facts; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
+    for name in small facts processes; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
     git diff --stat tests/fixtures
 
 # Format C++ and web sources in place

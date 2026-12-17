@@ -1,0 +1,59 @@
+# The sensor with the rights to see everything (ADR 0002, ADR 0018). `just sensor-up` installs it
+# until the next restart of the system, together with a drop-in that says for whom and what to show.
+[Unit]
+Description=Procpolis sensor: reads the state of the system for procpolis-server
+Documentation=https://github.com/rkoslowski/procpolis
+
+[Service]
+ExecStart=/usr/local/libexec/procpolis/procpolis-sensor --view-of 1 --user ${PROCPOLIS_USER} $PROCPOLIS_FILES
+Restart=on-failure
+RestartSec=2
+
+# A user that can't log in and owns nothing (deploy/sysusers.d). All it can do comes from here:
+#   CAP_SYS_PTRACE        look into the processes of other users, but not only look: it is as good
+#                         as root. That is why this program has no network and takes no input.
+#   CAP_DAC_READ_SEARCH   read files and folders that only root may read
+#   CAP_SYS_CHROOT        see the files as PID 1 does; given up right after that
+User=procpolis-sensor
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT
+AmbientCapabilities=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT
+NoNewPrivileges=yes
+
+# /run/procpolis, with the socket on which it waits for the server.
+RuntimeDirectory=procpolis
+
+# No way out: no network (until M5 reads the sockets of the system), only Unix sockets, and only the
+# system calls that a service needs.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service chroot
+SystemCallErrorNumber=EPERM
+
+# What can be closed, is. But --view-of looks past all that concerns mounts: then only the missing
+# right to write protects the files. What removes rights and system calls holds in any case.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+RemoveIPC=yes
+# Must stay off, and with it DynamicUser, which turns it on: it blocks openat2(), because it can't
+# see whether that call would make a setuid file. The sensor opens every folder with it (ADR 0019).
+RestrictSUIDSGID=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+UMask=0077
+
+# A mistake in it must not take the system down.
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=32

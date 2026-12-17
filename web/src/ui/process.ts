@@ -1,0 +1,171 @@
+import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
+import { displayName } from '../sanitize/name';
+import type { FactStore } from '../store/facts';
+import type { FsStore } from '../store/fs-store';
+import type { Process, ProcessStore } from '../store/processes';
+import { personSpot } from '../layout/people';
+import type { ListItem } from './entity-list';
+import { formatCount, formatDuration, formatSize } from './format';
+
+// Processes in words. Everything returned here is safe to display.
+
+const MAX_COMMAND = 1000;
+/** The kernel cuts off the names of programs here, but not those of its own threads. */
+const KERNEL_NAME_LENGTH = 15;
+
+const STATES: ReadonlyMap<string, string> = new Map([
+  ['R', 'running, or waiting for a processor'],
+  ['S', 'waiting for something to happen'],
+  ['D', 'waiting for a device, and can’t be interrupted'],
+  ['T', 'stopped'],
+  ['t', 'stopped by a debugger'],
+  ['I', 'idle'],
+  ['Z', 'zombie: it has ended, but its parent hasn’t asked how'],
+  ['X', 'ending'],
+  ['P', 'parked'],
+]);
+
+const lastPart = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** The name of a process. One that the kernel cut off is completed from its program. */
+export function processName({ name, exe }: Process): string {
+  const program = lastPart(exe);
+  const isCut = name.length === KERNEL_NAME_LENGTH && program.startsWith(name);
+  return displayName(isCut ? program : name, 60);
+}
+
+/** The arguments as one would type them. */
+function formatCommand(command: string): string {
+  const words = command.replace(/\0+$/, '').split('\0');
+  // Some programs write a text of their own here, which is then one long word.
+  const quoted =
+    words.length === 1
+      ? words
+      : words.map((word) => (/^[\w@%+=:,./~-]+$/.test(word) ? word : `'${word}'`));
+  return displayName(quoted.join(' '), MAX_COMMAND);
+}
+
+export function formatLoad(load: number | null): string {
+  if (load === null) {
+    return 'load not known yet';
+  }
+  const percent = load * 100;
+  const digits = { maximumFractionDigits: percent < 10 ? 1 : 0 };
+  return `${percent.toLocaleString('en', digits)}% of a processor`;
+}
+
+/** Its load and its memory, or that it has none. */
+export function summarize(process: Process, processes: ProcessStore): string {
+  const memory = processes.usage(process.id)?.memory ?? 0;
+  const load = formatLoad(processes.load(process.id));
+  return process.flags & ProcessFlags.KernelThread
+    ? `${load}, kernel thread`
+    : `${load}, ${formatSize(memory)}`;
+}
+
+const listItem = (process: Process, processes: ProcessStore, role = ''): ListItem<string> => ({
+  id: personSpot(process.id),
+  name: role + processName(process),
+  detail: summarize(process, processes),
+});
+
+/** The busiest of some processes, then the largest. */
+export function busiest(
+  ids: Iterable<number>,
+  processes: ProcessStore,
+  limit: number,
+): ListItem<string>[] {
+  return [...ids]
+    .flatMap((id) => processes.byId.get(id) ?? [])
+    .map((process) => ({
+      process,
+      load: processes.load(process.id) ?? 0,
+      memory: processes.usage(process.id)?.memory ?? 0,
+    }))
+    .sort((a, b) => b.load - a.load || b.memory - a.memory || a.process.id - b.process.id)
+    .slice(0, limit)
+    .map(({ process }) => listItem(process, processes));
+}
+
+/** Where to go from a process: the building of its program, its parent and its children. */
+export function relatives(
+  process: Process,
+  processes: ProcessStore,
+  files: FsStore,
+): ListItem<number | string>[] {
+  const result: ListItem<number | string>[] = [];
+  const home = files.indexOf(process.program);
+  if (home !== undefined) {
+    result.push({
+      id: process.program,
+      name: `Program: ${displayName(files.names[home] ?? '', 60)}`,
+      detail: displayName(files.pathOf(home), 200),
+    });
+  }
+  const parent = processes.byId.get(process.parent);
+  if (parent !== undefined) {
+    result.push(listItem(parent, processes, 'Started by: '));
+  }
+  for (const child of processes.childrenOf(process.id)) {
+    result.push(listItem(child, processes, 'Child: '));
+  }
+  return result;
+}
+
+/** What is special about a process, in plain words. */
+function remark({ flags, program, exe }: Process): string | null {
+  if (flags & ProcessFlags.KernelThread) {
+    return 'A thread of the kernel itself. It has no program and no memory of its own.';
+  }
+  if (flags & ProcessFlags.Hidden) {
+    return 'It belongs to another user, so the kernel hides its program and its folders from the collector.';
+  }
+  if (flags & ProcessFlags.ProgramDeleted) {
+    return 'The file of its program was deleted or replaced after it started. It goes on with the old one.';
+  }
+  return program === 0 && exe !== ''
+    ? 'Its program has no building here. It is in a container, or in a folder that the city doesn’t show.'
+    : null;
+}
+
+/** Everything known about a process, as label and text. */
+export function inspectProcess(
+  process: Process,
+  processes: ProcessStore,
+  facts: FactStore,
+): [string, string][] {
+  const { id, pid, command, exe, cwd, root, started } = process;
+  const usage = processes.usage(id);
+  const result: [string, string][] = [['Process ID', String(pid)]];
+  const texts: [string, string][] = [
+    ['Program', displayName(exe, 400)],
+    ['Command', formatCommand(command)],
+    ['Folder', displayName(cwd, 400)],
+    // Only worth a line if it is locked into a part of the files.
+    ['Root folder', root === '/' ? '' : displayName(root, 400)],
+  ];
+  result.push(...texts.filter(([, text]) => text !== ''));
+  if (usage !== undefined) {
+    const { user, system, memory, threads, state } = usage;
+    result.push(
+      ['State', STATES.get(state) ?? displayName(state)],
+      ['Load', formatLoad(processes.load(id))],
+      [
+        'Processor time',
+        `${formatDuration(user + system)} (${formatDuration(user)} in the program, ${formatDuration(system)} in the kernel)`,
+      ],
+    );
+    if (!(process.flags & ProcessFlags.KernelThread)) {
+      result.push(['Memory', formatSize(memory)], ['Threads', formatCount(threads)]);
+    }
+  }
+  const uptime = facts.number('load', '', 'uptime');
+  if (uptime !== null) {
+    result.push(['Running for', formatDuration(Math.max(0, Math.floor(uptime - started)))]);
+  }
+  const note = remark(process);
+  if (note !== null) {
+    result.push(['Note', note]);
+  }
+  return result;
+}

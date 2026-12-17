@@ -14,14 +14,16 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | LSMs, lockdown, Secure Boot, SELinux, hardening | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
 | System images, boot entries | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
-| Processes, threads, kernel threads | Inhabitants, next to the program they run; kernel threads stay in the citadel | Who runs, as whom, and how busy | M3 |
-| Cgroups, systemd units | Zones around inhabitants | Walls with a meter for processor, memory and I/O | M3 |
-| Namespaces, containers, sandboxes | Walled compounds | Who shares a wall with whom | M3, later |
+| Processes | Inhabitants, on the roof of the program they run | One figure per process: height is memory, color is load | M3 |
+| Kernel threads | Citadel, the staff | One figure per thread | M3 |
+| Processes whose program isn’t in the city | Guest house | One square each for containers and other folders, for those hidden from us, and for deleted programs | M3 |
+| Cgroups, systemd units, users | Town hall | Plates inside plates like the real hierarchy, one building per group; a click leads to its members | M3 |
+| Namespaces, containers, sandboxes | Town hall | Who shares a sandbox with whom | M3, later |
 | System calls | Gates in the wall of the citadel | How often each one opens | M4 |
 | Program starts and exits | Flashes from the citadel to the program | A build becomes a storm | M4 |
 | Interfaces, sockets | City gates and the roads to them | Traffic; gates that are open to the world glow | M5 |
 | Pipes, Unix sockets, shared memory | Roads and tunnels between inhabitants | Who talks to whom | M5, later |
-| systemd, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |
+| Unit states, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |
 | Devices, GPU, storage health | Harbor | One dock per device | later |
 
 A fact without a place in this table still shows up, as a plain building in the quarter "Unsorted".

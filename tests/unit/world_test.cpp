@@ -1,5 +1,6 @@
 #include <procpolis/model/world.hpp>
 
+#include "must.hpp"
 #include "world_paths.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,7 @@
 namespace model = procpolis::model;
 namespace proto = procpolis::proto;
 using procpolis::test::Client;
+using procpolis::test::must;
 
 namespace {
 
@@ -72,7 +74,7 @@ void list(model::World& world, std::uint64_t ino, std::vector<model::Entry> entr
 
 Client client_of(const model::World& world) {
     Client client;
-    procpolis::test::apply(client, world.entities());
+    procpolis::test::apply(client, world.snapshot().entities);
     return client;
 }
 
@@ -87,7 +89,7 @@ std::vector<std::string> paths(const model::World& world) {
 using Paths = std::vector<std::string>;
 
 std::uint32_t id_of(const model::World& world, const std::string& name) {
-    for (const auto& entity : world.entities()) {
+    for (const auto& entity : world.snapshot().entities) {
         if (entity.name == name) {
             return entity.id;
         }
@@ -180,7 +182,7 @@ TEST_CASE("A listing removes what it doesn't mention") {
 TEST_CASE("World marks a directory unreadable, and readable again") {
     auto world = world_with({dir("d", 2)});
     const auto attrs = [&] {
-        for (const auto& entity : world.entities()) {
+        for (const auto& entity : world.snapshot().entities) {
             if (entity.name == "d") {
                 return entity.meta.attrs;
             }
@@ -208,7 +210,7 @@ TEST_CASE("Clients never hear of a file that came and went within a tick") {
     (void)world.take_delta();
     see(world, {found(1, file("tmp", 2))});
     see(world, {gone(1, "tmp")});
-    CHECK(world.take_delta().empty());
+    CHECK(world.take_delta() == proto::Delta{});
 }
 
 TEST_CASE("World reports a new mount table once, and only if it is different") {
@@ -220,7 +222,7 @@ TEST_CASE("World reports a new mount table once, and only if it is different") {
         world.apply(std::move(batch));
     };
     mount_table("/a");
-    CHECK(world.take_delta().mounts == world.mounts());
+    CHECK(world.take_delta().mounts == world.snapshot().mounts);
     mount_table("/a");
     CHECK_FALSE(world.has_changes());
     mount_table("/b");
@@ -243,7 +245,7 @@ TEST_CASE("World passes facts on if they changed or if they count something") {
     report("cpu", 5, true);
     auto delta = world.take_delta();
     REQUIRE(delta.facts.size() == 2);
-    CHECK(delta.facts == world.facts());
+    CHECK(delta.facts == world.snapshot().facts);
     CHECK(delta.facts[0].name == "cpu"); // sorted
 
     report("memory", 1, false); // nothing new
@@ -438,6 +440,124 @@ private:
 };
 
 } // namespace
+
+namespace {
+
+model::ProcessSighting process(std::uint32_t pid, std::uint32_t parent, double started = 1) {
+    return {.pid = pid,
+            .started = started,
+            .parent_pid = parent,
+            .usage = {},
+            .info = proto::ProcessInfo{.name = "p" + std::to_string(pid)},
+            .program = {}};
+}
+
+void pass(model::World& world, std::uint64_t read_ns,
+          std::vector<model::ProcessSighting> processes) {
+    model::Batch batch;
+    batch.processes = {.read_ns = read_ns, .processes = std::move(processes)};
+    world.apply(std::move(batch));
+}
+
+/// Processes by PID, so that a test can ask for them.
+std::map<std::uint32_t, proto::ProcessEntity> processes(const model::World& world) {
+    std::map<std::uint32_t, proto::ProcessEntity> result;
+    for (auto& entity : world.snapshot().processes) {
+        result.emplace(entity.pid, entity);
+    }
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("World links processes to their parents and to the files they run") {
+    auto world = world_with({file("bash", 2), file("other", 3)});
+    auto shell = process(10, 1);
+    shell.program = key(2);
+    auto child = process(11, 10);
+    child.program = key(99); // a file that isn't in the city
+    pass(world, 1, {child, shell, process(1, 0)});
+    auto known = processes(world);
+    CHECK(known.at(1).parent == 0);
+    CHECK(known.at(10).parent == known.at(1).id);
+    CHECK(known.at(11).parent == known.at(10).id); // although it was listed first
+    CHECK(known.at(10).program == id_of(world, "bash"));
+    CHECK(known.at(11).program == 0);
+    CHECK(world.take_delta().processes.size() == 3);
+
+    SECTION("a file that appears later") {
+        see(world, {found(1, file("new", 99))});
+        const auto delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].pid == 11);
+        CHECK(delta.processes[0].program == id_of(world, "new"));
+        CHECK_FALSE(delta.usage.has_value()); // nobody looked
+    }
+    SECTION("a file that is deleted") {
+        see(world, {gone(1, "bash")});
+        const auto delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].program == 0);
+    }
+    SECTION("a parent that ends, so that another process takes over its child") {
+        pass(world, 2, {process(1, 0), process(11, 1)});
+        const auto delta = world.take_delta();
+        CHECK(delta.ended == std::vector{known.at(10).id});
+        CHECK(processes(world).at(11).parent == known.at(1).id);
+    }
+}
+
+TEST_CASE("World tells processes apart that had the same PID") {
+    model::World world;
+    pass(world, 1, {process(10, 0, 1), process(11, 10, 1)});
+    const auto first = processes(world);
+    (void)world.take_delta();
+    pass(world, 2, {process(10, 0, 2.5), process(11, 10, 1)});
+    const auto second = processes(world);
+    CHECK(second.at(10).id != first.at(10).id);
+    CHECK(second.at(11).id == first.at(11).id);
+    CHECK(second.at(11).parent == second.at(10).id);
+    const auto delta = world.take_delta();
+    CHECK(delta.ended == std::vector{first.at(10).id});
+    CHECK(delta.processes.size() == 2);
+}
+
+TEST_CASE("World sends only what changed about processes, but every pass") {
+    model::World world;
+    auto busy = process(10, 0);
+    auto idle = process(11, 0);
+    pass(world, 1, {busy, idle});
+    (void)world.take_delta();
+
+    // Without details, which are read less often. What was known about them still stands.
+    busy.info.reset();
+    busy.usage.user = 0.5;
+    idle.info.reset();
+    auto unknown = process(12, 0);
+    unknown.info.reset();
+    pass(world, 2, {busy, idle, unknown});
+    auto delta = world.take_delta();
+    CHECK(delta.processes.empty());
+    const auto usage = must(delta.usage);
+    CHECK(usage.read_ns == 2);
+    REQUIRE(usage.entries.size() == 1);
+    CHECK(usage.entries[0].usage.user == 0.5);
+    CHECK(processes(world).at(10).info.name == "p10");
+    CHECK(must(world.snapshot().usage).entries.size() == 2);
+
+    // Nothing was used: a client has to hear that, or its processes stay busy forever.
+    pass(world, 3, {busy, idle});
+    CHECK(world.has_changes());
+    delta = world.take_delta();
+    CHECK(must(delta.usage).entries.empty());
+
+    // One that nobody has heard of ends in silence.
+    pass(world, 4, {busy, idle, process(13, 0)});
+    pass(world, 5, {busy, idle});
+    delta = world.take_delta();
+    CHECK(delta.ended.empty());
+    CHECK(delta.processes.empty());
+}
 
 TEST_CASE("Invariants of ADR 0003 hold for random changes") {
     const auto seed = GENERATE(range(1U, 40U));

@@ -12,14 +12,15 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-// tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state, and
-// facts.ppr and facts.txt are the same for facts. The web app reads the same files
-// (web/src/store/recording.test.ts), so both sides have to agree.
+// tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. facts.ppr
+// and processes.ppr with their texts are the same for facts and for processes. The web app reads
+// the same files (web/src/store/recording.test.ts), so both sides have to agree.
 //
 // When the schema grows, do NOT generate a recording again: the old ones prove that older
 // recordings stay readable. Only the texts change then, through `just golden-update`.
@@ -44,8 +45,7 @@ public:
     model::World& world() { return world_; }
 
     void keyframe() {
-        for (const auto& chunk : proto::encode_keyframe(tick_, world_.entities(), world_.coverage(),
-                                                        world_.mounts(), world_.facts())) {
+        for (const auto& chunk : proto::encode_keyframe(tick_, world_.snapshot())) {
             write(chunk);
         }
     }
@@ -252,6 +252,94 @@ void record_small_facts(const std::filesystem::path& path) {
     studio.live();
 }
 
+model::ProcessSighting process(std::uint32_t pid, std::uint32_t parent, double started,
+                               proto::Usage usage, std::optional<proto::ProcessInfo> info = {},
+                               std::optional<model::FileKey> program = {}) {
+    return {.pid = pid,
+            .started = started,
+            .parent_pid = parent,
+            .usage = usage,
+            .info = std::move(info),
+            .program = program};
+}
+
+void record_small_processes(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    const auto pass = [&](std::uint64_t read_ns, std::vector<model::ProcessSighting> processes) {
+        model::Batch batch;
+        batch.processes = {.read_ns = read_ns, .processes = std::move(processes)};
+        world.apply(std::move(batch));
+    };
+    const auto usage = [](double user, double system, double memory, std::uint32_t threads = 1,
+                          char state = 'S') {
+        return proto::Usage{
+            .user = user, .system = system, .memory = memory, .threads = threads, .state = state};
+    };
+    model::Batch files;
+    files.roots = {dir("/demo", 1)};
+    files.sightings = {found(1, file("shell", 10, 4096)), found(1, file("worker", 11, 8192))};
+    world.apply(std::move(files));
+    (void)world.take_delta();
+    studio.keyframe(); // nobody has looked for processes yet
+
+    const auto init =
+        process(1, 0, 0.01, usage(3.5, 1.25, 12'000'000),
+                proto::ProcessInfo{.flags = proto::ProcessFlags::Hidden, .name = "init"});
+    const auto shell = process(100, 1, 12.5, usage(0.5, 0.25, 5'000'000),
+                               proto::ProcessInfo{.name = "shell",
+                                                  .command = std::string{"/demo/shell\0-l\0", 15},
+                                                  .exe = "/demo/shell",
+                                                  .cwd = "/home/\xff\xfe",
+                                                  .root = "/"},
+                               key(10));
+    const auto kernel = process(2, 0, 0.01, usage(0, 18'000'000.37, 0, 1, 'I'),
+                                proto::ProcessInfo{.flags = proto::ProcessFlags::KernelThread,
+                                                   .name = "kworker/0:1-events"});
+    // A name that is no text, and a program that doesn't exist any more.
+    const auto odd = process(101, 100, 20.75, usage(0, 0, 9007199254740991, 4'000'000, 'R'),
+                             proto::ProcessInfo{.flags = proto::ProcessFlags::ProgramDeleted,
+                                                .name = ") R 1\n\xe2\x98",
+                                                .command = std::string{"\0\0a b\0", 6},
+                                                .exe = "/demo/\xe2\x80\xaegone",
+                                                .cwd = "/",
+                                                .root = "/box"},
+                             key(99));
+    auto stays = odd;
+    stays.pid = 102;
+    pass(18'000'000'000'000'000'001U, {init, shell, kernel, odd, stays});
+    studio.live();
+
+    // Only what is used changes, and one starts another program.
+    auto busy = shell;
+    busy.info.reset();
+    busy.usage = usage(0.75, 0.5, 6'000'000, 2, 'R');
+    const auto other = process(101, 100, 20.75, usage(0.01, 0, 1'000'000),
+                               proto::ProcessInfo{.name = "worker",
+                                                  .command = std::string{"worker\0", 7},
+                                                  .exe = "/demo/worker",
+                                                  .cwd = "/",
+                                                  .root = "/"},
+                               key(11));
+    pass(18'000'000'000'500'000'001U, {init, busy, kernel, other, stays});
+    studio.live();
+    studio.keyframe(); // due: it has to agree with everything above
+
+    // The shell ends, its child gets another parent, and its PID is used again at once.
+    auto adopted = other;
+    adopted.info.reset();
+    adopted.parent_pid = 1;
+    adopted.usage.state = 'Z';
+    const auto second =
+        process(100, 101, 99.99, usage(0, 0, 1),
+                proto::ProcessInfo{.name = "second", .exe = "/demo/shell"}, key(10));
+    pass(18'000'000'001'000'000'001U, {init, kernel, adopted, second, stays});
+    studio.live();
+    // A file that someone runs is deleted, and nobody has looked at the processes since.
+    see(world, {gone(1, "worker")});
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -265,7 +353,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         record::Summary expected;
     };
     const auto golden = GENERATE(Golden{"small", {.live_frames = 5, .keyframes = 3, .gaps = 1}},
-                                 Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}});
+                                 Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}},
+                                 Golden{"processes", {.live_frames = 4, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -291,4 +380,7 @@ TEST_CASE("Record small.ppr again", "[.][record-golden-small]") {
 }
 TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
     record_small_facts(fixture("facts.ppr"));
+}
+TEST_CASE("Record processes.ppr again", "[.][record-golden-processes]") {
+    record_small_processes(fixture("processes.ppr"));
 }

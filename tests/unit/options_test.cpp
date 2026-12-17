@@ -1,3 +1,4 @@
+#include <procpolis/sensor/options.hpp>
 #include <procpolis/server/options.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,46 +18,64 @@ auto parse(std::vector<std::string_view> args) {
 } // namespace
 
 TEST_CASE("parse_options defaults") {
-    const auto options = parse({"--root", "/usr"});
+    const auto options = parse({});
     REQUIRE(options.has_value());
     CHECK(options->port == 7407);
+    CHECK(options->sensor == "/run/procpolis/sensor.sock");
     CHECK_FALSE(options->web_root.has_value());
     CHECK(options->allow_origins.empty());
-    CHECK(options->roots == std::vector<std::filesystem::path>{"/usr"});
     CHECK_FALSE(options->help);
 }
 
 TEST_CASE("parse_options reads every option") {
     const auto options = parse({"--port", "0", "--web-root", "web/dist", "--allow-origin",
                                 "http://127.0.0.1:5173", "--allow-origin", "http://localhost:5173",
-                                "--root", "/a", "--root", "/b", "--record", "recordings/a.ppr"});
+                                "--sensor", "/tmp/s", "--record", "recordings/a.ppr"});
     REQUIRE(options.has_value());
     CHECK(options->port == 0);
     CHECK(options->web_root == "web/dist");
     CHECK(options->allow_origins.size() == 2);
-    CHECK(options->roots.size() == 2);
+    CHECK(options->sensor == "/tmp/s");
     CHECK(options->record == "recordings/a.ppr");
 }
 
 TEST_CASE("parse_options rejects bad input") {
-    CHECK_FALSE(parse({"--root", "/usr", "--port"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--port", "65536"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--port", "-1"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--port", "80x"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--port", ""}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--allow-origin", "https://example.com"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--allow-origin", "*"}).has_value());
-    CHECK_FALSE(parse({"--root", "/usr", "--verbose"}).has_value());
-}
-
-TEST_CASE("parse_options needs at least one root") {
-    CHECK_FALSE(parse({}).has_value());
-    CHECK_FALSE(parse({"--port", "0"}).has_value());
-    CHECK_FALSE(parse({"--root"}).has_value());
+    CHECK_FALSE(parse({"--port"}).has_value());
+    CHECK_FALSE(parse({"--port", "65536"}).has_value());
+    CHECK_FALSE(parse({"--port", "-1"}).has_value());
+    CHECK_FALSE(parse({"--port", "80x"}).has_value());
+    CHECK_FALSE(parse({"--port", ""}).has_value());
+    CHECK_FALSE(parse({"--allow-origin", "https://example.com"}).has_value());
+    CHECK_FALSE(parse({"--allow-origin", "*"}).has_value());
+    CHECK_FALSE(parse({"--verbose"}).has_value());
 }
 
 TEST_CASE("parse_options --help") {
     const auto options = parse({"--help"});
     REQUIRE(options.has_value());
     CHECK(options->help);
+}
+
+TEST_CASE("the sensor's parse_options") {
+    const auto parse = [](std::vector<std::string_view> args) {
+        return procpolis::sensor::parse_options(args);
+    };
+    const auto options = parse({"--root", "/a", "--root", "/b", "--exclude", "/a/x", "--socket",
+                                "/tmp/s", "--user", "1000", "--view-of", "1"});
+    REQUIRE(options.has_value());
+    CHECK(options->roots == std::vector<std::filesystem::path>{"/a", "/b"});
+    CHECK(options->excludes == std::vector<std::filesystem::path>{"/a/x"});
+    CHECK(options->socket == "/tmp/s");
+    CHECK(options->user == 1000);
+    CHECK(options->view_of == 1);
+
+    CHECK(parse({"--root", "/a"})->socket == "/run/procpolis/sensor.sock");
+    CHECK(parse({"--help"}).has_value());
+    CHECK_FALSE(parse({}).has_value()); // there is nothing to show
+    CHECK_FALSE(parse({"--root"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--user", "root"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--user", "-1"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--port", "1"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--view-of", "0"}).has_value());
+    CHECK_FALSE(parse({"--root", "/a", "--view-of", "self"}).has_value());
 }

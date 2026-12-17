@@ -49,7 +49,9 @@ TEST_CASE("Hello carries the protocol version and the schema hash") {
 TEST_CASE("A keyframe carries every entity as columns") {
     // Names are bytes: a newline and invalid UTF-8 must survive unchanged.
     constexpr std::string_view kOddName{"odd\n\xff\xfe"};
-    std::array<proto::FsEntity, 3> entities{};
+    proto::Snapshot state;
+    auto& entities = state.entities;
+    entities.resize(3);
     entities[0] = {.id = 1,
                    .parent = 0,
                    .meta = {.kind = proto::EntityKind::Dir, .mode = 040755},
@@ -76,7 +78,7 @@ TEST_CASE("A keyframe carries every entity as columns") {
                                              .root_uid = 1000,
                                              .effective = true}},
                    .name = kOddName};
-    const auto chunks = proto::encode_keyframe(42, entities);
+    const auto chunks = proto::encode_keyframe(42, state);
     REQUIRE(chunks.size() == 1);
     const auto message = proto::decode(bytes(chunks[0]), kLarge);
     REQUIRE(message.has_value());
@@ -126,7 +128,9 @@ TEST_CASE("A keyframe carries every entity as columns") {
 
 TEST_CASE("A large keyframe is split into chunks that together hold every entity") {
     const std::string name(255, 'n'); // the longest name Linux allows
-    std::vector<proto::FsEntity> entities(10'000);
+    proto::Snapshot state;
+    auto& entities = state.entities;
+    entities.resize(10'000);
     for (std::uint32_t i = 0; i < entities.size(); ++i) {
         entities[i].id = i + 1;
         entities[i].name = name;
@@ -134,7 +138,7 @@ TEST_CASE("A large keyframe is split into chunks that together hold every entity
         entities[i].meta.target = std::string(i % 500, 't');
         entities[i].meta.capabilities.permitted = i % 2;
     }
-    const auto chunks = proto::encode_keyframe(1, entities);
+    const auto chunks = proto::encode_keyframe(1, state);
     REQUIRE(chunks.size() > 1);
 
     std::uint32_t next_id = 1;
@@ -194,22 +198,23 @@ TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe f
 }
 
 TEST_CASE("The mount table travels in keyframes and deltas") {
-    const std::vector<proto::MountEntry> mounts{{.id = 5,
-                                                 .parent = 1,
-                                                 .point = "/mnt/\xff",
-                                                 .root = "/sub",
-                                                 .fs_type = "btrfs",
-                                                 .source = "",
-                                                 .options = "rw,nosuid",
-                                                 .read_only = true,
-                                                 .total = 1e12,
-                                                 .free = 2e11,
-                                                 .available = 1e11,
-                                                 .fs_read_only = true}};
+    proto::Snapshot state;
+    state.mounts = {{.id = 5,
+                     .parent = 1,
+                     .point = "/mnt/\xff",
+                     .root = "/sub",
+                     .fs_type = "btrfs",
+                     .source = "",
+                     .options = "rw,nosuid",
+                     .read_only = true,
+                     .total = 1e12,
+                     .free = 2e11,
+                     .available = 1e11,
+                     .fs_read_only = true}};
     proto::Delta delta;
-    delta.mounts = mounts;
-    const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
-    REQUIRE(chunks.size() == 2);
+    delta.mounts = state.mounts;
+    const auto chunks = proto::encode_keyframe(1, state);
+    REQUIRE(chunks.size() == 1);
     for (const auto& encoded : {chunks[0], proto::encode_delta(2, delta)}) {
         const auto message = proto::decode(bytes(encoded), kLarge);
         REQUIRE(message.has_value());
@@ -316,6 +321,34 @@ TEST_CASE("read_frame returns what encode_delta was given") {
             }
             delta.facts.push_back(std::move(facts));
         }
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            delta.processes.push_back(
+                {.id = i,
+                 .parent = pick(9),
+                 .program = pick(9),
+                 .pid = pick(1U << 22U),
+                 .started = static_cast<double>(rng()) / 100,
+                 .info = {.flags = proto::ProcessFlags{static_cast<std::uint16_t>(pick(8))},
+                          .name = random_text(),
+                          .command = random_text(),
+                          .exe = random_text(),
+                          .cwd = random_text(),
+                          .root = random_text()}});
+        }
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            delta.ended.push_back(pick(1U << 31U));
+        }
+        if (pick(2) == 0) {
+            auto& usage = delta.usage.emplace(proto::UsagePass{.read_ns = rng(), .entries = {}});
+            for (std::uint32_t i = pick(4); i > 0; --i) {
+                usage.entries.push_back({.id = pick(1U << 31U),
+                                         .usage = {.user = static_cast<double>(rng()) / 100,
+                                                   .system = static_cast<double>(rng()) / 100,
+                                                   .memory = static_cast<double>(rng()) * 4096,
+                                                   .threads = pick(999),
+                                                   .state = "RSDZT"[pick(5)]}});
+            }
+        }
         const auto encoded = proto::encode_delta(round, delta);
         const auto content = content_of(encoded);
         CHECK(content.tick == round);
@@ -409,6 +442,56 @@ TEST_CASE("read_frame rejects facts whose number is none") {
     CHECK(is_accepted(-1.5));
     CHECK_FALSE(is_accepted(std::numeric_limits<double>::quiet_NaN()));
     CHECK_FALSE(is_accepted(std::numeric_limits<double>::infinity()));
+}
+
+TEST_CASE("read_frame rejects processes with numbers that are none") {
+    const auto is_accepted = [](double started, proto::Usage usage) {
+        proto::Delta delta;
+        delta.processes = {{.id = 1, .started = started, .info = {}}};
+        delta.usage = {.read_ns = 1, .entries = {{.id = 1, .usage = usage}}};
+        const auto encoded = proto::encode_delta(1, delta);
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
+    CHECK(is_accepted(1, {}));
+    CHECK_FALSE(is_accepted(kNone, {}));
+    CHECK_FALSE(is_accepted(1, {.user = kNone}));
+    CHECK_FALSE(is_accepted(1, {.system = kNone}));
+    CHECK_FALSE(is_accepted(1, {.memory = std::numeric_limits<double>::infinity()}));
+}
+
+TEST_CASE("read_frame rejects usage columns of different lengths") {
+    const std::vector<std::uint32_t> ids{1, 2};
+    const std::vector<std::uint32_t> threads{1};
+    flatbuffers::FlatBufferBuilder fbb;
+    const auto stats =
+        proto::CreateProcessStatsDirect(fbb, 1, &ids, nullptr, nullptr, nullptr, &threads);
+    const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, stats);
+    proto::FinishSizePrefixedMessageBuffer(
+        fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
+    const auto message = proto::decode(fbb.GetBufferSpan(), kLarge);
+    REQUIRE(message.has_value());
+    CHECK_FALSE(proto::read_frame(*(*message)->body_as_Frame()).has_value());
+}
+
+TEST_CASE("A keyframe with many long command lines is split as well") {
+    proto::Snapshot state;
+    state.usage.emplace();
+    for (std::uint32_t i = 1; i <= 1000; ++i) {
+        state.processes.push_back({.id = i, .info = {.command = std::string(4096, 'x')}});
+        state.usage->entries.push_back({.id = i, .usage = {}});
+    }
+    const auto chunks = proto::encode_keyframe(1, state);
+    CHECK(chunks.size() > 4);
+    std::size_t processes = 0;
+    for (const auto& chunk : chunks) {
+        CHECK(chunk.size() <= proto::kMaxKeyframeChunkBytes);
+        processes += content_of(chunk).delta.processes.size();
+    }
+    CHECK(processes == 1000);
+    CHECK(content_of(chunks.back()).delta.usage == state.usage); // after those it is about
 }
 
 TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets through") {

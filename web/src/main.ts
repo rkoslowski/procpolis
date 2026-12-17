@@ -2,6 +2,7 @@ import './style.css';
 
 import { planQuarters } from './layout/civic';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
+import { processOf, sortPeople } from './layout/people';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
@@ -19,14 +20,16 @@ import { City, LENS_COLORS, type Spot } from './scene/city';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
-import { LENSES, LensView, MOUNT_LENSES } from './store/lens';
+import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
+import { ProcessStore } from './store/processes';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
 import { describePlace, inspectPlace, neighbors, quarterList } from './ui/places';
+import { busiest, inspectProcess, processName, relatives, summarize } from './ui/process';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -43,6 +46,7 @@ const UPDATE_SHARE = 0.25;
 const PANEL_INTERVAL_MS = 500;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
+const MAX_BUSY = 8;
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
 
@@ -79,8 +83,13 @@ function run(token: string, status: StatusLine): void {
   let updateDue = 0;
   let panelsDue = 0;
   const facts = new FactStore();
-  let factsChanged = false;
+  const processes = new ProcessStore();
+  /** Whether there are new facts, or other people. */
+  let placesChanged = false;
+  /** Whether people use more or less than before. */
+  let usageChanged = false;
   let plan: CivicPlan = { places: [], walls: [] };
+  let crowd = sortPeople(processes, store);
   const findPlace = (id: string) => plan.places.find((place) => place.id === id);
 
   // A file by its ID, not by its row: that belongs to another file once this one is deleted.
@@ -91,27 +100,48 @@ function run(token: string, status: StatusLine): void {
     element('inspector-title', HTMLElement),
     element('inspector-facts', HTMLElement),
   );
-  const showSelected = (): void => {
-    if (typeof selected === 'string') {
-      const place = findPlace(selected);
-      city.select(selected);
-      if (place !== undefined) {
-        inspector.show(describePlace(place).name, inspectPlace(place, facts));
-        if (!nearby.busy) {
-          nearby.show(neighbors(plan, place));
-        }
-        return;
-      }
+  /** What the inspector says about something, or null if it is gone. */
+  const study = (
+    id: Spot | null,
+  ): { title: string; facts: [string, string][]; nearby: () => ListItem<Spot>[] } | null => {
+    const process = processes.byId.get(processOf(id) ?? 0);
+    if (process !== undefined) {
+      return {
+        title: processName(process),
+        facts: inspectProcess(process, processes, facts),
+        nearby: () => relatives(process, processes, store),
+      };
     }
-    nearby.show([]);
-    const row = typeof selected === 'number' ? rowOf(selected) : null;
-    city.select(row);
-    if (row !== null) {
-      const title = displayName(store.names[row] ?? '', 120);
-      inspector.show(title, inspect(store, layout, mounts, row));
-    } else {
+    const place = typeof id === 'string' ? findPlace(id) : undefined;
+    if (place !== undefined) {
+      const people = place.building === null ? (place.section?.people ?? []) : [];
+      return {
+        title: describePlace(place).name,
+        facts: inspectPlace(place, facts),
+        nearby: () => [...neighbors(plan, place), ...busiest(people, processes, MAX_MATCHES)],
+      };
+    }
+    const row = typeof id === 'number' ? rowOf(id) : null;
+    return row === null
+      ? null
+      : {
+          title: displayName(store.names[row] ?? '', 120),
+          facts: inspect(store, layout, mounts, row),
+          nearby: () => busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
+        };
+  };
+  const showSelected = (): void => {
+    const found = study(selected);
+    if (found === null) {
       selected = null;
+      city.select(null);
       inspector.hide();
+      return;
+    }
+    city.select(typeof selected === 'number' ? rowOf(selected) : selected);
+    inspector.show(found.title, found.facts);
+    if (!nearby.busy) {
+      nearby.show(found.nearby());
     }
   };
   const select = (id: Spot | null): void => {
@@ -125,7 +155,8 @@ function run(token: string, status: StatusLine): void {
       city.flyTo(spot);
     }
   };
-  const nearby = new EntityList<string>(element('inspector-places', HTMLElement), goTo);
+  const nearby = new EntityList<Spot>(element('inspector-places', HTMLElement), goTo);
+  const peopleList = new EntityList<string>(element('people', HTMLElement), goTo);
   const quarters = new EntityList<string>(element('quarters', HTMLElement), goTo);
   element('inspector-go', HTMLButtonElement).addEventListener('click', () => {
     if (selected !== null) {
@@ -139,6 +170,7 @@ function run(token: string, status: StatusLine): void {
   const changeList = new EntityList(element('changes', HTMLElement), goTo);
   const matchList = new EntityList(element('matches', HTMLElement), goTo);
   const lensChoice = element('lens', HTMLSelectElement);
+  const lenses = [runningLens(processes), ...LENSES];
   let lens: LensView | null = null;
   const legend = new Legend(element('legend', HTMLElement), LENS_COLORS, () => {
     showMatches();
@@ -159,22 +191,23 @@ function run(token: string, status: StatusLine): void {
     const { value } = lensChoice;
     const chosen =
       MOUNT_LENSES.find(({ label }) => label === value)?.create(store, mounts) ??
-      LENSES.find(({ label }) => label === value);
+      lenses.find(({ label }) => label === value);
     lens = chosen === undefined ? null : new LensView(chosen, store);
     city.setLens(lens);
     legend.open(lens);
     showMatches();
   };
   lensChoice.add(new Option('File size'));
-  for (const { label } of [...LENSES, ...MOUNT_LENSES]) {
+  for (const { label } of [...lenses, ...MOUNT_LENSES]) {
     lensChoice.add(new Option(label));
   }
   lensChoice.addEventListener('change', openLens);
 
-  const updateCity = (now: number): void => {
+  /** Returns whether anything is different. */
+  const updateCity = (now: number): boolean => {
     const touched = store.takeTouched();
     if (touched.length === 0) {
-      return;
+      return false;
     }
     const start = performance.now();
     const first = layout.side === 0;
@@ -194,11 +227,17 @@ function run(token: string, status: StatusLine): void {
     if (first) {
       console.info(`procpolis: the first layout took ${took.toFixed(0)} ms`);
     }
+    return true;
   };
 
   const updatePlaces = (): void => {
-    plan = placeQuarters(planQuarters(facts));
+    crowd = sortPeople(processes, store);
+    plan = placeQuarters(planQuarters(facts, crowd));
     city.showPlaces(plan);
+    const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
+    if (lens !== null) {
+      city.recolor(lens.update(programs));
+    }
     if (!quarters.busy) {
       quarters.show(quarterList(plan));
     }
@@ -210,6 +249,11 @@ function run(token: string, status: StatusLine): void {
       `${formatCount(store.size)} files and folders · ${describeCoverage(coverage)}`,
     );
     showSelected();
+    element('people-title', HTMLElement).textContent =
+      `Inhabitants (${formatCount(processes.byId.size)})`;
+    if (!peopleList.busy) {
+      peopleList.show(busiest(processes.byId.keys(), processes, MAX_BUSY));
+    }
     if (lens !== null && !matchList.busy) {
       showMatches();
     }
@@ -228,13 +272,15 @@ function run(token: string, status: StatusLine): void {
     if (inKeyframe) {
       return;
     }
-    if (now >= updateDue) {
-      updateCity(now);
-    }
-    if (factsChanged) {
-      factsChanged = false;
+    const moved = now >= updateDue && updateCity(now);
+    if (placesChanged) {
       updatePlaces();
     }
+    if (moved || placesChanged || usageChanged) {
+      city.showPeople(crowd, processes);
+    }
+    placesChanged = false;
+    usageChanged = false;
     if (connected && now >= panelsDue) {
       updatePanels();
       panelsDue = now + PANEL_INTERVAL_MS;
@@ -245,9 +291,12 @@ function run(token: string, status: StatusLine): void {
     // No picking while a button is down: that is a camera move.
     const spot =
       event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
+    const process = processes.byId.get(processOf(spot) ?? 0);
     let text: string | null = null;
     if (typeof spot === 'number') {
       text = describe(store, layout, spot);
+    } else if (process !== undefined) {
+      text = `${processName(process)}  ${summarize(process, processes)}\n${displayName(process.exe, 200)}`;
     } else if (spot !== null) {
       const place = findPlace(spot);
       const about = place === undefined ? null : describePlace(place);
@@ -300,12 +349,18 @@ function run(token: string, status: StatusLine): void {
           inKeyframe = true;
           store.clear();
           facts.clear();
+          processes.clear();
           layout = new CityLayout();
         }
         if (message.facts.length > 0) {
           facts.apply(message.facts);
-          factsChanged = true;
+          placesChanged = true;
         }
+        if (message.processes.length > 0 || message.processEnds !== null) {
+          placesChanged = true;
+        }
+        usageChanged ||= message.usage !== null;
+        processes.apply(message.processes, message.usage, message.processEnds);
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.
           if (message.fsDeletes !== null) {

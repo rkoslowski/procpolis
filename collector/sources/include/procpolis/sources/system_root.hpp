@@ -21,6 +21,9 @@ public:
     /// Throws std::system_error if the directory can't be opened.
     explicit SystemRoot(const std::filesystem::path& path = "/");
 
+    /// Opens a file or directory for reading.
+    [[nodiscard]] common::Result<common::UniqueFd> open(const std::string& path, int flags) const;
+
     /// The contents of a file.
     [[nodiscard]] common::Result<std::string> read(const std::string& path) const;
 
@@ -35,8 +38,6 @@ public:
     [[nodiscard]] std::string final_name(const std::string& path) const;
 
 private:
-    [[nodiscard]] common::Result<common::UniqueFd> open(const std::string& path, int flags) const;
-
     common::UniqueFd root_;
 };
 

@@ -12,6 +12,7 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -49,16 +50,13 @@ public:
     server::WorldStream& stream() { return stream_; }
 
     /// Ends the recording and returns the state of the model.
-    record::Snapshot finish() {
+    proto::Snapshot finish() {
         recorder_.finish();
         record_thread_.join();
-        model_loop_.stop();
+        // After what is still queued: a recording that failed didn't wait for the model.
+        asio::post(model_loop_, [this] { model_loop_.stop(); });
         model_thread_.join();
-        const auto& world = stream_.world();
-        return {.entities = world.entities(),
-                .coverage = world.coverage(),
-                .mounts = world.mounts(),
-                .facts = world.facts()};
+        return stream_.world().snapshot();
     }
 
 private:
@@ -146,9 +144,10 @@ TEST_CASE("A recording in a watched folder doesn't record itself") {
     REQUIRE(roots.has_value());
     asio::io_context fs_loop{1};
     server::WorldStream* stream = nullptr;
+    const auto own = procpolis::sources::key_of_file(dir / "self.ppr");
+    REQUIRE(own.has_value());
     procpolis::sources::FsSource source{
-        std::move(*roots), [&](model::Batch batch) { stream->post(std::move(batch)); }};
-    source.ignore(file->get());
+        std::move(*roots), [&](model::Batch batch) { stream->post(std::move(batch)); }, {*own}};
 
     Recording recording{std::move(*file)};
     stream = &recording.stream();

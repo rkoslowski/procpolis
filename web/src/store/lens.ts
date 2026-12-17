@@ -3,6 +3,7 @@ import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
+import type { ProcessStore } from './processes';
 
 // A lens colors the city by one property. It sorts every entity into one of a few categories, or
 // into none. Everything else (colors, counts, the list of matches) works the same for all lenses,
@@ -114,6 +115,13 @@ export const LENSES: readonly Lens[] = [
       (store.names[row] ?? '').startsWith('.') ? (isDir(store, row) ? 1 : 0) : NONE,
   },
 ];
+
+/** The files that processes run at the moment. */
+export const runningLens = (processes: ProcessStore): Lens => ({
+  label: 'Running programs',
+  categories: ['running program'],
+  classify: (store, row) => (processes.isRunning(store.ids[row] ?? 0) ? 0 : NONE),
+});
 
 /** A lens that needs the mount table, and so has to be made again when that changes. */
 export interface MountLens {

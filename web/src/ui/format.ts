@@ -31,6 +31,9 @@ export function formatCount(count: number): string {
   return count.toLocaleString('en');
 }
 
+export const formatPeople = (count: number): string =>
+  count === 1 ? '1 process' : `${formatCount(count)} processes`;
+
 /** Local time as "2026-12-15 21:04:33". */
 export function formatTime(milliseconds: number): string {
   const date = new Date(milliseconds);

@@ -1,6 +1,6 @@
 #include <procpolis/sources/facts.hpp>
 
-#include "temp_dir.hpp"
+#include "fake_system.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,25 +17,11 @@
 #include <vector>
 
 using namespace procpolis;
-namespace fs = std::filesystem;
 
 namespace {
 
-/// A made-up computer: the files of /proc, /sys and /ostree that a test needs.
-class FakeSystem {
+class FakeSystem : public test::FakeSystem {
 public:
-    void write(const std::string& path, std::string_view content) const {
-        const auto file = dir_ / path;
-        fs::create_directories(file.parent_path());
-        std::ofstream{file, std::ios::binary} << content;
-    }
-    void link(const std::string& path, const std::string& target) const {
-        const auto file = dir_ / path;
-        fs::create_directories(file.parent_path());
-        fs::create_symlink(target, file);
-    }
-    [[nodiscard]] sources::SystemRoot root() const { return sources::SystemRoot{dir_.path()}; }
-
     /// The facts of one group as "item|key|value" lines, which are easy to compare.
     [[nodiscard]] std::vector<std::string> read(std::string_view group) const {
         std::vector<std::string> lines;
@@ -53,9 +39,6 @@ public:
         }
         return lines;
     }
-
-private:
-    test::TempDir dir_;
 };
 
 using Lines = std::vector<std::string>;

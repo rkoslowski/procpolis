@@ -196,6 +196,61 @@ table FactGroup {
   facts: [Fact];
 }
 
+/// Bits in `Process.flags`.
+enum ProcessFlags : ushort (bit_flags) {
+  /// A thread of the kernel itself. It runs no file and has no command line.
+  KernelThread,
+  /// The collector may not see which file it runs and where it works, because it belongs to another
+  /// user or has more rights.
+  Hidden,
+  /// The file it runs was deleted, or replaced by an update. The process goes on with the old one.
+  ProgramDeleted,
+}
+
+/// A process: what hardly changes while it runs (ADR 0017). One that the client knows is replaced.
+/// The texts are raw bytes, like names of files.
+table Process {
+  id: uint;
+  /// ID of the process that started it, or that took it over when that one ended. 0 if there is none.
+  parent: uint;
+  /// ID of the file it runs. 0 if that isn't known, or not among the entities.
+  program: uint;
+  /// The kernel uses the number again once the process has ended; `id` is never used again.
+  pid: uint;
+  /// Seconds from the start of the system to the start of the process. Never changes.
+  started: double;
+  /// ProcessFlags bits. A plain integer for the same reason as Frame.flags.
+  flags: ushort;
+  /// What it calls itself. Any process can choose this freely.
+  name: [ubyte];
+  /// The arguments it was started with, with a NUL byte after each. Cut off if it is very long.
+  command: [ubyte];
+  /// The path of the file it runs. Inside a container, that is a path in the container.
+  exe: [ubyte];
+  /// The directory it works in.
+  cwd: [ubyte];
+  /// What it takes for "/".
+  root: [ubyte];
+}
+
+/// What changes all the time, as columns of the same length: one pass over all processes. It has
+/// those that changed since the last pass, and a keyframe has all.
+table ProcessStats {
+  /// CLOCK_MONOTONIC when the pass began, in nanoseconds. A process that is missing has not used
+  /// any processor time since the pass before.
+  read_ns: ulong;
+  /// IDs of processes.
+  ids: [uint];
+  /// Processor time used so far, in seconds: for its own code, and in the kernel on its behalf.
+  user: [double];
+  system: [double];
+  /// Bytes in memory. What several processes share counts for each of them.
+  memory: [double];
+  threads: [uint];
+  /// The kernel's letter: R runs or wants to, S sleeps, D waits for a device, Z has ended, ...
+  states: [ubyte];
+}
+
 /// One model tick (ADR 0003).
 table Frame {
   tick: ulong;
@@ -216,6 +271,11 @@ table Frame {
   mounts: [Mount];
   /// Groups that are new or different. A keyframe has all of them.
   facts: [FactGroup];
+  /// Processes that are new or different. A parent doesn't necessarily come before its children.
+  processes: [Process];
+  /// IDs of processes that have ended.
+  process_ends: [uint];
+  process_stats: ProcessStats;
 }
 
 union Body {

@@ -25,17 +25,22 @@ just web-install
 
 - `just build`, `just test` and the other build recipes work from the host and from inside the
   box; on the host they enter the box themselves.
-- `just run` builds the release server and the web app, starts the server on the host and
-  prints a URL with an access token. Open it in your browser. Ctrl+C stops it.
+- `just run` builds everything (release) and the web app, starts the sensor and the server on the host
+  and prints a URL with an access token. Open it in your browser. Ctrl+C stops both.
   It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
-  other trees, start
-  `build/release/collector/server/procpolis-server --web-root web/dist --root DIR` yourself.
+  other trees, start the two programs yourself (`--help` explains the options):
+
+  ```sh
+  build/release/collector/sensor/procpolis-sensor --root DIR --socket /run/user/$UID/sensor.sock &
+  build/release/collector/server/procpolis-server --web-root web/dist --sensor /run/user/$UID/sensor.sock
+  ```
+
 - `just record` does the same and records the session to `recordings/<date>.ppr`. Ctrl+C finishes the
   file and prints a checksum of the final state; `just inspect recordings/<date>.ppr` replays the file
   and prints the same one. A recording holds the name of every file in the city, so it is readable only
   by you, ignored by git, and not meant to be shared before the redaction tool exists (M6).
 - Frontend work with hot reload, in two terminals:
-  1. `just run-dev` starts the server and admits the Vite origin (`--allow-origin`, development only).
+  1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so
      `http://127.0.0.1:5173` works from the host browser. Open it with the token from step 1:
      `http://127.0.0.1:5173/#t=<token>`. Vite forwards `/ws` to the server.
@@ -61,6 +66,19 @@ reports whether it could list and read `/proc/1/fd`. The results are in
 
 ## Privileged runs (from M3)
 
-`just sensor-up` installs the sensor to `/usr/local/libexec/procpolis/` (sudo, SELinux label
-`usr_t`) and starts it as a transient systemd unit with only the capabilities the current
-milestone needs. `just sensor-down` stops it; `journalctl -u procpolis-sensor-dev` shows its log.
+Without rights, the city lacks much: the programs of other users, their open files, folders that only
+root may read. `just sensor-up` (sudo) installs the sensor as a service that may see them:
+
+- It copies the sensor to `/usr/local/libexec/procpolis/`, because SELinux doesn't let systemd start
+  programs from a home directory, and
+  [the unit](../deploy/systemd/procpolis-sensor.service) to `/run/systemd/system/`, where it is gone
+  after a restart of the system. It runs as the user `procpolis-sensor`, which is locked and owns nothing.
+- `just run`, `run-dev` and `record` use that sensor as long as it runs. The server still runs with your
+  rights, without sudo.
+- After a change of the sensor or the schema, run `just sensor-up` again.
+- `just sensor-down` stops and removes it and its user; `journalctl -u procpolis-sensor` shows its log.
+
+`just service-test` tries the same without sudo, in a container that has its own systemd.
+
+While it runs, every program of yours can connect to it and see what it sees
+([ADR 0019](adr/0019-the-view-of-pid-1.md)).

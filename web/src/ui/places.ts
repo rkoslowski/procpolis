@@ -2,7 +2,7 @@ import type { CivicPlan, Place } from '../layout/civic-layout';
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { ListItem } from './entity-list';
-import { formatCount, formatFact } from './format';
+import { formatCount, formatFact, formatPeople } from './format';
 
 // Places in words. Everything returned here is safe to display.
 
@@ -23,7 +23,10 @@ export function describePlace({ quarter, section, building }: Place): {
     ? { name: quarter.name, summary: quarter.summary, where: quarter.about }
     : {
         name: section.name,
-        summary: `${formatCount(section.buildings.length)} buildings`,
+        summary:
+          section.people === undefined
+            ? `${formatCount(section.buildings.length)} buildings`
+            : formatPeople(section.people.length),
         where: quarter.name,
       };
 }
@@ -35,7 +38,10 @@ export function inspectPlace(place: Place, store: FactStore): [string, string][]
   const { quarter, section, building } = place;
   if (building === null) {
     return [
-      ['What', section === null ? quarter.about : `Part of the quarter ${quarter.name}.`],
+      [
+        'What',
+        section?.about ?? (section ? `Part of the quarter ${quarter.name}.` : quarter.about),
+      ],
       ['Now', describePlace(place).summary],
     ];
   }
@@ -60,9 +66,10 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
   if (place.building !== null) {
     return inQuarter.slice(0, 1).map(listItem);
   }
-  const inside = inQuarter.filter(
-    ({ section, building }) =>
-      building !== null && (place.section === null || section === place.section),
+  const inside = inQuarter.filter(({ section, building }) =>
+    place.section === null
+      ? building !== null || section?.people !== undefined
+      : building !== null && section === place.section,
   );
   // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';

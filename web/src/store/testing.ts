@@ -5,6 +5,7 @@ import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
 import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
+import type { Process, Usage, UsagePass } from './processes';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
 
@@ -92,6 +93,38 @@ export function columns(items: readonly Item[]): FsColumns {
     capabilities,
   };
 }
+
+export const process = (id: number, values: Partial<Process> = {}): Process => ({
+  id,
+  parent: 0,
+  program: 0,
+  pid: 1000 + id,
+  started: 1,
+  flags: 0,
+  name: `p${String(id)}`,
+  command: '',
+  exe: '',
+  cwd: '/',
+  root: '/',
+  ...values,
+});
+
+/** A look at the processes after some seconds, written as { id: what it uses }. */
+export const pass = (
+  seconds: number,
+  usage: Readonly<Record<number, Partial<Usage>>>,
+): UsagePass => ({
+  readNs: BigInt(seconds * 1e9),
+  entries: Object.entries(usage).map(([id, values]) => ({
+    id: Number(id),
+    user: 0,
+    system: 0,
+    memory: 0,
+    threads: 1,
+    state: 'S',
+    ...values,
+  })),
+});
 
 /** A group of facts, written as { item: { key: value } }. */
 export const facts = (

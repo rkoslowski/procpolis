@@ -180,6 +180,27 @@ describe('placeQuarters', () => {
   const quarters = places.filter(({ section }) => section === null);
   const buildings = places.filter(({ building }) => building !== null);
 
+  it('has a square for everyone whose program has no building', () => {
+    const crowd = {
+      atHome: new Map([[5, [1]]]),
+      staff: [2],
+      hidden: [3, 4],
+      homeless: [],
+      foreign: [],
+    };
+    const quarters = planQuarters(new FactStore(), crowd);
+    const squares = quarters.flatMap(({ name, sections }) =>
+      sections.map((section) => [name, section.name, section.people]),
+    );
+    expect(squares).toEqual([
+      ['Citadel', 'Staff', [2]],
+      ['Guest house', 'Hidden', [3, 4]],
+    ]);
+    for (const { section, box } of placeQuarters(quarters).places) {
+      expect(section === null || Math.min(box.width, box.depth) > 0.05).toBe(true);
+    }
+  });
+
   it('keeps buildings inside their quarter, behind the files, and apart from each other', () => {
     expect(buildings.length).toBeGreaterThan(200);
     for (const { box, quarter } of buildings) {

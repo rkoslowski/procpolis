@@ -121,6 +121,71 @@ struct Facts {
     bool operator==(const Facts&) const = default;
 };
 
+/// What hardly changes while a process runs (schema: Process). The strings are raw bytes.
+struct ProcessInfo {
+    ProcessFlags flags{};
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::string name{};
+    std::string command{};
+    std::string exe{};
+    std::string cwd{};
+    std::string root{};
+    // NOLINTEND(readability-redundant-member-init)
+
+    bool operator==(const ProcessInfo&) const = default;
+};
+
+/// One process, as the encoder takes it.
+struct ProcessEntity {
+    std::uint32_t id{};
+    std::uint32_t parent{};
+    std::uint32_t program{};
+    std::uint32_t pid{};
+    double started{};
+    ProcessInfo info;
+
+    bool operator==(const ProcessEntity&) const = default;
+};
+
+/// What a process uses (schema: ProcessStats).
+struct Usage {
+    double user{};
+    double system{};
+    double memory{};
+    std::uint32_t threads{};
+    char state{};
+
+    bool operator==(const Usage&) const = default;
+};
+
+struct UsageEntry {
+    std::uint32_t id{};
+    Usage usage;
+
+    bool operator==(const UsageEntry&) const = default;
+};
+
+/// One pass over all processes.
+struct UsagePass {
+    std::uint64_t read_ns{};
+    std::vector<UsageEntry> entries;
+
+    bool operator==(const UsagePass&) const = default;
+};
+
+/// Everything there is at one moment, whether it comes from the world model or from a recording.
+/// The names of the entities point into whatever it was taken from.
+struct Snapshot {
+    std::vector<FsEntity> entities;
+    Coverage coverage;
+    std::vector<MountEntry> mounts;
+    /// Sorted by name.
+    std::vector<Facts> facts;
+    std::vector<ProcessEntity> processes;
+    /// Of every process. Nothing if nobody looked for processes yet.
+    std::optional<UsagePass> usage;
+};
+
 /// Everything that changed in one tick.
 struct Delta {
     std::vector<FsEntity> changed;
@@ -130,10 +195,11 @@ struct Delta {
     std::optional<std::vector<MountEntry>> mounts;
     /// Complete groups, but only those that changed.
     std::vector<Facts> facts;
+    std::vector<ProcessEntity> processes;
+    std::vector<std::uint32_t> ended;
+    /// Only of those processes for which it changed.
+    std::optional<UsagePass> usage;
 
-    [[nodiscard]] bool empty() const noexcept {
-        return changed.empty() && deleted.empty() && !coverage && !mounts && facts.empty();
-    }
     bool operator==(const Delta&) const = default;
 };
 
@@ -153,9 +219,7 @@ struct FrameContent {
 
 /// The full state as one or more frames of at most kMaxKeyframeChunkBytes, so the browser can draw
 /// the city while it arrives. All carry the flag Keyframe, the last one also KeyframeEnd.
-[[nodiscard]] std::vector<Bytes>
-encode_keyframe(std::uint64_t tick, std::span<const FsEntity> entities, Coverage coverage = {},
-                std::span<const MountEntry> mounts = {}, std::span<const Facts> facts = {});
+[[nodiscard]] std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state);
 
 /// One live frame.
 [[nodiscard]] Bytes encode_delta(std::uint64_t tick, const Delta& delta);
