@@ -46,11 +46,11 @@ same as one in which nobody can see it.
 ## Alternatives considered
 
 - **Short-lived processes as entities**: they would appear in one frame and end in the next. Thousands of IDs for nobody
-  to click on, and a figure takes longer to draw than they live.
+  to click on, and they are gone before anyone could.
 - **The state from events, without looking**: one missed event, and somebody lives on forever. Everything that the
-  figures show would have to be read anyway.
+  inspector shows would have to be read anyway.
 - **Looking at once instead of after 100 ms**: ten times as many looks in a build, each about 0.1 ms, at processes that
-  are gone right after. The beam in the city doesn't wait for it.
+  are gone right after. The glow in the city doesn't wait for it.
 - **Counters instead of single events**: smaller, but then nobody knows which ones failed, and how long they took.
 - **A time for each pulse**: a frame is 33 ms long, which is as exact as the eye. The order within a frame isn't in there
   either. Can be added later.

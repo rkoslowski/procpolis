@@ -23,20 +23,22 @@ its protections, each explained and marked if it could be stronger), the reservo
 else every second. The [city map](docs/city-map.md) says where
 everything else will go.
 
-Every process is a figure on the roof of its program: the more memory it uses, the taller, and
-the busier, the redder. Kernel threads are the staff of the citadel, and programs without a building, such as those in
-containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
+Every process belongs to the building of its program, and a click on the building lists them. Kernel threads are the staff of the
+citadel, and processes whose program has no building, such as those in containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
 server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
 
 The town hall shows who belongs together: control groups (systemd units and apps), sandboxes, users, terminals, shared
-memory and file locks. People can be colored by load, safety, user, state or disk use. The safety check says in words what is risky
+memory and file locks. Processes can be listed by load, safety, user, state or disk use. The safety check says in words what is risky
 about a process, for example full rights without a sandbox, or a program that was replaced while it runs.
 
-A build becomes a storm: for each program that starts, light goes from the citadel to its building, which then glows green if all went
-well, and red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
+A build becomes a storm: the building of each program that starts lights up, and glows green if all went well, and
+red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
 that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the gates of the citadel show how many
 system calls go through them. Next comes M5: the network.
+
+For now everything is a plain block, on purpose: first all the data, then the beautiful city
+([ADR 0023](docs/adr/0023-plain-until-the-data-is-there.md)).
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).

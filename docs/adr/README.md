@@ -27,5 +27,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0020](0020-ebpf.md) | The kernel reports every process, through eBPF | Accepted |
 | [0021](0021-pulses.md) | Starts and ends are pulses, and a reason to look | Accepted, amends 0017 |
 | [0022](0022-system-calls.md) | System calls are counted by the kernel, if asked for | Accepted |
+| [0023](0023-plain-until-the-data-is-there.md) | The city stays plain until all data is there | Accepted, amends 0016 and 0017 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
