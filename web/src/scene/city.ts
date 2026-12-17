@@ -15,7 +15,6 @@ import { LENS_COLORS } from './heat';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
 import { People } from './people';
-import { Streaks } from './streaks';
 
 const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
@@ -32,8 +31,6 @@ const GLOWS = {
   failed: new THREE.Color(4, 0.4, 0.3),
 } as const;
 export type Glow = keyof typeof GLOWS;
-/** Where the streaks of light come from: the kernel. */
-const KERNEL = 'kernel/';
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = 0x2b3350;
 const MARKER = 0xffffff;
@@ -74,7 +71,6 @@ export class City {
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
   private readonly people = new People();
-  private readonly streaks = new Streaks();
   private readonly peopleLayout = new PeopleLayout();
   private processes: ProcessStore | null = null;
   private labelsDue = 0;
@@ -127,7 +123,6 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group, this.people.group);
-    this.scene.add(this.streaks.mesh);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -338,18 +333,6 @@ export class City {
     return [...places, ...people];
   }
 
-  /** Sends light from the kernel to the first of these that is in the city. */
-  strike(spots: readonly Spot[], count: number, now: number): void {
-    const from = this.boxOf(KERNEL);
-    const to = spots.map((spot) => this.boxOf(spot)).find((box) => box !== null);
-    if (from !== null && to !== undefined) {
-      const roof = ({ x, z, width, depth, base, height }: Box): THREE.Vector3 =>
-        new THREE.Vector3(x + width / 2, base + height, z + depth / 2);
-      const width = this.extent * 0.0012 * Math.min(4, Math.sqrt(count));
-      this.streaks.add(roof(from), roof(to), width, now);
-    }
-  }
-
   /** Lights up buildings to which something just happened. */
   highlight(rows: readonly number[], now: number, glow: Glow = 'changed'): void {
     if (this.mesh === null) {
@@ -491,7 +474,6 @@ export class City {
       beforeFrame(now);
       this.fadeGlow(now);
       this.landmarks.animate(now);
-      this.streaks.animate(now);
       this.fly(now);
       this.controls.update();
       // The beam keeps its size on screen, whatever the distance.

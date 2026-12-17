@@ -3,7 +3,7 @@ import './style.css';
 import { planQuarters } from './layout/civic';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { processOf, sortPeople } from './layout/people';
-import { programOf, programSpot, type Registered } from './layout/registry';
+import { programOf, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
@@ -67,8 +67,6 @@ const MAX_MATCHES = 100;
 const MAX_BUSY = 8;
 /** As many buildings as the registry has room for. */
 const MAX_PROGRAMS = 60;
-/** The place for programs that have none of their own. */
-const REGISTRY = 'quarter/Town hall/Registry';
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
 
@@ -108,8 +106,8 @@ function run(token: string, status: StatusLine): void {
   const facts = new FactStore();
   const processes = new ProcessStore();
   const programs = new ProgramStore();
-  /** What happened since the last picture: how often each program was started, and how it ended. */
-  const begun = new Map<ProgramKey, number>();
+  /** What happened since the last picture: which programs were started, and how others ended. */
+  const begun = new Set<ProgramKey>();
   const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
@@ -317,8 +315,7 @@ function run(token: string, status: StatusLine): void {
 
   const note = ({ starts, exits }: Pulses): void => {
     for (const start of starts) {
-      const key = programKey(start);
-      begun.set(key, (begun.get(key) ?? 0) + 1);
+      begun.add(programKey(start));
     }
     for (const exit of exits) {
       const key = programKey(exit);
@@ -332,11 +329,7 @@ function run(token: string, status: StatusLine): void {
   const showLives = (now: number): void => {
     const rowsOf = (keys: Iterable<ProgramKey>): number[] =>
       [...keys].flatMap((key) => (typeof key === 'number' ? (rowOf(key) ?? []) : []));
-    for (const [key, count] of begun) {
-      const row = typeof key === 'number' ? rowOf(key) : null;
-      city.strike([...(row === null ? [] : [row]), programSpot(key), REGISTRY], count, now);
-    }
-    city.highlight(rowsOf(begun.keys()), now, 'started');
+    city.highlight(rowsOf(begun), now, 'started');
     for (const glow of ['endedWell', 'failed'] as const) {
       const keys = [...ended].filter(([, how]) => how === glow).map(([key]) => key);
       city.highlight(rowsOf(keys), now, glow);

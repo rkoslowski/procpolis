@@ -61,7 +61,7 @@ describe('the registry', () => {
     expect(entries([], watching(0))[0]?.name).toBe('Nobody reports');
   });
 
-  it('is where the light of programs without a place goes', () => {
+  it('has a place in the town hall', () => {
     const { places } = placeQuarters(
       planQuarters(watching(1), undefined, undefined, [program('/x')]),
     );
