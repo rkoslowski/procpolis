@@ -9,11 +9,13 @@ import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import type { ProcessStats } from './generated/procpolis/proto/process-stats.js';
+import type { Pulses as PulsesTable } from './generated/procpolis/proto/pulses.js';
 import type { Rights as RightsTable } from './generated/procpolis/proto/rights.js';
 import type { Capabilities } from '../store/capabilities';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Activity, Process, UsagePass } from '../store/processes';
+import type { ProcessExit, ProgramStart, Pulses } from '../store/programs';
 import { NAMESPACES, type Rights } from '../store/rights';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
@@ -36,6 +38,9 @@ const MAX_THREAD_NAMES_BYTES = 65_536;
 const MAX_MEMORY = 1024;
 /** There are 13 kinds of open files so far. */
 const MAX_OPEN_KINDS = 64;
+
+/** The server sends at most 1,000 per frame. */
+const MAX_PULSES = 10_000;
 
 /** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
@@ -99,6 +104,8 @@ export type ServerMessage =
       readonly usage: UsagePass | null;
       /** What was read anew about some processes. */
       readonly activities: readonly Activity[];
+      /** What happened since the last frame. Null if nothing did. */
+      readonly pulses: Pulses | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -419,6 +426,43 @@ function readActivities(frame: Frame): Activity[] | null {
 }
 
 /** Returns null if it is malformed. */
+function readPulses(table: PulsesTable): Pulses | null {
+  if (table.startsLength() > MAX_PULSES || table.exitsLength() > MAX_PULSES) {
+    return null;
+  }
+  const decoder = new TextDecoder(); // not fatal: paths are bytes
+  const starts: ProgramStart[] = [];
+  for (let i = 0; i < table.startsLength(); i++) {
+    const start = table.starts(i);
+    const path = start?.pathArray() ?? null;
+    if (start === null || (path?.length ?? 0) > MAX_TEXT_BYTES) {
+      return null;
+    }
+    starts.push({
+      program: start.program(),
+      path: decoder.decode(path ?? undefined),
+      parent: start.parent(),
+    });
+  }
+  const exits: ProcessExit[] = [];
+  for (let i = 0; i < table.exitsLength(); i++) {
+    const exit = table.exits(i);
+    const path = exit?.pathArray() ?? null;
+    if (exit === null || (path?.length ?? 0) > MAX_TEXT_BYTES || !Number.isFinite(exit.lasted())) {
+      return null;
+    }
+    exits.push({
+      program: exit.program(),
+      path: decoder.decode(path ?? undefined),
+      process: exit.process(),
+      status: exit.status(),
+      lasted: exit.lasted(),
+    });
+  }
+  return { starts, exits, lost: table.lost() };
+}
+
+/** Returns null if it is malformed. */
 function readUsage(stats: ProcessStats): UsagePass | null {
   const ids = stats.idsArray() ?? new Uint32Array(0);
   const n = ids.length;
@@ -484,12 +528,15 @@ function readBody(message: Message): ServerMessage | null {
       const stats = frame.processStats();
       const usage = stats === null ? null : readUsage(stats);
       const activities = readActivities(frame);
+      const happened = frame.pulses();
+      const pulses = happened === null ? null : readPulses(happened);
       if (
         mounts === null ||
         facts === null ||
         processes === null ||
         activities === null ||
-        (stats !== null && usage === null)
+        (stats !== null && usage === null) ||
+        (happened !== null && pulses === null)
       ) {
         return null;
       }
@@ -509,6 +556,7 @@ function readBody(message: Message): ServerMessage | null {
         processEnds: frame.processEndsArray(),
         usage,
         activities,
+        pulses,
       };
     }
     default:

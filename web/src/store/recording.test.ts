@@ -6,6 +6,8 @@ import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
 import processesRecording from '../../../tests/fixtures/processes.ppr?inline';
+import stormGolden from '../../../tests/fixtures/storm.txt?raw';
+import stormRecording from '../../../tests/fixtures/storm.ppr?inline';
 import smallGolden from '../../../tests/fixtures/small.txt?raw';
 import smallRecording from '../../../tests/fixtures/small.ppr?inline';
 import { FrameFlags } from '../protocol/generated/procpolis/proto/frame-flags.js';
@@ -15,6 +17,7 @@ import { FactStore } from './facts';
 import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 import { ProcessStore } from './processes';
+import { ProgramStore } from './programs';
 
 // The C++ replay and these stores read the same recordings and must end in the same state (ADR 0014).
 // The expected text comes from procpolis-inspect --canonical; see tests/unit/golden_test.cpp.
@@ -183,6 +186,7 @@ it.each([
   ['facts', factsRecording, factsGolden],
   ['processes', processesRecording, processesGolden],
   ['rights and activities', livesRecording, livesGolden],
+  ['programs that start', stormRecording, stormGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -194,6 +198,7 @@ it.each([
   let mounts: readonly Mount[] = [];
   const known = new FactStore();
   const processes = new ProcessStore();
+  const programs = new ProgramStore();
   let inKeyframe = false;
   for (const frame of frames) {
     if (frame?.kind !== 'frame') {
@@ -211,10 +216,20 @@ it.each([
     mounts = frame.mounts ?? mounts;
     known.apply(frame.facts);
     processes.apply(frame.processes, frame.usage, frame.processEnds, frame.activities);
+    if (frame.pulses !== null) {
+      programs.apply(frame.pulses, 0);
+    }
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
     }
   }
   expect(frames.length).toBeGreaterThan(4);
   expect(canonical(store, coverage, mounts, known, processes)).toBe(asDecoded(golden));
+  if (recording === stormRecording) {
+    // This is no state, so the text doesn't have it. See record_small_storm().
+    expect(programs.get(2)).toMatchObject({ starts: 2, ends: 1, failures: 1, lastParent: 0 });
+    expect(programs.get(2)?.lastExit).toMatchObject({ process: 4, status: 256, lasted: 2.5 });
+    expect(programs.get('./a\ufffd')).toMatchObject({ starts: 1, ends: 1, lastParent: 3 });
+    expect(programs.lost).toBe(7);
+  }
 });
