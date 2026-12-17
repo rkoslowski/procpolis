@@ -113,6 +113,10 @@ sensor-down: _on-host
 service-test: _on-host (build "release")
     tests/service/run.sh
 
+# Test the eBPF programs in a virtual machine with this machine's kernel (host only)
+bpf-test: _on-host (build "dev" "procpolis_bpf_tests")
+    tests/bpf/run.sh
+
 _on-host:
     @[[ ! -e /run/.containerenv ]] || { echo "this must run on the host, not in the box" >&2; exit 1; }
 
@@ -130,12 +134,12 @@ golden-update: (build "release" "procpolis-inspect")
 
 # Format C++ and web sources in place
 fmt:
-    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format -i'
+    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" "bpf/*.[ch]" | xargs -0 -r clang-format -i'
     {{ in_box }} pnpm --dir web exec prettier --write .
 
 # Check formatting without changing files
 fmt-check:
-    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format --dry-run --Werror'
+    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" "bpf/*.[ch]" | xargs -0 -r clang-format --dry-run --Werror'
     {{ in_box }} pnpm --dir web exec prettier --check .
 
 # clang-tidy on the C++ sources (uses the dev-clang build), ESLint and tsc on the web app

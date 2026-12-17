@@ -34,6 +34,7 @@ find_package(flatbuffers CONFIG REQUIRED)
 include(CTest)
 
 add_subdirectory(schema)
+add_subdirectory(bpf)
 add_subdirectory(collector)
 add_subdirectory(tools)
 
