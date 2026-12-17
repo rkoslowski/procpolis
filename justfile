@@ -79,12 +79,14 @@ _city *args:
     trap 'kill %1 2>/dev/null || true; rm -r "$dir"' EXIT
     {{ server }} --sensor "$dir/sensor.sock" {{ args }}
 
+# With `syscalls`, it also counts all system calls, which makes each of them a little slower (ADR 0022).
 # Install the sensor as a service that may see everything, until the system restarts (host only, sudo)
-sensor-up: _on-host (build "release" "procpolis-sensor")
+[arg("extra", pattern="|syscalls")]
+sensor-up extra="": _on-host (build "release" "procpolis-sensor")
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p recordings
-    files="{{ roots }} --exclude '{{ justfile_directory() }}/recordings'"
+    files="{{ roots }} --exclude '{{ justfile_directory() }}/recordings' {{ if extra == "syscalls" { "--syscalls" } else { "" } }}"
     settings=$(mktemp)
     trap 'rm "$settings"' EXIT
     # systemd replaces %-signs in there.

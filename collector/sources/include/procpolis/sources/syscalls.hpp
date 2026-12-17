@@ -23,7 +23,7 @@ namespace procpolis::sources {
 void list_syscalls(std::span<const std::uint64_t> counts, std::size_t numbers, FactList& facts);
 
 /// Lets the kernel count all system calls of all programs (ADR 0022). Every one of them then takes
-/// about a tenth of a microsecond longer, for as long as this lives.
+/// about 50 nanoseconds longer, for as long as this lives.
 class SyscallCounter {
 public:
     /// Needs CAP_BPF and CAP_PERFMON, and only here. Returns a message if it isn't possible.

@@ -70,7 +70,7 @@ std::string_view usage() noexcept {
            "                  needs CAP_SYS_CHROOT and CAP_SYS_PTRACE\n"
            "  --syscalls      count the system calls of all programs, by kind. Every call then "
            "takes about\n"
-           "                  0.1 microseconds longer. Needs CAP_BPF and CAP_PERFMON\n"
+           "                  50 nanoseconds longer. Needs CAP_BPF and CAP_PERFMON\n"
            "  -h, --help      show this help\n";
 }
 
