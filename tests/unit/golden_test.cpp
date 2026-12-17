@@ -4,6 +4,8 @@
 #include <procpolis/record/replay.hpp>
 #include <procpolis/record/snapshot.hpp>
 
+#include "rights.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -19,7 +21,8 @@
 #include <vector>
 
 // tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. facts.ppr
-// and processes.ppr with their texts are the same for facts and for processes. The web app reads
+// and processes.ppr with their texts are the same for facts and for processes, and lives.ppr for
+// what came later: rights, sessions, control groups and activities. The web app reads
 // the same files (web/src/store/recording.test.ts), so both sides have to agree.
 //
 // When the schema grows, do NOT generate a recording again: the old ones prove that older
@@ -340,6 +343,61 @@ void record_small_processes(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_lives(const std::filesystem::path& path) {
+    Studio studio{path};
+    const auto pass = [&](std::uint64_t read_ns, std::vector<model::ProcessSighting> processes) {
+        model::Batch batch;
+        batch.processes = {.read_ns = read_ns, .processes = std::move(processes)};
+        studio.world().apply(std::move(batch));
+    };
+    auto guarded = process(40, 0, 1.5, {.threads = 2, .state = 'S'},
+                           proto::ProcessInfo{.name = "guarded",
+                                              .rights = procpolis::test::some_rights(),
+                                              .cgroup = "/a.slice/b\\x2d\xff.service",
+                                              .group = 41,
+                                              .session = 40,
+                                              .terminal = 34816,
+                                              .processors = "0-3,8"});
+    guarded.tracer_pid = 50;
+    guarded.activity = proto::ProcessActivity{
+        .read = 0,
+        .written = 9'007'199'254'740'991,
+        .yielded = 70,
+        .preempted = 5,
+        .oom_score = 1334,
+        .processor = 3,
+        .open = {1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1},
+        .memory = {{.inode = 0xffff'ffff'ffff'ffff, .size = 4096, .name = "\xe2\x98\x83"},
+                   {.inode = 7, .size = 0, .name = ""}},
+        .thread_names = std::string{"guarded\0\x1b[31m\xff\0", 15}};
+    auto hidden =
+        process(50, 40, 2, {.threads = 1, .state = 'R'},
+                proto::ProcessInfo{.flags = proto::ProcessFlags::Hidden, .name = "hidden"});
+    hidden.activity = proto::ProcessActivity{.oom_score = 0}; // neither disks nor open files
+    pass(1'000, {guarded, hidden});
+    studio.keyframe();
+    studio.live();
+
+    // Only one of them was looked at again.
+    auto later = guarded;
+    later.info.reset();
+    later.activity->yielded = 71;
+    later.activity->memory.pop_back();
+    hidden.info.reset();
+    hidden.activity.reset();
+    pass(18'000'000'000'000'000'001U, {later, hidden});
+    studio.live();
+    studio.keyframe();
+    auto brief =
+        process(60, 40, 9, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "brief"});
+    brief.activity = proto::ProcessActivity{.processor = 1};
+    later.activity.reset();
+    pass(18'000'000'000'500'000'001U, {later, hidden, brief});
+    studio.live();
+    pass(18'000'000'001'000'000'001U, {later, hidden}); // and its activity goes with it
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -354,7 +412,8 @@ TEST_CASE("The golden recordings end in the golden states") {
     };
     const auto golden = GENERATE(Golden{"small", {.live_frames = 5, .keyframes = 3, .gaps = 1}},
                                  Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}},
-                                 Golden{"processes", {.live_frames = 4, .keyframes = 2}});
+                                 Golden{"processes", {.live_frames = 4, .keyframes = 2}},
+                                 Golden{"lives", {.live_frames = 4, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -383,4 +442,7 @@ TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
 }
 TEST_CASE("Record processes.ppr again", "[.][record-golden-processes]") {
     record_small_processes(fixture("processes.ppr"));
+}
+TEST_CASE("Record lives.ppr again", "[.][record-golden-lives]") {
+    record_small_lives(fixture("lives.ppr"));
 }

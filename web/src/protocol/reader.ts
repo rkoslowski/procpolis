@@ -13,7 +13,7 @@ import type { Rights as RightsTable } from './generated/procpolis/proto/rights.j
 import type { Capabilities } from '../store/capabilities';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
-import type { Process, UsagePass } from '../store/processes';
+import type { Activity, Process, UsagePass } from '../store/processes';
 import { NAMESPACES, type Rights } from '../store/rights';
 
 /** Must match kProtocolVersion in collector/proto/include/procpolis/proto/messages.hpp. */
@@ -31,6 +31,11 @@ const MAX_TEXT_BYTES = 4096;
 const MAX_FACTS = 100_000;
 /** The kernel has no more than 2^22 PIDs, and no desktop comes near this. */
 const MAX_PROCESSES = 100_000;
+/** The sensor sends less: 1,024 names with 16 bytes, and 256 pieces of memory. */
+const MAX_THREAD_NAMES_BYTES = 65_536;
+const MAX_MEMORY = 1024;
+/** There are 13 kinds of open files so far. */
+const MAX_OPEN_KINDS = 64;
 
 /** One batch of new or changed filesystem entities, as parallel columns (struct of arrays). */
 export interface FsColumns {
@@ -92,6 +97,8 @@ export type ServerMessage =
       readonly processEnds: Uint32Array | null;
       /** Null if nobody looked. */
       readonly usage: UsagePass | null;
+      /** What was read anew about some processes. */
+      readonly activities: readonly Activity[];
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -314,6 +321,7 @@ function readProcesses(frame: Frame): Process[] | null {
       process?.cwdArray(),
       process?.rootArray(),
       process?.cgroupArray(),
+      process?.processorsArray(),
     ];
     if (
       process === null ||
@@ -327,9 +335,8 @@ function readProcesses(frame: Frame): Process[] | null {
     if (table !== null && rights === null) {
       return null;
     }
-    const [name = '', command = '', exe = '', cwd = '', root = '', cgroup = ''] = texts.map(
-      (bytes) => decoder.decode(bytes ?? undefined),
-    );
+    const [name = '', command = '', exe = '', cwd = '', root = '', cgroup = '', processors = ''] =
+      texts.map((bytes) => decoder.decode(bytes ?? undefined));
     processes.push({
       id: process.id(),
       parent: process.parent(),
@@ -345,9 +352,70 @@ function readProcesses(frame: Frame): Process[] | null {
       rights,
       tracer: process.tracer(),
       cgroup,
+      group: process.group(),
+      session: process.session(),
+      terminal: process.terminal(),
+      processors,
     });
   }
   return processes;
+}
+
+/** Returns null if it is malformed. */
+function readActivities(frame: Frame): Activity[] | null {
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const activities: Activity[] = [];
+  if (frame.activitiesLength() > MAX_PROCESSES) {
+    return null;
+  }
+  for (let i = 0; i < frame.activitiesLength(); i++) {
+    const activity = frame.activities(i);
+    const names = activity?.threadNamesArray();
+    if (
+      activity === null ||
+      (names?.length ?? 0) > MAX_THREAD_NAMES_BYTES ||
+      activity.memoryLength() > MAX_MEMORY ||
+      activity.openLength() > MAX_OPEN_KINDS
+    ) {
+      return null;
+    }
+    const memory = [];
+    for (let j = 0; j < activity.memoryLength(); j++) {
+      const piece = activity.memory(j);
+      const name = piece?.nameArray();
+      if (
+        piece === null ||
+        (name?.length ?? 0) > MAX_TEXT_BYTES ||
+        !Number.isFinite(piece.size())
+      ) {
+        return null;
+      }
+      memory.push({
+        inode: piece.inode(),
+        size: piece.size(),
+        name: decoder.decode(name ?? undefined),
+      });
+    }
+    const result: Activity = {
+      id: activity.id(),
+      readNs: activity.readNs(),
+      read: activity.read(),
+      written: activity.written(),
+      yielded: activity.yielded(),
+      preempted: activity.preempted(),
+      oomScore: activity.oomScore(),
+      processor: activity.processor(),
+      open: [...(activity.openArray() ?? [])],
+      memory,
+      threadNames: decoder.decode(names ?? undefined),
+    };
+    const numbers = [result.read ?? 0, result.written ?? 0, result.yielded, result.preempted];
+    if (!numbers.every(Number.isFinite)) {
+      return null;
+    }
+    activities.push(result);
+  }
+  return activities;
 }
 
 /** Returns null if it is malformed. */
@@ -415,10 +483,12 @@ function readBody(message: Message): ServerMessage | null {
       const processes = readProcesses(frame);
       const stats = frame.processStats();
       const usage = stats === null ? null : readUsage(stats);
+      const activities = readActivities(frame);
       if (
         mounts === null ||
         facts === null ||
         processes === null ||
+        activities === null ||
         (stats !== null && usage === null)
       ) {
         return null;
@@ -438,6 +508,7 @@ function readBody(message: Message): ServerMessage | null {
         processes,
         processEnds: frame.processEndsArray(),
         usage,
+        activities,
       };
     }
     default:

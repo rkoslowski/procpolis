@@ -30,7 +30,7 @@ import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
-import { describePlace, inspectPlace, neighbors, quarterList } from './ui/places';
+import { describePlace, inspectPlace, lockedFile, neighbors, quarterList } from './ui/places';
 import { busiest, inspectProcess, processName, relatives, summarize } from './ui/process';
 import { StatusLine, Tooltip } from './ui/status';
 
@@ -120,7 +120,11 @@ function run(token: string, status: StatusLine): void {
       return {
         title: describePlace(place).name,
         facts: inspectPlace(place, facts),
-        nearby: () => [...neighbors(plan, place), ...busiest(people, processes, MAX_MATCHES)],
+        nearby: () => [
+          ...lockedFile(place, store),
+          ...neighbors(plan, place),
+          ...busiest(people, processes, MAX_MATCHES),
+        ],
       };
     }
     const row = typeof id === 'number' ? rowOf(id) : null;
@@ -207,7 +211,7 @@ function run(token: string, status: StatusLine): void {
 
   // The same for people.
   const peopleChoice = element('people-lens', HTMLSelectElement);
-  const peopleLensList = peopleLenses(facts);
+  const peopleLensList = peopleLenses(facts, processes);
   let peopleView: PeopleView | null = null;
   const peopleLegend = new Legend(element('people-legend', HTMLElement), LENS_COLORS, () => {
     showInhabitants();
@@ -393,7 +397,7 @@ function run(token: string, status: StatusLine): void {
           placesChanged = true;
         }
         usageChanged ||= message.usage !== null;
-        processes.apply(message.processes, message.usage, message.processEnds);
+        processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.
           if (message.fsDeletes !== null) {

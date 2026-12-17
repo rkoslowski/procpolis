@@ -1,5 +1,7 @@
 import type { ProcessStore } from '../store/processes';
 import { findSandboxes, peopleByGroup, unitName, type Sandbox } from '../store/groups';
+import { findSharedMemory, terminalName } from '../store/life';
+import { holdersOf, lockedFiles } from '../store/locks';
 import { formatMap, groupName, NAMESPACES, USER_KINDS, userKind } from '../store/rights';
 import { formatPeople, formatSize } from '../ui/format';
 import { processName } from '../ui/process';
@@ -180,6 +182,77 @@ function sandbox({ id, own, people }: Sandbox): Building[] {
   ];
 }
 
+function terminals(processes: ProcessStore): Building[] {
+  const members = new Map<number, number[]>();
+  for (const { id, terminal } of processes.byId.values()) {
+    if (terminal !== 0) {
+      members.set(terminal, [...(members.get(terminal) ?? []), id]);
+    }
+  }
+  return [...members]
+    .sort(([a], [b]) => a - b)
+    .map(([terminal, people]) =>
+      building({
+        id: `terminals/${String(terminal)}`,
+        name: terminalName(terminal) ?? '',
+        height: 0.1 + 0.9 * logarithmic(people.length, 100),
+        shade: 'info',
+        summary: formatPeople(people.length),
+        about:
+          'Programs that read what is typed here. Ctrl+C ends them, and closing the window ends the whole session.',
+        facts: [],
+        people,
+      }),
+    );
+}
+
+const sharedMemory = (processes: ProcessStore): Building[] =>
+  findSharedMemory(processes).map(({ id, name, size, people }) =>
+    building({
+      id,
+      name: name === '' ? 'memory' : name,
+      height: 0.04 + 0.96 * memoryShare(size),
+      shade: 'info',
+      summary: `${formatSize(size)}, ${formatPeople(people.length)}`,
+      about:
+        'Memory without a file (memfd). One process made it and handed it to others, so that they can pass on pictures or sound without copying them.',
+      facts: [],
+      people,
+    }),
+  );
+
+const ABOUT_LOCKS: ReadonlyMap<string, string> = new Map([
+  ['POSIX', 'A process locked a part of this file, as databases do (fcntl).'],
+  ['FLOCK', 'A process locked this whole file (flock).'],
+  [
+    'OFDLCK',
+    'A part of this file is locked. The lock belongs to the open file, so the kernel doesn’t say who holds it.',
+  ],
+  ['LEASE', 'A process wants to know before anybody else opens this file (lease).'],
+]);
+
+const fileLocks = (desk: Desk, processes: ProcessStore): Building[] =>
+  lockedFiles(desk.store).map((path) => {
+    const people = [...new Set(holdersOf(path, desk.store, processes))];
+    const isContested = desk.store.text('file locks', path, 'waiting') !== null;
+    const isExclusive = desk.store.text('file locks', path, 'locked for writing by') !== null;
+    const about = ABOUT_LOCKS.get(desk.store.text('file locks', path, 'kind') ?? '') ?? '';
+    return building({
+      id: `file locks/${path}`,
+      name: path.slice(path.lastIndexOf('/') + 1),
+      height: isContested ? 1 : isExclusive ? 0.5 : 0.25,
+      shade: isContested ? 1 : 'info',
+      summary: isContested
+        ? 'somebody has to wait for it'
+        : isExclusive
+          ? 'locked for writing'
+          : 'locked for reading',
+      about: `${about} It is ${path}.`,
+      facts: desk.take('file locks', path),
+      people,
+    });
+  });
+
 export function townHall(desk: Desk, processes: ProcessStore): Quarter {
   const groups = controlGroups(desk, processes);
   const boxes = findSandboxes(processes).flatMap(sandbox);
@@ -214,6 +287,25 @@ export function townHall(desk: Desk, processes: ProcessStore): Quarter {
         name: 'Groups of users',
         about: 'What the members of a group may do together. Higher: more processes have it.',
         buildings: userGroups(desk, processes),
+        weight: 50,
+      },
+      {
+        name: 'Terminals',
+        about: 'Where people type commands, and the programs that they started there.',
+        buildings: terminals(processes),
+        weight: 12,
+      },
+      {
+        name: 'Shared memory',
+        about: 'Pieces of memory that several processes use together. Higher: larger.',
+        buildings: sharedMemory(processes),
+        weight: 40,
+      },
+      {
+        name: 'File locks',
+        about:
+          'Files that a process has reserved, so that others don’t change them at the same time. Red and high: somebody has to wait.',
+        buildings: fileLocks(desk, processes),
         weight: 50,
       },
     ],

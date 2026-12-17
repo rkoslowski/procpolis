@@ -6,7 +6,7 @@ import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
 import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
-import type { Process, Usage, UsagePass } from './processes';
+import type { Activity, Process, Usage, UsagePass } from './processes';
 import type { Rights } from './rights';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
@@ -111,6 +111,25 @@ export const process = (id: number, values: Partial<Process> = {}): Process => (
   rights: null,
   tracer: 0,
   cgroup: '',
+  group: 1000 + id,
+  session: 1000 + id,
+  terminal: 0,
+  processors: '',
+  ...values,
+});
+
+export const activity = (id: number, values: Partial<Activity> = {}): Activity => ({
+  id,
+  readNs: 0n,
+  read: 0,
+  written: 0,
+  yielded: 0,
+  preempted: 0,
+  oomScore: 667,
+  processor: 0,
+  open: [],
+  memory: [],
+  threadNames: '',
   ...values,
 });
 

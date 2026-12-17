@@ -1,4 +1,5 @@
 import type { FactStore } from './facts';
+import { DISK_USES, diskUse, LIFE_STATES, lifeState } from './life';
 import { checkProcess, STANDINGS } from './process-check';
 import type { Process, ProcessStore } from './processes';
 import { USER_KINDS, userKind } from './rights';
@@ -10,7 +11,7 @@ export interface PeopleLens {
   categoryOf(process: Process): number;
 }
 
-export const peopleLenses = (facts: FactStore): PeopleLens[] => [
+export const peopleLenses = (facts: FactStore, processes: ProcessStore): PeopleLens[] => [
   {
     label: 'Safety',
     categories: STANDINGS,
@@ -21,6 +22,16 @@ export const peopleLenses = (facts: FactStore): PeopleLens[] => [
     categories: USER_KINDS,
     // Without rights it is a part of the kernel, or has just ended. Both belong to root.
     categoryOf: ({ rights }) => userKind(rights?.uids[1] ?? 0),
+  },
+  {
+    label: 'State',
+    categories: LIFE_STATES,
+    categoryOf: (process) => lifeState(process, processes),
+  },
+  {
+    label: 'Disk use',
+    categories: DISK_USES,
+    categoryOf: (process) => diskUse(process, processes),
   },
 ];
 

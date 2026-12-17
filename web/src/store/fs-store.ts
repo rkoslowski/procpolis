@@ -85,6 +85,17 @@ export class FsStore {
     return parts.reverse().join('/');
   }
 
+  /** The ID of the file with this path, or undefined if it isn't in the city. Looks at every name. */
+  find(path: string): number | undefined {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    for (let row = 1; row < this.rowCount; row++) {
+      if (this.names[row] === name && this.pathOf(row) === path) {
+        return this.ids[row];
+      }
+    }
+    return undefined;
+  }
+
   /** Applies new and changed entities. An id that exists is overwritten: the last value wins. */
   applyCreates(batch: FsColumns): void {
     this.reserve(this.rowCount + batch.ids.length);

@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 
 import factsGolden from '../../../tests/fixtures/facts.txt?raw';
 import factsRecording from '../../../tests/fixtures/facts.ppr?inline';
+import livesGolden from '../../../tests/fixtures/lives.txt?raw';
+import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
 import processesRecording from '../../../tests/fixtures/processes.ppr?inline';
 import smallGolden from '../../../tests/fixtures/small.txt?raw';
@@ -133,6 +135,12 @@ function canonical(
     if (p.cgroup !== '') {
       lines.push(`cgroup ${String(p.id)} ${quote(p.cgroup)}`);
     }
+    if (p.session !== 0 || p.processors !== '') {
+      lines.push(
+        `session ${String(p.id)} group=${String(p.group)} session=${String(p.session)} ` +
+          `terminal=${String(p.terminal)} processors=${quote(p.processors)}`,
+      );
+    }
     if (p.tracer !== 0) {
       lines.push(`tracer ${String(p.tracer)} of=${String(p.id)}`);
     }
@@ -150,6 +158,23 @@ function canonical(
       }
     }
   }
+  for (const { id } of running) {
+    const a = processes.activity(id);
+    if (a !== undefined) {
+      const visible = (value: number | null) => (value === null ? '?' : whole(value));
+      lines.push(
+        `activity ${String(id)} time=${String(a.readNs)} read=${visible(a.read)} ` +
+          `written=${visible(a.written)} yielded=${whole(a.yielded)} ` +
+          `preempted=${whole(a.preempted)} oom=${String(a.oomScore)} ` +
+          `processor=${String(a.processor)} open=${a.open.join(',')} ` +
+          `threads=${quote(a.threadNames)}`,
+        ...a.memory.map(
+          (m) =>
+            `memory ${String(m.inode)} of=${String(id)} size=${whole(m.size)} ${quote(m.name)}`,
+        ),
+      );
+    }
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -157,6 +182,7 @@ it.each([
   ['files', smallRecording, smallGolden],
   ['facts', factsRecording, factsGolden],
   ['processes', processesRecording, processesGolden],
+  ['rights and activities', livesRecording, livesGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -184,7 +210,7 @@ it.each([
     coverage = frame.coverage ?? coverage;
     mounts = frame.mounts ?? mounts;
     known.apply(frame.facts);
-    processes.apply(frame.processes, frame.usage, frame.processEnds);
+    processes.apply(frame.processes, frame.usage, frame.processEnds, frame.activities);
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
     }

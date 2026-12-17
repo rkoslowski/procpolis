@@ -83,7 +83,7 @@ const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: 
   ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
 ]);
 
-function powerStation(desk: Desk): Quarter {
+function powerStation(desk: Desk, processes: ProcessStore): Quarter {
   const { store } = desk;
   const all = busyShare(store, '');
   const threads = store
@@ -91,6 +91,14 @@ function powerStation(desk: Desk): Quarter {
     .filter((item) => item !== '')
     // Threads of one core stand next to each other.
     .sort((a, b) => desk.number('processors', a, 'core') - desk.number('processors', b, 'core'));
+  const lastOn = new Map<string, number[]>();
+  for (const id of processes.byId.keys()) {
+    const processor = processes.activity(id)?.processor;
+    if (processor !== undefined) {
+      const name = `cpu${String(processor)}`;
+      lastOn.set(name, [...(lastOn.get(name) ?? []), id]);
+    }
+  }
   const processors = threads.map((item) => {
     const busy = busyShare(store, item);
     const facts = [
@@ -109,8 +117,9 @@ function powerStation(desk: Desk): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, filled as far as it is busy. Two that share a core stand side by side.',
+        'One processor, filled as far as it is busy. Two that share a core stand side by side. The programs below ran here last.',
       facts,
+      people: lastOn.get(item) ?? [],
     });
   });
   const load = desk.number('load', '', 'load 1 min');
@@ -694,7 +703,7 @@ export function planQuarters(
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
-    powerStation,
+    (d: Desk) => powerStation(d, processes),
     bellTower,
     citadel,
     reservoir,

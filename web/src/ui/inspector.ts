@@ -137,6 +137,12 @@ export function inspect(
       facts.push(['Disk space', usage]);
     }
   }
+  for (const { key, value } of known.facts('file locks', path)) {
+    if (key !== 'kind') {
+      const what = key === 'waiting' ? 'Waiting for a lock' : `L${key.slice(1)}`;
+      facts.push([what, `process ${displayName(String(value), 200)}`]);
+    }
+  }
   const granted = store.capabilities.get(row);
   if (granted !== undefined) {
     facts.push(...describeCapabilities(granted));

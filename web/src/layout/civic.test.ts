@@ -90,6 +90,10 @@ const SYSTEM: readonly FactGroup[] = [
     '/a.slice/d.scope': { memory: 2 ** 29 },
     '/a.slice/c.slice/e.service': { memory: 2 ** 28 },
   }),
+  facts('file locks', {
+    '/srv/a.db': { kind: 'POSIX', 'locked for writing by': '7', waiting: '8' },
+    'inode 5 on 00:24': { kind: 'OFDLCK' },
+  }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
 ];
 

@@ -76,7 +76,7 @@ it('counts the answers of everyone', () => {
     null,
     null,
   );
-  const lens = peopleLenses(new FactStore()).find(({ label }) => label === 'User');
+  const lens = peopleLenses(new FactStore(), processes).find(({ label }) => label === 'User');
   expect(lens).toBeDefined();
   if (lens !== undefined) {
     const view = new PeopleView(lens, processes);

@@ -3,10 +3,13 @@ import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
 import { sandboxId, systemNamespaces, unitName } from '../store/groups';
+import { findSharedMemory, terminalName } from '../store/life';
+import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
 import { personSpot } from '../layout/people';
+import { inspectActivity } from './activity';
 import type { ListItem } from './entity-list';
-import { formatCount, formatDuration, formatSize } from './format';
+import { formatCount, formatDuration, formatPeople, formatSize } from './format';
 import { inspectRights } from './rights';
 
 // Processes in words. Everything returned here is safe to display.
@@ -120,12 +123,40 @@ export function relatives(
   if (sandbox !== null) {
     result.push({ id: sandbox, name: 'Its sandbox', detail: 'in the town hall' });
   }
+  const terminal = terminalName(process.terminal);
+  if (terminal !== null) {
+    result.push({
+      id: `terminals/${String(process.terminal)}`,
+      name: `Terminal: ${terminal}`,
+      detail: 'in the town hall',
+    });
+  }
   const tracer = processes.byId.get(process.tracer);
   if (tracer !== undefined) {
     result.push(listItem(tracer, processes, 'Watched by: '));
   }
   for (const child of processes.childrenOf(process.id)) {
     result.push(listItem(child, processes, 'Child: '));
+  }
+  // A browser can have a hundred of these, so they come last.
+  for (const { id, name, size, people } of findSharedMemory(processes)) {
+    if (people.includes(process.id)) {
+      const others = formatPeople(people.length - 1);
+      result.push({
+        id,
+        name: `Shared memory: ${displayName(name, 60)}`,
+        detail: `${formatSize(size)}, with ${others}`,
+      });
+    }
+  }
+  for (const path of lockedFiles(facts)) {
+    if (holdersOf(path, facts, processes).includes(process.id)) {
+      result.push({
+        id: `file locks/${path}`,
+        name: `Lock: ${displayName(lastPart(path), 60)}`,
+        detail: displayName(path, 200),
+      });
+    }
   }
   return result;
 }
@@ -174,6 +205,7 @@ export function inspectProcess(
       result.push(['Memory', formatSize(memory)], ['Threads', formatCount(threads)]);
     }
   }
+  result.push(...inspectActivity(process, processes));
   const uptime = facts.number('load', '', 'uptime');
   if (uptime !== null) {
     result.push(['Running for', formatDuration(Math.max(0, Math.floor(uptime - started)))]);
