@@ -17,7 +17,7 @@ install -d -o 1000 /tmp/out
 install -D -m 0755 /files/procpolis-sensor /usr/local/libexec/procpolis/procpolis-sensor
 install -D -m 0644 /files/procpolis-sensor.service /run/systemd/system/procpolis-sensor.service
 mkdir /run/systemd/system/procpolis-sensor.service.d
-printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp"\n' \
+printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp --syscalls"\n' \
     > /run/systemd/system/procpolis-sensor.service.d/settings.conf
 systemd-sysusers /files/procpolis-sensor.conf
 systemctl daemon-reload
@@ -32,11 +32,12 @@ for set in CapEff CapPrm CapAmb; do
     grep -qx "$set:"$'\t0000000000080004' "/proc/$pid/status" || fail "it has other rights"
 done
 case $1 in
-    with-ebpf) expected="the kernel reports every program that starts" ;;
-    without-ebpf) expected="programs that end at once can't be seen" ;;
+    with-ebpf) expected=("the kernel reports every program that starts" "the kernel counts every system call") ;;
+    without-ebpf) expected=("programs that end at once can't be seen" "system calls can't be counted") ;;
 esac
-journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$expected" ||
-    fail "it doesn't say: $expected"
+for line in "${expected[@]}"; do
+    journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$line" || fail "it doesn't say: $line"
+done
 
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
@@ -50,7 +51,10 @@ city '^process .* pid=1 .* exe="/usr/lib/systemd/systemd"' > /dev/null ||
     fail "the program of PID 1 is missing"
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
 case $1 in
-    with-ebpf) ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start" ;;
+    with-ebpf)
+        ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
+        city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
+        ;;
     without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
 esac
 systemctl is-active --quiet procpolis-sensor || fail "it didn't outlive the server"

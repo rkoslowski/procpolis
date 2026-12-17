@@ -1,4 +1,5 @@
 add_library(procpolis_sources
+    src/bpf_errors.cpp
     src/capabilities.cpp
     src/fact_parsers.cpp
     src/facts.cpp
@@ -13,6 +14,7 @@ add_library(procpolis_sources
     src/mounts.cpp
     src/process_parsers.cpp
     src/processes.cpp
+    src/syscalls.cpp
     src/system_root.cpp
     src/user_facts.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)

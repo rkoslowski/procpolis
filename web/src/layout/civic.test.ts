@@ -5,6 +5,7 @@ import { FactStore, type FactGroup } from '../store/facts';
 import { facts } from '../store/testing';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
+import { BLOCKS, type Crowd, type Home } from './people';
 import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
 
@@ -203,25 +204,22 @@ describe('placeQuarters', () => {
   const buildings = places.filter(({ building }) => building !== null);
   const solid = places.filter((place) => !isGround(place));
 
-  it('has a square for everyone whose program has no building', () => {
-    const crowd = {
-      atHome: new Map([[5, [1]]]),
-      staff: [2],
-      hidden: [3, 4],
-      homeless: [],
-      foreign: [],
-    };
-    const quarters = planQuarters(new FactStore(), crowd);
-    const squares = quarters.flatMap(({ name, sections }) =>
-      sections.map((section) => [name, section.name, section.people]),
-    );
-    expect(squares).toEqual([
-      ['Citadel', 'Staff', [2]],
-      ['Guest house', 'Hidden', [3, 4]],
+  it('has a block for everyone whose program has no building', () => {
+    const crowd: Crowd = new Map<Home, number[]>([
+      [5, [1]],
+      [BLOCKS.staff, [2]],
+      [BLOCKS.hidden, [3, 4]],
     ]);
-    for (const { section, box } of placeQuarters(quarters).places) {
-      expect(section === null || Math.min(box.width, box.depth) > 0.05).toBe(true);
-    }
+    const blocks = buildingsOf(planQuarters(new FactStore(), crowd));
+    expect(blocks.map(({ id, people }) => [id, people])).toEqual([
+      [BLOCKS.staff, [2]],
+      [BLOCKS.foreign, []],
+      [BLOCKS.hidden, [3, 4]],
+      [BLOCKS.homeless, []],
+    ]);
+    const [, nobody, two] = blocks;
+    expect(two?.height).toBeGreaterThan(nobody?.height ?? 1);
+    expect(planQuarters(new FactStore())).toEqual([]); // an old recording without processes
   });
 
   it('keeps buildings inside their quarter, behind the files, and apart from each other', () => {
@@ -271,6 +269,48 @@ describe('placeQuarters', () => {
         direction: { x: 0, y: -1, z: 0 },
       };
       expect(pickPlace({ places, walls: [] }, ray)?.place.id).toBe(place.id);
+    }
+  });
+});
+
+describe('the gates of the citadel', () => {
+  const calls = (mmap: number, read: number, readNs: bigint) =>
+    facts('system calls', { memory: { mmap }, data: { read, write: 0 } }, readNs);
+  const protection = facts('security', { lockdown: { value: 'none' }, yama: { value: 1 } });
+
+  it('are not there if nobody counts', () => {
+    const ids = buildingsOf(planQuarters(storeWith(protection))).map(({ id }) => id);
+    expect(ids.filter((id) => id.startsWith('system calls/'))).toEqual([]);
+  });
+
+  it('get wider with the calls per second, and stay apart from the towers', () => {
+    const store = storeWith(protection, calls(0, 0, 0n), calls(100, 10_000, 1_000_000_000n));
+    const { places } = placeQuarters(planQuarters(store));
+    const boxOf = (id: string): Box => {
+      const place = places.find((candidate) => candidate.id === id);
+      if (place === undefined) {
+        throw new Error(`no ${id}`);
+      }
+      return place.box;
+    };
+    expect(find(store, 'system calls/data').summary).toBe('10,000/s');
+    const [closed, some, many] = ['rights', 'memory', 'data'].map(
+      (kind) => boxOf(`system calls/${kind}`).width,
+    );
+    expect(closed).toBeGreaterThan(0);
+    expect(some).toBeGreaterThan(closed ?? 1);
+    expect(many).toBeGreaterThan(some ?? 1);
+
+    const onWall = places.filter(({ section, building }) => section?.isWall && building !== null);
+    for (const [i, { box: a }] of onWall.entries()) {
+      for (const { box: b } of onWall.slice(i + 1)) {
+        const apart =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.z + a.depth <= b.z ||
+          b.z + b.depth <= a.z;
+        expect(apart).toBe(true);
+      }
     }
   });
 });

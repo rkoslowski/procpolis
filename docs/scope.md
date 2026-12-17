@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| v1 | 104 | In a milestone (M1 to M5; M6 adds no rows), as a headline item or as a ride-along |
-| Later | 108 | In one of seven tracks after v1 (T1 to T7) |
+| Milestones | 104 | In M1 to M5, as a headline item or as a ride-along |
+| Tracks | 108 | In one of seven tracks after M5 (T1 to T7), and before M6 |
 | Out | 18 | Skipped, with a reason |
 
 **Milestones, in order.** All data is collected before anything is published or polished (decided
@@ -19,7 +19,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 | M3 | Inhabitants: processes, credentials, cgroups, namespaces; the privileged sensor |
 | M4 | Build storm: program starts and exits live through eBPF |
 | M5 | Traffic: interfaces, sockets, pipes |
-| M6 | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
+| T1 to T7 | The seven tracks below: all other data |
+| M6, last | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
 
 **Ride-alongs** are rows that reuse an interface a milestone already parses (`statx`,
 `/proc/PID/status`, sysfs files). Each costs about 15 to 30 minutes: a parser field, a schema
@@ -78,7 +79,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Process list | M3 | yes | Every process is a figure; compared with `ps` |
+| Process list | M3 | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023) |
 | Process tree | M3 | yes | Parent and children in the inspector; a click goes there |
 | Threads | M3 | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
 | Command line, cwd, root | M3 | yes | Command lines are redacted in public recordings |
@@ -87,7 +88,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Zombies and orphans | M3 ride | yes | A color of their own. Orphans are those whose session has lost its first process |
 | Sessions, process groups, TTY | M3 ride | yes | Town hall, one building per terminal; session in the inspector. The process group is sent but not shown |
 | Credentials | M3 ride | yes | Inspector: user, groups, and who started it if that differs |
-| CPU usage | M3 | yes | Color of the figure; twice a second |
+| CPU usage | M3 | yes | List and inspector; twice a second |
 | Current CPU and affinity | M3 ride | yes | Inspector; a processor in the power station lists who ran there last |
 | Scheduling class and priority | T4 | | Including sched_ext |
 | Context switches | M3 ride | yes | Of the first thread, as the kernel counts them per thread |
@@ -97,10 +98,10 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Kernel threads | M3 | yes | Citadel staff |
 | ptrace relations | M3 ride | yes | Inspector, with a link to the debugger; part of the safety check |
 | seccomp and NoNewPrivs | M3 ride | yes | Inspector and safety check |
-| Lifecycle events live | M4 | | eBPF tracepoints |
-| Exit codes and crashes | M4 | | Exit codes from the exit tracepoint; core dumps in T3 |
+| Lifecycle events live | M4 | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
+| Exit codes and crashes | M4 | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in T3 |
 | Signals | T4 | | |
-| Syscalls live | M4 | | Stretch: system-wide counters; per process in T4 |
+| Syscalls live | M4 | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process in T4 |
 | Delay accounting | T4 | | |
 | Run queue per CPU | T4 | | |
 | Deleted executables | M3 ride | yes | A square of their own in the guest house |
@@ -110,7 +111,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | System totals | M2 ride | yes | Reservoir: how much is used for what |
-| Per-process usage | M3 ride | yes | RSS, as the height of the figure; PSS later |
+| Per-process usage | M3 ride | yes | RSS, in the list and the inspector; PSS later |
 | Memory map | T5 | | |
 | Shared libraries | T5 | | Shared-library tunnels |
 | Region details | T5 | | |
@@ -245,7 +246,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Anonymous pipes | M5 | | Roads between inhabitants |
+| Anonymous pipes | M5 | | Who shares one, in the inspector; roads with M6 |
 | Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with the pipes (M5) |
 | Unix domain sockets | M5 | | sock_diag peers |
 | D-Bus system bus | T3 | | |
@@ -267,7 +268,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Version and build config | M2 ride | yes | Citadel, the keep and the build options: those that protect or explain the kernel, not all of them |
 | Loaded modules | M2 ride | yes | Citadel: size, users, signed or not |
 | Taint flags | M2 ride | yes | Citadel, the keep: every reason in words |
-| Syscall gates | M4 | | Stretch |
+| Syscall gates | M4 | yes | Twelve gates in the wall of the citadel, by what the calls are for; the single calls are in the inspector |
 | Interrupts | M2 ride | yes | Bell tower: per device and per processor, but not which device rings which processor |
 | Softirqs | M2 ride | yes | Bell tower |
 | Kernel threads | M3 | yes | Citadel staff |
@@ -344,5 +345,6 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 ## Visual pass (M6, not inventory rows)
 
-Data comes first (ADR 0008, amendment). Collected here so nothing is lost: fog and bloom, night mode,
+Data comes first (ADR 0008, amendment; ADR 0023, which also has the direction). Collected here so nothing is lost:
+figures for processes, lines from the kernel to the programs it starts, fog and bloom, night mode,
 materials and building shapes, smooth growth and movement, a better opening camera.

@@ -2,8 +2,9 @@ import type { CivicPlan, Place } from '../layout/civic-layout';
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
+import type { Program } from '../store/programs';
 import type { ListItem } from './entity-list';
-import { formatCount, formatFact, formatPeople } from './format';
+import { formatCount, formatFact } from './format';
 
 // Places in words. Everything returned here is safe to display.
 
@@ -24,11 +25,7 @@ export function describePlace({ quarter, section, building }: Place): {
     ? { name: quarter.name, summary: quarter.summary, where: quarter.about }
     : {
         name: section.name,
-        summary:
-          section.summary ??
-          (section.people === undefined
-            ? `${formatCount(section.buildings.length)} buildings`
-            : formatPeople(section.people.length)),
+        summary: section.summary ?? `${formatCount(section.buildings.length)} buildings`,
         where: quarter.name,
       };
 }
@@ -72,6 +69,20 @@ export function lockedFile({ id, building }: Place, files: FsStore): ListItem[] 
       ];
 }
 
+/** Where to go from an entry in the registry: to the file of the program, if the city has it. */
+export function programFile({ key }: Program, files: FsStore): ListItem[] {
+  const row = typeof key === 'number' ? files.indexOf(key) : undefined;
+  return row === undefined || typeof key !== 'number'
+    ? []
+    : [
+        {
+          id: key,
+          name: `File: ${displayName(files.names[row] ?? '', 60)}`,
+          detail: displayName(files.pathOf(row), 200),
+        },
+      ];
+}
+
 const listItem = (place: Place): ListItem<string> => {
   const { name, summary } = describePlace(place);
   return { id: place.id, name, detail: summary };
@@ -97,10 +108,7 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
   );
   const inside = inQuarter.filter(
     ({ id, section, building }) =>
-      !nested.has(id) &&
-      (place.section === null
-        ? building !== null || section?.people !== undefined
-        : building !== null && section === place.section),
+      !nested.has(id) && building !== null && (place.section === null || section === place.section),
   );
   // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';

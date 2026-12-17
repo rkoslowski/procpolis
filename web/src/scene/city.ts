@@ -2,28 +2,30 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
 import { isGround, type CivicPlan } from '../layout/civic-layout';
-import { PeopleLayout, personSpot, processOf, type Crowd, type Square } from '../layout/people';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
-import type { PeopleView } from '../store/people-lens';
-import type { ProcessStore } from '../store/processes';
-import { processName } from '../ui/process';
 import { LENS_COLORS } from './heat';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
-import { People } from './people';
 
 const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
 const LABEL_INTERVAL_MS = 200;
 /** Buildings at least this tall get the warmest color. */
 const TALLEST = 45;
-/** How long a building that changed stays lit, and how brightly. Above 1 is brighter than white. */
+/** How long a building stays lit after something happened to it. */
 const GLOW_MS = 1500;
-const GLOW = 2.5;
+/** And how. Above 1 is brighter than white. */
+const GLOWS = {
+  changed: new THREE.Color(2.5, 2.5, 2.5),
+  started: new THREE.Color(0.9, 2.2, 3.2),
+  endedWell: new THREE.Color(0.6, 2.8, 1.1),
+  failed: new THREE.Color(4, 0.4, 0.3),
+} as const;
+export type Glow = keyof typeof GLOWS;
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = 0x2b3350;
 const MARKER = 0xffffff;
@@ -32,8 +34,7 @@ const FLIGHT_MS = 700;
 const MAX_UPDATE_RANGES = 2000;
 
 /**
- * Something to point at: a store row (a file or directory), or the id of a place in a quarter or of
- * a person (personSpot).
+ * Something to point at: a store row (a file or directory), or the id of a place in a quarter.
  */
 export type Spot = number | string;
 
@@ -63,16 +64,13 @@ export class City {
   private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
-  private readonly people = new People();
-  private readonly peopleLayout = new PeopleLayout();
-  private processes: ProcessStore | null = null;
   private labelsDue = 0;
   private mesh: THREE.InstancedMesh | null = null;
   private layout: CityLayout | null = null;
   private store: FsStore | null = null;
   private readonly color = new THREE.Color();
   /** When each lit building goes back to normal, soonest first. */
-  private readonly glowUntil = new Map<number, number>();
+  private readonly glows = new Map<number, { readonly until: number; readonly glow: Glow }>();
   /** Attributes that the next frame uploads completely. */
   private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
   private side = 0;
@@ -115,7 +113,7 @@ export class City {
     });
     this.outline.visible = false;
     this.beam.visible = false;
-    this.scene.add(this.outline, this.beam, this.landmarks.group, this.people.group);
+    this.scene.add(this.outline, this.beam, this.landmarks.group);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -178,29 +176,6 @@ export class City {
     this.placeMarker();
   }
 
-  /**
-   * Puts everyone where they belong. To be called again after update() and showPlaces(), which can
-   * move the ground they stand on.
-   */
-  showPeople({ atHome }: Crowd, processes: ProcessStore, view: PeopleView | null): void {
-    this.processes = processes;
-    const squares: Square[] = [];
-    for (const [row, people] of atHome) {
-      const box = this.boxOf(row);
-      if (box !== null) {
-        squares.push({ key: this.store?.ids[row] ?? 0, box, people });
-      }
-    }
-    for (const place of this.landmarks.places) {
-      const people = place.building === null ? place.section?.people : undefined;
-      if (people !== undefined) {
-        squares.push({ key: place.id, box: this.landmarks.worldBox(place), people });
-      }
-    }
-    this.people.show(this.peopleLayout.place(squares, processes), processes, view);
-    this.placeMarker();
-  }
-
   /** Marks something, or nothing. */
   select(spot: Spot | null): void {
     this.selected = spot;
@@ -209,10 +184,6 @@ export class City {
 
   /** The box of something, or null if it isn't in the city. */
   private boxOf(spot: Spot): Box | null {
-    const person = processOf(spot);
-    if (person !== null) {
-      return this.people.find(person);
-    }
     if (typeof spot === 'string') {
       const place = this.landmarks.find(spot);
       return place === undefined ? null : this.landmarks.worldBox(place);
@@ -223,9 +194,6 @@ export class City {
 
   /** How far away the camera has to be for a good view of something. */
   private viewDistance(spot: Spot, { width, depth, height }: Box): number {
-    if (processOf(spot) !== null) {
-      return height * 12;
-    }
     const size = Math.max(width, depth);
     const place = typeof spot === 'string' ? this.landmarks.find(spot) : undefined;
     const isFlat =
@@ -293,20 +261,9 @@ export class City {
     this.beam.position.set(x + width / 2, top, z + depth / 2);
   }
 
-  /** The names for quarters, their sections and their buildings, and for people. */
+  /** The names for quarters, their sections and their buildings. */
   private nameables(): Nameable[] {
-    const people = this.people.all.map(({ id, box }): Nameable => {
-      const { x, z, width, depth, base, height } = box;
-      return {
-        at: new THREE.Vector3(x + width / 2, base + height * 1.15, z + depth / 2),
-        width: height * 1.5,
-        name: () => {
-          const process = this.processes?.byId.get(id);
-          return process === undefined ? '' : processName(process);
-        },
-      };
-    });
-    const places = this.landmarks.places.map((place): Nameable => {
+    return this.landmarks.places.map((place): Nameable => {
       const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
       const { quarter, section, building } = place;
       return building === null || isGround(place)
@@ -323,18 +280,17 @@ export class City {
             name: () => displayName(building.name, 40),
           };
     });
-    return [...places, ...people];
   }
 
-  /** Lights up buildings that just changed. */
-  highlight(rows: readonly number[], now: number): void {
+  /** Lights up buildings to which something just happened. */
+  highlight(rows: readonly number[], now: number, glow: Glow = 'changed'): void {
     if (this.mesh === null) {
       return;
     }
     for (const row of rows) {
       // Deleting first moves the row to the end, so the map stays ordered by time.
-      this.glowUntil.delete(row);
-      this.glowUntil.set(row, now + GLOW_MS);
+      this.glows.delete(row);
+      this.glows.set(row, { until: now + GLOW_MS, glow });
       this.writeColor(this.mesh, row);
     }
     this.upload(this.mesh.instanceColor, rows);
@@ -346,7 +302,7 @@ export class City {
       this.scene.remove(this.mesh);
       this.mesh.dispose(); // frees the instance buffers; geometry and material are shared
     }
-    this.glowUntil.clear();
+    this.glows.clear();
     const capacity = Math.ceil(rowCount * 1.25);
     const mesh = new THREE.InstancedMesh(this.unitBox, this.material, capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
@@ -383,8 +339,9 @@ export class City {
 
   private writeColor(mesh: THREE.InstancedMesh, row: number): void {
     const category = this.lens?.category(row) ?? NONE;
-    if (this.glowUntil.has(row)) {
-      this.color.setScalar(GLOW);
+    const lit = this.glows.get(row);
+    if (lit !== undefined) {
+      this.color.copy(GLOWS[lit.glow]);
     } else if (category !== NONE) {
       this.color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? MARKER);
     } else if (this.store?.kinds[row] === EntityKind.Dir) {
@@ -423,11 +380,11 @@ export class City {
 
   private fadeGlow(now: number): void {
     const done: number[] = [];
-    for (const [row, until] of this.glowUntil) {
+    for (const [row, { until }] of this.glows) {
       if (until > now) {
         break;
       }
-      this.glowUntil.delete(row);
+      this.glows.delete(row);
       done.push(row);
     }
     if (this.mesh !== null && done.length > 0) {
@@ -452,11 +409,7 @@ export class City {
     const { ray } = this.raycaster;
     const file = pickRow(this.layout, ray);
     const place = this.landmarks.pick(ray);
-    const person = this.people.pick(ray);
     const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
-    if (person !== null && person.distance <= nearest) {
-      return personSpot(person.id);
-    }
     return place?.distance === nearest ? place.id : (file?.row ?? null);
   }
 

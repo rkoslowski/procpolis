@@ -16,6 +16,10 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
             options.help = true;
             continue;
         }
+        if (arg == "--syscalls") {
+            options.syscalls = true;
+            continue;
+        }
         if (arg != "--root" && arg != "--exclude" && arg != "--socket" && arg != "--user" &&
             arg != "--view-of") {
             return std::unexpected{std::format("unknown option: {}", arg)};
@@ -50,7 +54,7 @@ std::expected<Options, std::string> parse_options(std::span<const std::string_vi
 
 std::string_view usage() noexcept {
     return "usage: procpolis-sensor --root DIR... [--exclude PATH]... [--socket PATH] [--user ID]\n"
-           "                        [--view-of PID]\n"
+           "                        [--view-of PID] [--syscalls]\n"
            "\n"
            "Reads the state of this system and sends it to procpolis-server, which shows it.\n"
            "\n"
@@ -64,6 +68,9 @@ std::string_view usage() noexcept {
            "  --view-of PID   see the files as this process does. For a service with mounts of its "
            "own;\n"
            "                  needs CAP_SYS_CHROOT and CAP_SYS_PTRACE\n"
+           "  --syscalls      count the system calls of all programs, by kind. Every call then "
+           "takes about\n"
+           "                  50 nanoseconds longer. Needs CAP_BPF and CAP_PERFMON\n"
            "  -h, --help      show this help\n";
 }
 

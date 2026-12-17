@@ -2,7 +2,8 @@
 
 - Date: 2026-12-16
 - Status: Accepted. Details the processes of [ADR 0003](0003-event-model.md), amends the threads of
-  [ADR 0005](0005-concurrency-asio-coroutines.md)
+  [ADR 0005](0005-concurrency-asio-coroutines.md). Amended by
+  [ADR 0023](0023-plain-until-the-data-is-there.md): they are not drawn as figures any more
 
 ## Context
 

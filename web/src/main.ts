@@ -2,7 +2,8 @@ import './style.css';
 
 import { planQuarters } from './layout/civic';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
-import { processOf, sortPeople } from './layout/people';
+import { homeOf, processOf, sortPeople } from './layout/people';
+import { programOf, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
@@ -25,13 +26,28 @@ import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
+import {
+  isFailure,
+  programKey,
+  ProgramStore,
+  type ProgramKey,
+  type Pulses,
+} from './store/programs';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
-import { describePlace, inspectPlace, lockedFile, neighbors, quarterList } from './ui/places';
-import { busiest, inspectProcess, processName, relatives, summarize } from './ui/process';
+import {
+  describePlace,
+  inspectPlace,
+  lockedFile,
+  neighbors,
+  programFile,
+  quarterList,
+} from './ui/places';
+import { busiest, inspectProcess, processName, relatives } from './ui/process';
+import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -49,6 +65,8 @@ const PANEL_INTERVAL_MS = 500;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
 const MAX_BUSY = 8;
+/** As many buildings as the registry has room for. */
+const MAX_PROGRAMS = 60;
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
 
@@ -84,12 +102,15 @@ function run(token: string, status: StatusLine): void {
   let connected = false;
   let updateDue = 0;
   let panelsDue = 0;
+  let placesDue = 0;
   const facts = new FactStore();
   const processes = new ProcessStore();
+  const programs = new ProgramStore();
+  /** What happened since the last picture: which programs were started, and how others ended. */
+  const begun = new Set<ProgramKey>();
+  const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
-  /** Whether people use more or less than before. */
-  let usageChanged = false;
   let plan: CivicPlan = { places: [], walls: [] };
   let crowd = sortPeople(processes, store);
   const findPlace = (id: string) => plan.places.find((place) => place.id === id);
@@ -116,11 +137,18 @@ function run(token: string, status: StatusLine): void {
     }
     const place = typeof id === 'string' ? findPlace(id) : undefined;
     if (place !== undefined) {
-      const people = (place.building ?? place.section)?.people ?? [];
+      const people = place.building?.people ?? [];
+      const key = programOf(place.id);
+      const program = key === null ? undefined : programs.get(key);
       return {
         title: describePlace(place).name,
-        facts: inspectPlace(place, facts),
+        facts: [
+          ...inspectPlace(place, facts),
+          ...(program === undefined ? [] : inspectProgram(program)),
+        ],
         nearby: () => [
+          ...(program === undefined ? [] : programFile(program, store)),
+          ...(program === undefined ? [] : startedBy(program, processes)),
           ...lockedFile(place, store),
           ...neighbors(plan, place),
           ...busiest(people, processes, MAX_MATCHES),
@@ -128,13 +156,28 @@ function run(token: string, status: StatusLine): void {
       };
     }
     const row = typeof id === 'number' ? rowOf(id) : null;
+    const program = typeof id === 'number' ? programs.get(id) : undefined;
     return row === null
       ? null
       : {
           title: displayName(store.names[row] ?? '', 120),
-          facts: inspect(store, layout, mounts, facts, row),
-          nearby: () => busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
+          facts: [
+            ...inspect(store, layout, mounts, facts, row),
+            ...(program === undefined ? [] : inspectProgram(program)),
+          ],
+          nearby: () => [
+            ...(program === undefined ? [] : startedBy(program, processes)),
+            ...busiest(crowd.get(row) ?? [], processes, MAX_MATCHES),
+          ],
         };
+  };
+  /** Where something is in the city. A process is where its program is. */
+  const whereIs = (id: Spot | null): Spot | null => {
+    const process = processes.byId.get(processOf(id) ?? 0);
+    if (process !== undefined) {
+      return homeOf(process, store);
+    }
+    return typeof id === 'number' ? rowOf(id) : id;
   };
   const showSelected = (): void => {
     const found = study(selected);
@@ -144,7 +187,7 @@ function run(token: string, status: StatusLine): void {
       inspector.hide();
       return;
     }
-    city.select(typeof selected === 'number' ? rowOf(selected) : selected);
+    city.select(whereIs(selected));
     inspector.show(found.title, found.facts);
     if (!nearby.busy) {
       nearby.show(found.nearby());
@@ -155,7 +198,7 @@ function run(token: string, status: StatusLine): void {
     showSelected();
   };
   const goTo = (id: Spot): void => {
-    const spot = typeof id === 'string' ? id : rowOf(id);
+    const spot = whereIs(id);
     if (spot !== null) {
       select(id);
       city.flyTo(spot);
@@ -236,14 +279,12 @@ function run(token: string, status: StatusLine): void {
     askPeople();
     peopleLegend.open(peopleView);
     showInhabitants();
-    usageChanged = true;
   });
 
-  /** Returns whether anything is different. */
-  const updateCity = (now: number): boolean => {
+  const updateCity = (now: number): void => {
     const touched = store.takeTouched();
     if (touched.length === 0) {
-      return false;
+      return;
     }
     const start = performance.now();
     const first = layout.side === 0;
@@ -263,12 +304,47 @@ function run(token: string, status: StatusLine): void {
     if (first) {
       console.info(`procpolis: the first layout took ${took.toFixed(0)} ms`);
     }
-    return true;
+  };
+
+  /** Who was started in the last minute, with their names. */
+  const register = (): Registered[] =>
+    programs
+      .busiest(performance.now() / 1000, MAX_PROGRAMS)
+      .map(({ program: { key }, starts, failures }) => {
+        const row = typeof key === 'number' ? rowOf(key) : null;
+        const path = typeof key === 'string' ? key : row === null ? '' : store.pathOf(row);
+        return { key, path, starts, failures };
+      });
+
+  const note = ({ starts, exits }: Pulses): void => {
+    for (const start of starts) {
+      begun.add(programKey(start));
+    }
+    for (const exit of exits) {
+      const key = programKey(exit);
+      // If some went well and one failed, the failure is what matters.
+      if (ended.get(key) !== 'failed') {
+        ended.set(key, isFailure(exit) ? 'failed' : 'endedWell');
+      }
+    }
+  };
+  /** Shows what happened since the last picture. */
+  const showLives = (now: number): void => {
+    const rowsOf = (keys: Iterable<ProgramKey>): number[] =>
+      [...keys].flatMap((key) => (typeof key === 'number' ? (rowOf(key) ?? []) : []));
+    city.highlight(rowsOf(begun), now, 'started');
+    for (const glow of ['endedWell', 'failed'] as const) {
+      const keys = [...ended].filter(([, how]) => how === glow).map(([key]) => key);
+      city.highlight(rowsOf(keys), now, glow);
+    }
+    begun.clear();
+    ended.clear();
   };
 
   const updatePlaces = (): void => {
+    const start = performance.now();
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd, processes));
+    plan = placeQuarters(planQuarters(facts, crowd, processes, register()));
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
@@ -277,6 +353,8 @@ function run(token: string, status: StatusLine): void {
     if (!quarters.busy) {
       quarters.show(quarterList(plan));
     }
+    const end = performance.now();
+    placesDue = end + (end - start) / UPDATE_SHARE;
   };
 
   const updatePanels = (): void => {
@@ -287,6 +365,10 @@ function run(token: string, status: StatusLine): void {
     showSelected();
     element('people-title', HTMLElement).textContent =
       `Inhabitants (${formatCount(processes.byId.size)})`;
+    element('starts', HTMLParagraphElement).textContent = describeStarts(
+      programs,
+      facts.number('lives', '', 'watched'),
+    );
     if (!peopleList.busy) {
       showInhabitants();
     }
@@ -308,16 +390,18 @@ function run(token: string, status: StatusLine): void {
     if (inKeyframe) {
       return;
     }
-    const moved = now >= updateDue && updateCity(now);
-    if (placesChanged) {
+    if (now >= updateDue) {
+      updateCity(now);
+    }
+    // In a build, somebody comes or goes in every frame.
+    if (placesChanged && now >= placesDue) {
       updatePlaces();
       askPeople();
+      placesChanged = false;
     }
-    if (moved || placesChanged || usageChanged) {
-      city.showPeople(crowd, processes, peopleView);
+    if (begun.size + ended.size > 0) {
+      showLives(now);
     }
-    placesChanged = false;
-    usageChanged = false;
     if (connected && now >= panelsDue) {
       updatePanels();
       panelsDue = now + PANEL_INTERVAL_MS;
@@ -328,12 +412,9 @@ function run(token: string, status: StatusLine): void {
     // No picking while a button is down: that is a camera move.
     const spot =
       event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
-    const process = processes.byId.get(processOf(spot) ?? 0);
     let text: string | null = null;
     if (typeof spot === 'number') {
       text = describe(store, layout, spot);
-    } else if (process !== undefined) {
-      text = `${processName(process)}  ${summarize(process, processes)}\n${displayName(process.exe, 200)}`;
     } else if (spot !== null) {
       const place = findPlace(spot);
       const about = place === undefined ? null : describePlace(place);
@@ -396,7 +477,10 @@ function run(token: string, status: StatusLine): void {
         if (message.processes.length > 0 || message.processEnds !== null) {
           placesChanged = true;
         }
-        usageChanged ||= message.usage !== null;
+        if (message.pulses !== null) {
+          programs.apply(message.pulses, performance.now() / 1000);
+          note(message.pulses);
+        }
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.

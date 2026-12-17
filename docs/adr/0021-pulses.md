@@ -46,11 +46,11 @@ same as one in which nobody can see it.
 ## Alternatives considered
 
 - **Short-lived processes as entities**: they would appear in one frame and end in the next. Thousands of IDs for nobody
-  to click on, and a figure takes longer to draw than they live.
+  to click on, and they are gone before anyone could.
 - **The state from events, without looking**: one missed event, and somebody lives on forever. Everything that the
-  figures show would have to be read anyway.
+  inspector shows would have to be read anyway.
 - **Looking at once instead of after 100 ms**: ten times as many looks in a build, each about 0.1 ms, at processes that
-  are gone right after. The beam in the city doesn't wait for it.
+  are gone right after. The glow in the city doesn't wait for it.
 - **Counters instead of single events**: smaller, but then nobody knows which ones failed, and how long they took.
 - **A time for each pulse**: a frame is 33 ms long, which is as exact as the eye. The order within a frame isn't in there
   either. Can be added later.
@@ -62,4 +62,7 @@ same as one in which nobody can see it.
 - In a virtual machine with 250 processes, 26 programs per second raise the cost of the sensor from 0.73% to 0.99% of one
   processor, and that of the server from 0.09% to 0.33%. In a storm of 1,000 programs per second, nothing was lost, and
   the sensor used 1%.
+- A build of Procpolis itself (92 steps, 14 at a time), counted by the kernel's own tracing at the same time: 375 programs
+  started, and 375 are in the recording. Played to a browser in a city of 74,000 files, every frame was drawn
+  in time (60 per second), also with several hundred programs per second.
 - Recordings grow with it: a storm of 6,000 programs takes about 0.9 MB.

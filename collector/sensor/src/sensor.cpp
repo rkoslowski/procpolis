@@ -14,7 +14,6 @@
 #include <sys/un.h>
 
 #include <algorithm>
-#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -146,7 +145,7 @@ common::UniqueFd accept_server(int listener, uid_t user) {
     }
 }
 
-void observe(int server, Files files, sources::LifeWatch* lives) {
+void observe(int server, Files files, Reports& reports) {
     asio::io_context loop{1};
     std::stop_source stopping;
     std::mutex sending;
@@ -201,13 +200,19 @@ void observe(int server, Files files, sources::LifeWatch* lives) {
         });
     };
     {
-        const std::array threads{
-            thread([&] { follow_files(mounts, source, loop, stop); }),
-            facts(sources::vital_facts(), kVitalInterval),
-            facts(sources::group_facts(), kGroupInterval),
-            facts(sources::slow_facts(), kSlowInterval),
-            thread([&] { sources::follow_processes(system, kProcessInterval, lives, sink, stop); }),
-        };
+        auto* const lives = reports.lives ? &*reports.lives : nullptr;
+        std::vector<std::jthread> threads;
+        threads.push_back(thread([&] { follow_files(mounts, source, loop, stop); }));
+        threads.push_back(facts(sources::vital_facts(), kVitalInterval));
+        threads.push_back(facts(sources::group_facts(), kGroupInterval));
+        threads.push_back(facts(sources::slow_facts(), kSlowInterval));
+        threads.push_back(thread([&, lives] {
+            sources::follow_processes(system, kProcessInterval, lives, sink, stop);
+        }));
+        if (reports.syscalls) {
+            threads.push_back(thread(
+                [&] { sources::follow_syscalls(*reports.syscalls, kVitalInterval, sink, stop); }));
+        }
     } // joins all of them
     rethrow(failure);
 }

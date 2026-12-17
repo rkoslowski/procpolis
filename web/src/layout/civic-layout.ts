@@ -89,7 +89,7 @@ function alongEdge({ x, z, width, depth }: Rect, share: number): { x: number; z:
 }
 
 /**
- * How many buildings (or people) a section has room for: up to a quarter more than it has, so that one building
+ * How many buildings a section has room for: up to a quarter more than it has, so that one building
  * more rarely moves the others. The treemap rounds up to powers of two, but that leaves up to half
  * of the ground empty, which shows when a section stands alone.
  */
@@ -107,6 +107,34 @@ const tower = (x: number, z: number, side: number, base: number, height: number)
   base,
   height: height * TALLEST,
 });
+
+/** The front of the wall belongs to the gates, if there are any. */
+function towerOnWall(line: Rect, share: number, hasGates: boolean, height: number): Box {
+  const { width, depth } = line;
+  const around = 2 * (width + depth);
+  // From the south-west corner along three sides, without the two corners at the front.
+  const { x, z } = hasGates
+    ? alongEdge(
+        line,
+        ((2 * width + depth + TOWER + share * (width + 2 * (depth - TOWER))) % around) / around,
+      )
+    : alongEdge(line, share);
+  return tower(x, z, TOWER, QUARTER_SLAB, height);
+}
+
+/** One of so many gates in the front of a wall. Even a closed one can be seen. */
+function gate({ x, z, width, depth }: Rect, share: number, count: number, open: number): Box {
+  const most = width / count - GAP;
+  const wide = most * (0.15 + 0.85 * open);
+  return {
+    x: x + share * width + (width / count - wide) / 2,
+    z: z + depth - WALL.thickness,
+    width: wide,
+    depth: 2 * WALL.thickness,
+    base: QUARTER_SLAB,
+    height: 2 * WALL.height,
+  };
+}
 
 function wallsAround({ x, z, width, depth }: Rect): Box[] {
   const { height, thickness: t } = WALL;
@@ -130,15 +158,20 @@ function placeQuarter(quarter: Quarter, ground: Rect, places: Place[], walls: Bo
   });
   let inner = shrink(ground, BORDER);
   const onWall = quarter.sections.filter(({ isWall }) => isWall);
-  for (const section of onWall) {
+  if (onWall.length > 0) {
     const line = shrink(ground, BORDER + TOWER / 2);
     walls.push(...wallsAround(line));
-    section.buildings.forEach((building, i) => {
-      const { x, z } = alongEdge(line, i / section.buildings.length);
-      const box = tower(x, z, TOWER, QUARTER_SLAB, building.height);
-      places.push({ id: building.id, box, quarter, section, building });
-    });
     inner = shrink(ground, 2 * BORDER + TOWER);
+    const hasGates = onWall.some(({ isGate, buildings }) => isGate && buildings.length > 0);
+    for (const section of onWall) {
+      section.buildings.forEach((building, i) => {
+        const share = i / section.buildings.length;
+        const box = section.isGate
+          ? gate(line, share, section.buildings.length, building.height)
+          : towerOnWall(line, share, hasGates, building.height);
+        places.push({ id: building.id, box, quarter, section, building });
+      });
+    }
   }
 
   const sections = quarter.sections.filter(({ isWall }) => isWall !== true);
@@ -194,9 +227,6 @@ function placeBuildings(
   const plates = buildings.filter(({ inside }) => inside !== undefined);
   const others = buildings.filter(({ inside }) => inside === undefined);
   const blocks = [...(others.length > 0 ? [others] : []), ...plates.map((plate) => [plate])];
-  if (blocks.length === 0) {
-    return; // a square for people, who are placed in people.ts
-  }
   split(blocks.map(groundFor), 0, blocks.length, rect, (index, part) => {
     const block = blocks[index] ?? [];
     const inside = block[0]?.inside;

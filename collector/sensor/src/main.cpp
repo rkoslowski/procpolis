@@ -10,6 +10,7 @@
 
 #include <procpolis/common/log.hpp>
 #include <procpolis/sources/lives.hpp>
+#include <procpolis/sources/syscalls.hpp>
 
 #include <linux/capability.h>
 #include <sys/resource.h>
@@ -21,7 +22,6 @@
 #include <exception>
 #include <format>
 #include <iterator>
-#include <optional>
 #include <print>
 #include <span>
 #include <string_view>
@@ -44,22 +44,33 @@ void raise_descriptor_limit() {
     }
 }
 
-/// Puts our program into the kernel and gives up the rights for that, before anybody connects and
+/// Puts our programs into the kernel and gives up the rights for that, before anybody connects and
 /// before anything is read. So no mistake in what comes later can put another program there.
 /// Without those rights, the city has everything except who lives too short to be found in /proc.
-std::optional<sources::LifeWatch> watch_lives() {
-    auto watch = sources::LifeWatch::load();
+sensor::Reports ask_kernel(bool for_syscalls) {
+    sensor::Reports reports;
+    auto lives = sources::LifeWatch::load();
+    if (lives) {
+        reports.lives = std::move(*lives);
+        common::log_info("the kernel reports every program that starts");
+    } else {
+        common::log_info("programs that end at once can't be seen: {}", lives.error());
+    }
+    if (for_syscalls) {
+        auto syscalls = sources::SyscallCounter::load();
+        if (syscalls) {
+            reports.syscalls = std::move(*syscalls);
+            common::log_info("the kernel counts every system call");
+        } else {
+            common::log_error("system calls can't be counted: {}", syscalls.error());
+        }
+    }
     for (const unsigned right : std::array<unsigned, 2>{CAP_BPF, CAP_PERFMON}) {
         if (const auto gone = sensor::give_up(right); !gone) {
             throw std::system_error{gone.error(), "giving up a right"};
         }
     }
-    if (!watch) {
-        common::log_info("programs that end at once can't be seen: {}", watch.error());
-        return std::nullopt;
-    }
-    common::log_info("the kernel reports every program that starts");
-    return std::move(*watch);
+    return reports;
 }
 
 int run(std::span<const std::string_view> args) {
@@ -86,7 +97,7 @@ int run(std::span<const std::string_view> args) {
     }
     raise_descriptor_limit();
 
-    auto lives = watch_lives();
+    auto reports = ask_kernel(options->syscalls);
 
     const auto listener = sensor::listen_at(options->socket);
     if (!listener) {
@@ -104,7 +115,7 @@ int run(std::span<const std::string_view> args) {
             if (options->view_of) {
                 files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
             }
-            sensor::observe(server.get(), std::move(*files), lives ? &*lives : nullptr);
+            sensor::observe(server.get(), std::move(*files), reports);
         } else {
             common::log_error("cannot open the files: {}", files.error());
         }
