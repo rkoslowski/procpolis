@@ -75,7 +75,7 @@ const SHORTEST = 0.5;
 const TALLEST = 1.5;
 
 /** 0 for a process with up to 1 MiB of memory, 1 for one with 16 GiB. Each doubling is one step. */
-const memoryShare = (bytes: number): number =>
+export const memoryShare = (bytes: number): number =>
   Math.min(1, Math.log2(Math.max(1, bytes / 2 ** 20)) / 14);
 
 /** Who stands where on a square, and how many it has room for. */

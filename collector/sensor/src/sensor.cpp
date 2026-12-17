@@ -36,6 +36,7 @@ namespace {
 
 /// How often facts are read (ADR 0015).
 constexpr std::chrono::seconds kVitalInterval{1};
+constexpr std::chrono::seconds kGroupInterval{5};
 constexpr std::chrono::seconds kSlowInterval{10};
 /// How often all processes are looked at (ADR 0017).
 constexpr std::chrono::milliseconds kProcessInterval{500};
@@ -203,6 +204,7 @@ void observe(int server, Files files) {
         const std::array threads{
             thread([&] { follow_files(mounts, source, loop, stop); }),
             facts(sources::vital_facts(), kVitalInterval),
+            facts(sources::group_facts(), kGroupInterval),
             facts(sources::slow_facts(), kSlowInterval),
             thread([&] { sources::follow_processes(system, kProcessInterval, sink, stop); }),
         };

@@ -449,7 +449,8 @@ model::ProcessSighting process(std::uint32_t pid, std::uint32_t parent, double s
             .parent_pid = parent,
             .usage = {},
             .info = proto::ProcessInfo{.name = "p" + std::to_string(pid)},
-            .program = {}};
+            .program = {},
+            .tracer_pid = {}};
 }
 
 void pass(model::World& world, std::uint64_t read_ns,
@@ -498,6 +499,18 @@ TEST_CASE("World links processes to their parents and to the files they run") {
         const auto delta = world.take_delta();
         REQUIRE(delta.processes.size() == 1);
         CHECK(delta.processes[0].program == 0);
+    }
+    SECTION("a debugger that comes and goes") {
+        shell.tracer_pid = 11;
+        pass(world, 2, {process(1, 0), shell, child});
+        auto delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].tracer == known.at(11).id);
+        pass(world, 3, {process(1, 0), shell});
+        delta = world.take_delta();
+        REQUIRE(delta.processes.size() == 1);
+        CHECK(delta.processes[0].tracer == 0);
+        CHECK(processes(world).at(10) == delta.processes[0]);
     }
     SECTION("a parent that ends, so that another process takes over its child") {
         pass(world, 2, {process(1, 0), process(11, 1)});
@@ -557,6 +570,27 @@ TEST_CASE("World sends only what changed about processes, but every pass") {
     delta = world.take_delta();
     CHECK(delta.ended.empty());
     CHECK(delta.processes.empty());
+}
+
+TEST_CASE("World hands on activities when they were read, and forgets them with the process") {
+    model::World world;
+    auto busy = process(10, 0);
+    busy.activity = proto::ProcessActivity{.yielded = 3};
+    pass(world, 7, {busy, process(11, 0)});
+    auto delta = world.take_delta();
+    REQUIRE(delta.activities.size() == 1);
+    CHECK(delta.activities[0].id == processes(world).at(10).id);
+    CHECK(delta.activities[0].read_ns == 7);
+
+    busy.activity.reset(); // not read again: what was known still stands
+    pass(world, 8, {busy});
+    CHECK(world.take_delta().activities.empty());
+    CHECK(must(world.snapshot().usage).read_ns == 8);
+    REQUIRE(world.snapshot().activities.size() == 1);
+    CHECK(world.snapshot().activities[0].read_ns == 7);
+
+    pass(world, 9, {});
+    CHECK(world.snapshot().activities.empty());
 }
 
 TEST_CASE("Invariants of ADR 0003 hold for random changes") {

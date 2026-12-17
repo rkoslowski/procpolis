@@ -178,6 +178,13 @@ TEST_CASE("The canonical text is sorted, exact and safe to print") {
             {.id = 9,
              .usage = {.user = 1.5, .system = 0.01, .memory = 4096, .threads = 3, .state = 'S'}},
             {.id = 2, .usage = {}}}};
+    running.activities = {{.id = 9,
+                           .read_ns = 5,
+                           .read = 0,
+                           .yielded = 4,
+                           .open = {1, 0, 2},
+                           .memory = {{.inode = 8, .size = 4096, .name = "m"}},
+                           .thread_names = std::string{"t\0", 2}}};
     CHECK(
         canonical(running) ==
         "coverage scanning=0 unwatched=0\n"
@@ -187,7 +194,10 @@ TEST_CASE("The canonical text is sorted, exact and safe to print") {
         "command=\"x\\x00y\\x00\" exe=\"/x\" cwd=\"/\" root=\"/r\"\n"
         "usage read=77\n"
         "usage 2 user=0.000000000 system=0.000000000 memory=0 threads=0 state=\"\\x00\"\n"
-        "usage 9 user=1.500000000 system=0.010000000 memory=4096 threads=3 state=\"S\"\n");
+        "usage 9 user=1.500000000 system=0.010000000 memory=4096 threads=3 state=\"S\"\n"
+        "activity 9 time=5 read=0 written=? yielded=4 preempted=0 oom=0 processor=0 open=1,0,2 "
+        "threads=\"t\\x00\"\n"
+        "memory 8 of=9 size=4096 \"m\"\n");
     const auto hash = state_hash(snapshot);
     snapshot.entities[0].meta.uid = 2;
     CHECK(state_hash(snapshot) != hash);
@@ -333,6 +343,10 @@ TEST_CASE("Replaying a recording gives the state of the model") {
                 process.parent_pid = pick(7);
                 process.usage.user += pick(2);
                 process.info.reset();
+                process.activity.reset();
+                if (pick(3) == 0) {
+                    process.activity = proto::ProcessActivity{.yielded = pick(3) / 1.0};
+                }
                 if (pick(3) == 0) {
                     process.info = {.name = std::string(pick(3), 'p')};
                     process.program = key(10 + pick(30));

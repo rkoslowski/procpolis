@@ -8,7 +8,7 @@ A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one 
 world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
-**Status: M1 and M2 are done: the filesystem and the state of the system as a live city.** The server scans real directory trees (323,000 entries in about a
+**Status: M1 to M3 are done: the filesystem, the state of the system and everyone who lives in it, as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
 deleted files show up within a tenth of a second. Twelve lenses color the city, for example by setuid
@@ -23,11 +23,16 @@ its protections, each explained and marked if it could be stronger), the reservo
 else every second. The [city map](docs/city-map.md) says where
 everything else will go.
 
-M3 is in progress. Every process is a figure on the roof of its program: the more memory it uses, the taller, and
+Every process is a figure on the roof of its program: the more memory it uses, the taller, and
 the busier, the redder. Kernel threads are the staff of the citadel, and programs without a building, such as those in
 containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
-server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything. Next come users,
-rights, control groups and sandboxes.
+server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
+
+The town hall shows who belongs together: control groups (systemd units and apps), sandboxes, users, terminals, shared
+memory and file locks. People can be colored by load, safety, user, state or disk use. The safety check says in words what is risky
+about a process, for example full rights without a sandbox, or a program that was replaced while it runs. Next comes M4:
+programs that start and end, live through eBPF.
+
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
 

@@ -21,6 +21,9 @@ struct FactReader {
 /// What changes all the time: processors, memory, interrupts. Microseconds each.
 [[nodiscard]] std::span<const FactReader> vital_facts() noexcept;
 
+/// What every control group uses: ten small files for each of some hundred groups.
+[[nodiscard]] std::span<const FactReader> group_facts() noexcept;
+
 /// What changes rarely or takes long to read: sensors, the battery, the kernel and its settings,
 /// system images.
 [[nodiscard]] std::span<const FactReader> slow_facts() noexcept;

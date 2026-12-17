@@ -46,6 +46,36 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 `schema/` (FlatBuffers contract), `bpf/` (eBPF C), `web/` (TypeScript + Three.js),
 `tools/`, `tests/`, `deploy/`, `containers/`, `docs/`.
 
+## Finding code: ask Graphify first
+
+Graphify (an MCP server) has a graph of this repository: who calls what, and where it is. If its tools
+are available, ask it before opening files to look around. `repository_id` is the `owner/name` from
+`git remote get-url origin`.
+
+| Question | Tool |
+| --- | --- |
+| How does X work, where does X happen? | `query_graph` with `skeleton: true` and `budget: 1500`, then read only what matters |
+| Where is X defined? Show it | `graphify_find`, `graphify_node` |
+| What is in this file? | `graphify_file_neighbors` with `symbols_only: true`, instead of reading a long file |
+| Who calls this function? | `graphify_callers` |
+| What does a change reach, and which tests? | `graphify_impact`, then `graphify_tests_for` with the function's name |
+
+It only knows part of the truth. Use `git grep` and the files themselves for the rest:
+
+- **It knows `main` only.** Each answer names its commit (`commitSha`). Read what
+  `git diff --name-only <commitSha>` lists from disk, and always read a file before editing it.
+- **An empty answer proves nothing in C++.** Calls through an object (`stream_.subscribe(...)`) and
+  functions in tables (the `FactReader` lists in `facts.cpp`) are missing. Before changing or removing
+  something, confirm with `git grep`. TypeScript and free C++ functions are reliable.
+- **`schema/procpolis.fbs` is not in it**, nor is the generated code, so no link leads from C++ to
+  TypeScript. A change of the schema reaches `collector/proto`, `web/src/protocol/reader.ts`,
+  `web/src/store/` and the golden recordings in `tests/fixtures/`.
+- **Of the docs, it has only the README.** Read ADRs, `docs/scope.md` and the inventory directly.
+- For one small file that you already know, reading it is cheaper than asking.
+
+Questions and notes (`remember`) leave this machine: never put recordings, tokens, or names and paths
+of a real system in them. Decisions belong in an ADR, not in Graphify's memory.
+
 ## C++ conventions
 
 - C++23, no compiler extensions. GCC 16 and Clang 22 must both build without warnings.

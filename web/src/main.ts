@@ -16,19 +16,21 @@ import {
   type ServerMessage,
 } from './protocol/reader';
 import { displayName } from './sanitize/name';
-import { City, LENS_COLORS, type Spot } from './scene/city';
+import { City, type Spot } from './scene/city';
+import { LENS_COLORS } from './scene/heat';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
 import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
+import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
-import { describePlace, inspectPlace, neighbors, quarterList } from './ui/places';
+import { describePlace, inspectPlace, lockedFile, neighbors, quarterList } from './ui/places';
 import { busiest, inspectProcess, processName, relatives, summarize } from './ui/process';
 import { StatusLine, Tooltip } from './ui/status';
 
@@ -109,16 +111,20 @@ function run(token: string, status: StatusLine): void {
       return {
         title: processName(process),
         facts: inspectProcess(process, processes, facts),
-        nearby: () => relatives(process, processes, store),
+        nearby: () => relatives(process, processes, store, facts),
       };
     }
     const place = typeof id === 'string' ? findPlace(id) : undefined;
     if (place !== undefined) {
-      const people = place.building === null ? (place.section?.people ?? []) : [];
+      const people = (place.building ?? place.section)?.people ?? [];
       return {
         title: describePlace(place).name,
         facts: inspectPlace(place, facts),
-        nearby: () => [...neighbors(plan, place), ...busiest(people, processes, MAX_MATCHES)],
+        nearby: () => [
+          ...lockedFile(place, store),
+          ...neighbors(plan, place),
+          ...busiest(people, processes, MAX_MATCHES),
+        ],
       };
     }
     const row = typeof id === 'number' ? rowOf(id) : null;
@@ -126,7 +132,7 @@ function run(token: string, status: StatusLine): void {
       ? null
       : {
           title: displayName(store.names[row] ?? '', 120),
-          facts: inspect(store, layout, mounts, row),
+          facts: inspect(store, layout, mounts, facts, row),
           nearby: () => busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
         };
   };
@@ -203,6 +209,36 @@ function run(token: string, status: StatusLine): void {
   }
   lensChoice.addEventListener('change', openLens);
 
+  // The same for people.
+  const peopleChoice = element('people-lens', HTMLSelectElement);
+  const peopleLensList = peopleLenses(facts, processes);
+  let peopleView: PeopleView | null = null;
+  const peopleLegend = new Legend(element('people-legend', HTMLElement), LENS_COLORS, () => {
+    showInhabitants();
+  });
+  const askPeople = (): void => {
+    const lens = peopleLensList.find(({ label }) => label === peopleChoice.value);
+    peopleView = lens === undefined ? null : new PeopleView(lens, processes);
+  };
+  const showInhabitants = (): void => {
+    peopleLegend.refresh(peopleView);
+    peopleList.show(
+      peopleView === null
+        ? busiest(processes.byId.keys(), processes, MAX_BUSY)
+        : busiest(peopleView.members(peopleLegend.category), processes, MAX_MATCHES),
+    );
+  };
+  peopleChoice.add(new Option('Load'));
+  for (const { label } of peopleLensList) {
+    peopleChoice.add(new Option(label));
+  }
+  peopleChoice.addEventListener('change', () => {
+    askPeople();
+    peopleLegend.open(peopleView);
+    showInhabitants();
+    usageChanged = true;
+  });
+
   /** Returns whether anything is different. */
   const updateCity = (now: number): boolean => {
     const touched = store.takeTouched();
@@ -232,7 +268,7 @@ function run(token: string, status: StatusLine): void {
 
   const updatePlaces = (): void => {
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd));
+    plan = placeQuarters(planQuarters(facts, crowd, processes));
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
@@ -252,7 +288,7 @@ function run(token: string, status: StatusLine): void {
     element('people-title', HTMLElement).textContent =
       `Inhabitants (${formatCount(processes.byId.size)})`;
     if (!peopleList.busy) {
-      peopleList.show(busiest(processes.byId.keys(), processes, MAX_BUSY));
+      showInhabitants();
     }
     if (lens !== null && !matchList.busy) {
       showMatches();
@@ -275,9 +311,10 @@ function run(token: string, status: StatusLine): void {
     const moved = now >= updateDue && updateCity(now);
     if (placesChanged) {
       updatePlaces();
+      askPeople();
     }
     if (moved || placesChanged || usageChanged) {
-      city.showPeople(crowd, processes);
+      city.showPeople(crowd, processes, peopleView);
     }
     placesChanged = false;
     usageChanged = false;
@@ -360,7 +397,7 @@ function run(token: string, status: StatusLine): void {
           placesChanged = true;
         }
         usageChanged ||= message.usage !== null;
-        processes.apply(message.processes, message.usage, message.processEnds);
+        processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.
           if (message.fsDeletes !== null) {

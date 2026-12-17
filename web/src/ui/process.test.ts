@@ -84,7 +84,9 @@ it('leads from a process to its program, its parent and its children', () => {
   const processes = new ProcessStore();
   const shell = process(11, { program: 2, parent: 10 });
   processes.apply([process(10), shell, process(12, { parent: 11 })], null, null);
-  expect(relatives(shell, processes, files).map(({ id, name }) => [id, name])).toEqual([
+  expect(
+    relatives(shell, processes, files, new FactStore()).map(({ id, name }) => [id, name]),
+  ).toEqual([
     [2, 'Program: bash'],
     [personSpot(10), 'Started by: p10'],
     [personSpot(12), 'Child: p12'],

@@ -34,10 +34,15 @@ public:
     /// The names in a directory, sorted so that 2 comes before 10. Empty if it can't be read.
     [[nodiscard]] std::vector<std::string> list(const std::string& path) const;
 
+    /// The same, but only the directories.
+    [[nodiscard]] std::vector<std::string> folders(const std::string& path) const;
+
     /// The name of the file or directory that a path leads to in the end. Empty if there is none.
     [[nodiscard]] std::string final_name(const std::string& path) const;
 
 private:
+    [[nodiscard]] std::vector<std::string> sorted(const std::string& path, bool only_folders) const;
+
     common::UniqueFd root_;
 };
 

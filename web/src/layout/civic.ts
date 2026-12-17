@@ -1,5 +1,6 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
-import type { Fact, FactStore } from '../store/facts';
+import type { FactStore } from '../store/facts';
+import { ProcessStore } from '../store/processes';
 import {
   aboutGuard,
   checkModule,
@@ -13,101 +14,24 @@ import {
 import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { roomFor } from './civic-layout';
 import type { Crowd } from './people';
+import {
+  building,
+  clamp,
+  Desk,
+  logarithmic,
+  percent,
+  perSecond,
+  type Building,
+  type GroupedFact,
+  type Quarter,
+  type Section,
+  type Shade,
+} from './quarter';
+import { townHall } from './town-hall';
 
 // Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
 // also have a square for processes without a building of their own (ADR 0017). What no quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
 // buildings stand is decided in civic-layout.ts. Pure TypeScript, no DOM and no Three.js.
-
-/** A state that has a meaning, or how hot or busy something is, from 0 to 1. */
-export type Shade = Mark | 'quiet' | 'plain' | number;
-
-export interface Building {
-  /** The same for the same thing at every reading. */
-  readonly id: string;
-  /** Untrusted text, like all texts of facts: sanitize before display. */
-  readonly name: string;
-  /** From 0 to 1. Shows an amount. */
-  readonly height: number;
-  /** From 0 to 1: a tank, filled that far. Shows a share. Null for a solid building. */
-  readonly level: number | null;
-  readonly shade: Shade;
-  /** The most important value, for lists. */
-  readonly summary: string;
-  /** One or two sentences for people who don't know the thing. */
-  readonly about: string;
-  readonly facts: readonly GroupedFact[];
-}
-
-export interface GroupedFact extends Fact {
-  readonly group: string;
-}
-
-/** Buildings that belong together. */
-export interface Section {
-  readonly name: string;
-  readonly about?: string;
-  readonly buildings: readonly Building[];
-  /** IDs of the processes that stand here. Only in a section without buildings. */
-  readonly people?: readonly number[];
-  /** How much ground it gets. By default, as much as it has buildings. */
-  readonly weight?: number;
-  /** The buildings stand along the edge of the quarter, as towers of its wall. */
-  readonly isWall?: boolean;
-}
-
-export interface Quarter {
-  readonly name: string;
-  readonly about: string;
-  readonly summary: string;
-  readonly sections: readonly Section[];
-}
-
-const clamp = (value: number): number => Math.min(1, Math.max(0, value));
-
-/** 0 for 0, 1 for `most`, and every factor of ten is the same step. */
-const logarithmic = (value: number, most: number): number =>
-  clamp(Math.log10(1 + Math.max(0, value)) / Math.log10(1 + most));
-
-const percent = (share: number): string => `${(share * 100).toFixed(0)}%`;
-
-const perSecond = (rate: number | null): string =>
-  rate === null
-    ? '…'
-    : `${rate.toLocaleString('en', { maximumFractionDigits: rate < 10 ? 1 : 0 })}/s`;
-
-/** Hands out facts and remembers which ones are taken. */
-class Desk {
-  private readonly taken = new Set<Fact>();
-
-  constructor(readonly store: FactStore) {}
-
-  /** The facts about an item, or only those with the given keys. */
-  take(group: string, item: string, keys?: readonly string[]): GroupedFact[] {
-    const facts = this.store
-      .facts(group, item)
-      .filter((fact) => !this.taken.has(fact) && (keys?.includes(fact.key) ?? true));
-    facts.forEach((fact) => this.taken.add(fact));
-    return facts.map((fact) => ({ ...fact, group }));
-  }
-
-  number(group: string, item: string, key: string): number {
-    return this.store.number(group, item, key) ?? 0;
-  }
-
-  /** What nobody took, by group and item. */
-  rest(): { group: string; item: string; facts: GroupedFact[] }[] {
-    return this.store.names.flatMap((group) =>
-      this.store
-        .items(group)
-        .map((item) => ({ group, item, facts: this.take(group, item) }))
-        .filter(({ facts }) => facts.length > 0),
-    );
-  }
-}
-
-type Draft = Omit<Building, 'level' | 'about' | 'shade'> & Partial<Building>;
-
-const building = (draft: Draft): Building => ({ level: null, about: '', shade: 'plain', ...draft });
 
 /** A building that is nothing but its check. */
 const protection = (
@@ -159,7 +83,7 @@ const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: 
   ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
 ]);
 
-function powerStation(desk: Desk): Quarter {
+function powerStation(desk: Desk, processes: ProcessStore): Quarter {
   const { store } = desk;
   const all = busyShare(store, '');
   const threads = store
@@ -167,6 +91,14 @@ function powerStation(desk: Desk): Quarter {
     .filter((item) => item !== '')
     // Threads of one core stand next to each other.
     .sort((a, b) => desk.number('processors', a, 'core') - desk.number('processors', b, 'core'));
+  const lastOn = new Map<string, number[]>();
+  for (const id of processes.byId.keys()) {
+    const processor = processes.activity(id)?.processor;
+    if (processor !== undefined) {
+      const name = `cpu${String(processor)}`;
+      lastOn.set(name, [...(lastOn.get(name) ?? []), id]);
+    }
+  }
   const processors = threads.map((item) => {
     const busy = busyShare(store, item);
     const facts = [
@@ -185,8 +117,9 @@ function powerStation(desk: Desk): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, filled as far as it is busy. Two that share a core stand side by side.',
+        'One processor, filled as far as it is busy. Two that share a core stand side by side. The programs below ran here last.',
       facts,
+      people: lastOn.get(item) ?? [],
     });
   });
   const load = desk.number('load', '', 'load 1 min');
@@ -762,17 +695,22 @@ function unsorted(desk: Desk): Quarter {
 const NOBODY: Crowd = { atHome: new Map(), staff: [], hidden: [], homeless: [], foreign: [] };
 
 /** All quarters with at least one building or inhabitant, from west to east. */
-export function planQuarters(store: FactStore, crowd = NOBODY): Quarter[] {
+export function planQuarters(
+  store: FactStore,
+  crowd = NOBODY,
+  processes = new ProcessStore(),
+): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
-    powerStation,
+    (d: Desk) => powerStation(d, processes),
     bellTower,
     citadel,
     reservoir,
     weatherStation,
     shipyard,
     guestHouse,
+    (d: Desk) => townHall(d, processes),
     unsorted,
   ]
     .map((plan) => plan(desk, crowd))

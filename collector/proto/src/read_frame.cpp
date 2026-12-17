@@ -120,6 +120,13 @@ std::optional<ProcessEntity> read_process(const Process& process) {
     if (!std::isfinite(process.started())) {
         return std::nullopt;
     }
+    std::optional<ProcessRights> rights;
+    if (process.rights() != nullptr) {
+        rights = read_rights(*process.rights());
+        if (!rights) {
+            return std::nullopt;
+        }
+    }
     return ProcessEntity{.id = process.id(),
                          .parent = process.parent(),
                          .program = process.program(),
@@ -130,7 +137,14 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                                   .command = std::string{read_bytes(process.command())},
                                   .exe = std::string{read_bytes(process.exe())},
                                   .cwd = std::string{read_bytes(process.cwd())},
-                                  .root = std::string{read_bytes(process.root())}}};
+                                  .root = std::string{read_bytes(process.root())},
+                                  .rights = std::move(rights),
+                                  .cgroup = std::string{read_bytes(process.cgroup())},
+                                  .group = process.group(),
+                                  .session = process.session(),
+                                  .terminal = process.terminal(),
+                                  .processors = std::string{read_bytes(process.processors())}},
+                         .tracer = process.tracer()};
 }
 
 std::optional<UsagePass> read_stats(const ProcessStats& stats) {
@@ -213,6 +227,16 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
         content.delta.usage = read_stats(*frame.process_stats());
         if (!content.delta.usage) {
             return std::nullopt;
+        }
+    }
+    if (frame.activities() != nullptr) {
+        content.delta.activities.reserve(frame.activities()->size());
+        for (const Activity* table : *frame.activities()) {
+            auto activity = read_activity(*table);
+            if (!activity) {
+                return std::nullopt;
+            }
+            content.delta.activities.push_back(std::move(*activity));
         }
     }
     return content;

@@ -3,6 +3,7 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { displayName } from '../sanitize/name';
 import { capabilityNames, type Capabilities } from '../store/capabilities';
+import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
 import { isSparse } from '../store/lens';
 import {
@@ -16,7 +17,9 @@ import {
   WRITE_BY_OTHERS,
 } from '../store/mode';
 import { mountAt, type Mount } from '../store/mounts';
+import { groupName, userName } from '../store/rights';
 import { formatCount, formatSize, formatTime, formatUsage } from './format';
+import { formatId } from './rights';
 
 const MAX_PATH = 400;
 
@@ -88,9 +91,12 @@ export function inspect(
   store: FsStore,
   layout: CityLayout,
   mounts: readonly Mount[],
+  known: FactStore,
   row: number,
 ): [string, string][] {
   const mode = store.modes[row] ?? 0;
+  const uid = store.uids[row] ?? 0;
+  const gid = store.gids[row] ?? 0;
   const isDir = store.kinds[row] === EntityKind.Dir;
   const path = store.pathOf(row);
   const facts: [string, string][] = [
@@ -111,7 +117,8 @@ export function inspect(
   }
   facts.push(
     ['Permissions', `${permissions(mode)} (${(mode & 0o7777).toString(8).padStart(4, '0')})`],
-    ['Owner', `user ${String(store.uids[row])}, group ${String(store.gids[row])}`],
+    ['Owner', formatId(uid, userName(known, uid))],
+    ['Group', formatId(gid, groupName(known, gid))],
     ['Modified', formatTime((store.mtimes[row] ?? 0) * 1000)],
     ['Inode', String(store.inodes[row])],
   );
@@ -128,6 +135,12 @@ export function inspect(
     const usage = formatUsage(mount.total, mount.free, mount.available);
     if (usage !== null) {
       facts.push(['Disk space', usage]);
+    }
+  }
+  for (const { key, value } of known.facts('file locks', path)) {
+    if (key !== 'kind') {
+      const what = key === 'waiting' ? 'Waiting for a lock' : `L${key.slice(1)}`;
+      facts.push([what, `process ${displayName(String(value), 200)}`]);
     }
   }
   const granted = store.capabilities.get(row);

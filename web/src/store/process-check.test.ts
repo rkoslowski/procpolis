@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+
+import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
+import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
+import { FactStore } from './facts';
+import { checkProcess, Standing } from './process-check';
+import type { Process } from './processes';
+import { facts, process, rights, rootRights } from './testing';
+
+const system = (selinux = 'enforcing'): FactStore => {
+  const store = new FactStore();
+  store.apply([facts('security', { SELinux: { value: selinux } })]);
+  return store;
+};
+
+const check = (values: Partial<Process>, selinux?: string) =>
+  checkProcess(process(1, { exe: '/usr/bin/x', rights: rights(), ...values }), system(selinux));
+
+const confined = { label: 'system_u:system_r:avahi_t:s0' };
+const filtered = { seccomp: SeccompMode.Filter, noNewPrivs: true };
+const bounded = { bounding: 0x1fn };
+
+describe('a process with the rights of root', () => {
+  it.each([
+    ['without any limit', {}, Standing.Weak],
+    ['with rules in SELinux', confined, Standing.Powerful],
+    ['with a filter', filtered, Standing.Powerful],
+    ['with fewer rights for good', bounded, Standing.Powerful],
+    ['that only can’t gain more', { noNewPrivs: true }, Standing.Weak],
+    ['with rules that forbid nothing', { label: 'a:b:unconfined_service_t:s0' }, Standing.Weak],
+  ])('%s', (_, limits, standing) => {
+    expect(check({ rights: rootRights(limits) }).standing).toBe(standing);
+  });
+
+  it('is not limited by rules that are switched off', () => {
+    expect(check({ rights: rootRights(confined) }, 'permissive').standing).toBe(Standing.Weak);
+  });
+
+  it('can have another name: one strong right is enough', () => {
+    const { standing, reasons } = check({ rights: rights({ permitted: 1n << 19n }) });
+    expect(standing).toBe(Standing.Weak);
+    expect(reasons[0]).toContain('cap_sys_ptrace');
+    // Opening a port below 1024 is no way to the rest.
+    expect(check({ rights: rights({ permitted: 1n << 10n }) }).standing).toBe(Standing.Ordinary);
+  });
+
+  it('is harmless if it has them only in its container', () => {
+    const inside = rights({ permitted: (1n << 41n) - 1n, uidMap: [0, 1000, 1] });
+    expect(check({ rights: inside }).standing).toBe(Standing.Sandboxed);
+  });
+});
+
+it('knows ordinary programs and sandboxes', () => {
+  expect(check({}).standing).toBe(Standing.Ordinary);
+  expect(check({ rights: rights(filtered) }).standing).toBe(Standing.Sandboxed);
+});
+
+it.each<[string, Partial<Process>]>([
+  ['deleted', { flags: ProcessFlags.ProgramDeleted }],
+  ['never a file', { exe: '/memfd:x', flags: ProcessFlags.ProgramDeleted }],
+  ['everyone can write to', { exe: '/dev/shm/x' }],
+  ['watches', { tracer: 5 }],
+  ['SELinux has no rules', { rights: rights({ label: 'a:b:unconfined_service_t:s0' }) }],
+])('notices a program that is suspicious: %s', (word, values) => {
+  const { standing, reasons } = check(values);
+  expect(standing).toBe(Standing.Weak);
+  expect(reasons).toHaveLength(1);
+  expect(reasons.join()).toContain(word);
+});
+
+it('never calls something harmless that it can’t see', () => {
+  expect(check({ flags: ProcessFlags.Hidden }).standing).toBe(Standing.Unknown);
+  expect(check({ rights: null }).standing).toBe(Standing.Unknown);
+  expect(check({ flags: ProcessFlags.KernelThread, rights: null }).standing).toBe(Standing.Unknown);
+  // What is visible is enough.
+  const limited = { flags: ProcessFlags.Hidden, rights: rootRights(confined) };
+  expect(check(limited).standing).toBe(Standing.Powerful);
+  expect(check({ flags: ProcessFlags.Hidden, rights: rootRights() }).standing).toBe(Standing.Weak);
+});

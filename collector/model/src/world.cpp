@@ -97,10 +97,17 @@ void World::apply(ProcessPass pass) {
         }
         if (sighting.info) {
             process.program = sighting.program;
+            process.tracer_pid = sighting.tracer_pid;
             if (process.entity.info != *sighting.info) {
                 process.entity.info = std::move(*sighting.info);
                 process.dirty = true;
             }
+        }
+        if (sighting.activity) {
+            process.activity = std::move(*sighting.activity);
+            process.activity->id = process.entity.id;
+            process.activity->read_ns = pass.read_ns;
+            process.activity_dirty = true;
         }
     }
     boost::unordered::erase_if(process_by_pid_, [&](auto& item) {
@@ -116,11 +123,11 @@ void World::apply(ProcessPass pass) {
 }
 
 World::Links World::links_of(const Process& process) const {
-    Links links;
-    if (const auto parent = process_by_pid_.find(process.parent_pid);
-        parent != process_by_pid_.end()) {
-        links.parent = parent->second.entity.id;
-    }
+    const auto id_of = [&](std::uint32_t pid) {
+        const auto found = process_by_pid_.find(pid);
+        return found == process_by_pid_.end() ? 0 : found->second.entity.id;
+    };
+    Links links{.parent = id_of(process.parent_pid), .tracer = id_of(process.tracer_pid)};
     if (process.program) {
         if (const auto file = row_by_key_.find(*process.program); file != row_by_key_.end()) {
             links.program = entities_[file->second].id;
@@ -312,7 +319,8 @@ proto::Snapshot World::snapshot() const {
                            .mounts = mounts_,
                            .facts = facts_,
                            .processes = {},
-                           .usage = {}};
+                           .usage = {},
+                           .activities = {}};
     result.entities.reserve(size());
     for (const Entity& entity : entities_) {
         if (entity.id != 0) {
@@ -326,7 +334,11 @@ proto::Snapshot World::snapshot() const {
             auto& entity = result.processes.emplace_back(process.entity);
             entity.parent = links.parent;
             entity.program = links.program;
+            entity.tracer = links.tracer;
             usage.entries.push_back({.id = entity.id, .usage = process.usage});
+            if (process.activity) {
+                result.activities.push_back(*process.activity);
+            }
         }
     }
     return result;
@@ -370,16 +382,21 @@ void World::take_processes(proto::Delta& delta) {
         proto::ProcessEntity& entity = process.entity;
         // The links can change although the process didn't, because a file or its parent did.
         const Links links = links_of(process);
-        if (process.dirty || links.parent != entity.parent || links.program != entity.program) {
+        if (process.dirty || links.parent != entity.parent || links.program != entity.program ||
+            links.tracer != entity.tracer) {
             process.dirty = false;
             process.announced = true;
             entity.parent = links.parent;
             entity.program = links.program;
+            entity.tracer = links.tracer;
             delta.processes.push_back(entity);
         }
         if (process.usage_dirty && delta.usage) {
             process.usage_dirty = false;
             delta.usage->entries.push_back({.id = entity.id, .usage = process.usage});
+        }
+        if (process.activity && std::exchange(process.activity_dirty, false)) {
+            delta.activities.push_back(*process.activity);
         }
     }
     delta.ended = std::exchange(ended_, {});

@@ -4,9 +4,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -25,7 +28,8 @@ public:
     /// The facts of one group as "item|key|value" lines, which are easy to compare.
     [[nodiscard]] std::vector<std::string> read(std::string_view group) const {
         std::vector<std::string> lines;
-        for (const auto readers : {sources::vital_facts(), sources::slow_facts()}) {
+        for (const auto readers :
+             {sources::vital_facts(), sources::group_facts(), sources::slow_facts()}) {
             for (const auto& reader : readers) {
                 if (reader.group != group) {
                     continue;
@@ -211,4 +215,116 @@ TEST_CASE("follow_facts reads at once, again later, and stops without waiting") 
     } // asks it to stop and waits for it
     CHECK(batches == 1);
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{10});
+}
+
+TEST_CASE("read_users knows those of the image and those that systemd makes up") {
+    const FakeSystem system;
+    system.write("etc/passwd", "root:x:0:0:Super User:/root:/bin/bash\n"
+                               "# a comment\n"
+                               "+::::::\n"
+                               "broken\n"
+                               "broken2:x:abc:1::/:\n"
+                               "anna:x:1000:1000:Her Real Name:/home/anna:/bin/zsh\n");
+    system.write("usr/lib/passwd", "root:x:99:99::/elsewhere:/bin/false\n"
+                                   "daemon:x:2:2:daemon:/sbin:/usr/sbin/nologin\n");
+    system.write("run/systemd/dynamic-uid/61234", "made-up\n");
+    system.write("run/systemd/dynamic-uid/direct:made-up", "");
+    CHECK(system.read("users") == Lines{"root|id|0", "root|group|0", "root|home|/root",
+                                        "root|shell|/bin/bash", "anna|id|1000", "anna|group|1000",
+                                        "anna|home|/home/anna", "anna|shell|/bin/zsh",
+                                        "daemon|id|2", "daemon|group|2", "daemon|home|/sbin",
+                                        "daemon|shell|/usr/sbin/nologin", "made-up|id|61234",
+                                        "made-up|shell|none: exists only while its service runs"});
+}
+
+TEST_CASE("read_groups says who belongs to them") {
+    const FakeSystem system;
+    system.write("etc/group", "wheel:x:10:anna,ben\nanna:x:1000:\nbroken:x\n");
+    system.write("usr/lib/group", "kvm:x:36:qemu\nwheel:x:10:\n");
+    CHECK(system.read("groups") == Lines{"wheel|id|10", "wheel|members|anna,ben", "anna|id|1000",
+                                         "kvm|id|36", "kvm|members|qemu"});
+}
+
+TEST_CASE("read_control_groups walks the tree and says what each group uses") {
+    const FakeSystem system;
+    const std::string tree = "sys/fs/cgroup/";
+    system.write(tree + "cpu.stat",
+                 "usage_usec 9000000\nuser_usec 1\n"); // the root has little more
+    system.write(tree + "system.slice/cpu.stat", "usage_usec 2500000\n");
+    system.write(tree + "system.slice/cpu.max", "max 100000\n");
+    system.write(tree + "system.slice/memory.current", "4096\n");
+    system.write(tree + "system.slice/memory.max", "max\n");
+    const auto service = tree + "system.slice/a\\x2db.service/";
+    system.write(service + "cpu.max", "50000 100000\n");
+    system.write(service + "memory.max", "8192\n");
+    system.write(service + "pids.current", "3\n");
+    system.write(service + "pids.max", "10\n");
+    // A disk, and an encrypted one on top of it. Nothing may count twice.
+    system.write("sys/dev/block/259:0/device/model", "x");
+    system.write("sys/dev/block/253:0/size", "1");
+    system.write(service + "io.stat", "259:0 rbytes=100 wbytes=20 rios=1 wios=1 dbytes=0 dios=0\n"
+                                      "253:0 rbytes=100 wbytes=20 rios=1 wios=1 dbytes=0 dios=0\n");
+    system.write(service + "memory.pressure", "some avg10=1.50 avg60=0.00 avg300=0.00 total=1\n"
+                                              "full avg10=9.00 avg60=0.00 avg300=0.00 total=1\n");
+    CHECK(system.read("control groups") ==
+          Lines{"/|processor time|9", "/system.slice|processor time|2.5",
+                "/system.slice|memory|4096", "/system.slice/a\\x2db.service|processor limit|0.5",
+                "/system.slice/a\\x2db.service|memory limit|8192",
+                "/system.slice/a\\x2db.service|read|100",
+                "/system.slice/a\\x2db.service|written|20",
+                "/system.slice/a\\x2db.service|threads|3",
+                "/system.slice/a\\x2db.service|thread limit|10",
+                "/system.slice/a\\x2db.service|waiting for memory|1.5"});
+}
+
+TEST_CASE("read_control_groups ends, however many groups somebody makes") {
+    const FakeSystem system;
+    for (int i = 0; i < 2100; ++i) {
+        system.write(std::format("sys/fs/cgroup/{}/pids.current", i), "1\n");
+    }
+    CHECK(system.read("control groups").size() == 1999); // and the root, which has no number here
+}
+
+TEST_CASE("parse_lock reads lines of /proc/locks and rejects others") {
+    const auto lock = sources::parse_lock("3: -> POSIX  ADVISORY  WRITE 4711 00:24:104560 0 EOF");
+    REQUIRE(lock.has_value());
+    if (lock) {
+        CHECK(lock->kind == "POSIX");
+        CHECK(lock->waits);
+        CHECK(lock->writes);
+        CHECK(lock->pid == 4711);
+        CHECK(lock->device == "00:24");
+        CHECK(lock->inode == 104560);
+    }
+    const auto nobodys = sources::parse_lock("1: OFDLCK ADVISORY  READ -1 00:06:1036 0 EOF");
+    CHECK((nobodys && !nobodys->pid && !nobodys->writes && !nobodys->waits));
+    for (const std::string_view line :
+         {"", "1:", "1: POSIX ADVISORY WRITE x 00:24:1 0 EOF", "1: POSIX ADVISORY WRITE 1 00:24",
+          "1: POSIX ADVISORY WRITE 1 00:24:x 0", "1: POSIX ADVISORY UNLCK 1 00:24:1 0 EOF",
+          "1: ->"}) {
+        CHECK_FALSE(sources::parse_lock(line).has_value());
+    }
+}
+
+TEST_CASE("read_file_locks finds the file behind a lock among those that its owner has open") {
+    const FakeSystem system;
+    system.write("data/a b.db", "x");
+    const auto file = system.path("data/a b.db");
+    struct stat info{};
+    REQUIRE(::stat(file.c_str(), &info) == 0);
+    system.link("proc/7/fd/3", file.string());
+    system.link("proc/7/fd/4", "socket:[1]"); // leads nowhere
+    const auto line = [&](std::string_view start, std::uint64_t inode) {
+        return std::format("{} 00:24:{} 0 EOF\n", start, inode);
+    };
+    system.write("proc/locks", line("1: POSIX ADVISORY WRITE 7", info.st_ino) +
+                                   line("2: POSIX ADVISORY WRITE 7", info.st_ino) + // another part
+                                   line("2: -> POSIX ADVISORY WRITE 8", 5) +
+                                   line("3: FLOCK ADVISORY READ 77", 5) +
+                                   line("4: OFDLCK ADVISORY READ -1", 6));
+    const auto path = file.string();
+    CHECK(system.read("file locks") ==
+          Lines{path + "|kind|POSIX", path + "|locked for writing by|7",
+                "inode 5 on 00:24|kind|FLOCK", "inode 5 on 00:24|locked for reading by|77",
+                "inode 5 on 00:24|waiting|8", "inode 6 on 00:24|kind|OFDLCK"});
 }

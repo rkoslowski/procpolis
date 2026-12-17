@@ -68,13 +68,48 @@ std::string line(const proto::FsEntity& entity) {
     return result += '\n';
 }
 
+std::string numbers(std::span<const std::uint32_t> values) {
+    std::string result;
+    for (const std::uint32_t value : values) {
+        std::format_to(std::back_inserter(result), "{}{}", result.empty() ? "" : ",", value);
+    }
+    return result;
+}
+
 std::string line(const proto::ProcessEntity& process) {
     const proto::ProcessInfo& info = process.info;
-    return std::format("process {} parent={} program={} pid={} started={} flags={} {} command={} "
-                       "exe={} cwd={} root={}\n",
-                       process.id, process.parent, process.program, process.pid,
-                       decimal(process.started), std::to_underlying(info.flags), quote(info.name),
-                       quote(info.command), quote(info.exe), quote(info.cwd), quote(info.root));
+    std::string result =
+        std::format("process {} parent={} program={} pid={} started={} flags={} {} command={} "
+                    "exe={} cwd={} root={}\n",
+                    process.id, process.parent, process.program, process.pid,
+                    decimal(process.started), std::to_underlying(info.flags), quote(info.name),
+                    quote(info.command), quote(info.exe), quote(info.cwd), quote(info.root));
+    // Lines of their own, and only if there is something to say: older recordings have none.
+    if (info.rights) {
+        const proto::ProcessRights& rights = *info.rights;
+        std::format_to(std::back_inserter(result),
+                       "rights {} uids={} gids={} groups={} caps={:x}/{:x}/{:x}/{:x}/{:x} nnp={:d} "
+                       "seccomp={}/{} label={} namespaces={} uid_map={} gid_map={}\n",
+                       process.id, numbers(rights.uids), numbers(rights.gids),
+                       numbers(rights.groups), rights.cap_effective, rights.cap_permitted,
+                       rights.cap_inheritable, rights.cap_bounding, rights.cap_ambient,
+                       rights.no_new_privs, std::to_underlying(rights.seccomp),
+                       rights.seccomp_filters, quote(rights.label), numbers(rights.namespaces),
+                       numbers(rights.uid_map), numbers(rights.gid_map));
+    }
+    if (!info.cgroup.empty()) {
+        std::format_to(std::back_inserter(result), "cgroup {} {}\n", process.id,
+                       quote(info.cgroup));
+    }
+    if (info.session != 0 || !info.processors.empty()) {
+        std::format_to(std::back_inserter(result),
+                       "session {} group={} session={} terminal={} processors={}\n", process.id,
+                       info.group, info.session, info.terminal, quote(info.processors));
+    }
+    if (process.tracer != 0) {
+        std::format_to(std::back_inserter(result), "tracer {} of={}\n", process.tracer, process.id);
+    }
+    return result;
 }
 
 std::string line(const proto::UsageEntry& entry) {
@@ -82,6 +117,21 @@ std::string line(const proto::UsageEntry& entry) {
     return std::format("usage {} user={} system={} memory={} threads={} state={}\n", entry.id,
                        decimal(usage.user), decimal(usage.system), whole(usage.memory),
                        usage.threads, quote({&usage.state, 1}));
+}
+
+std::string line(const proto::ProcessActivity& activity) {
+    const auto visible = [](std::optional<double> value) { return value ? whole(*value) : "?"; };
+    std::string result = std::format(
+        "activity {} time={} read={} written={} yielded={} preempted={} oom={} processor={} "
+        "open={} threads={}\n",
+        activity.id, activity.read_ns, visible(activity.read), visible(activity.written),
+        whole(activity.yielded), whole(activity.preempted), activity.oom_score, activity.processor,
+        numbers(activity.open), quote(activity.thread_names));
+    for (const proto::MemoryFile& file : activity.memory) {
+        std::format_to(std::back_inserter(result), "memory {} of={} size={} {}\n", file.inode,
+                       activity.id, whole(file.size), quote(file.name));
+    }
+    return result;
 }
 
 std::string line(const proto::Facts& group, const proto::FactEntry& fact) {
@@ -120,6 +170,10 @@ void write_canonical(proto::Snapshot snapshot, const std::function<void(std::str
         for (const proto::UsageEntry& entry : snapshot.usage->entries) {
             sink(line(entry));
         }
+    }
+    std::ranges::sort(snapshot.activities, {}, &proto::ProcessActivity::id);
+    for (const proto::ProcessActivity& activity : snapshot.activities) {
+        sink(line(activity));
     }
 }
 

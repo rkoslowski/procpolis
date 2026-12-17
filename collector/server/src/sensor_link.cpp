@@ -98,7 +98,8 @@ asio::awaitable<std::string> SensorLink::follow(std::function<void()> on_scanned
     const auto greeting = ipc::decode(message_);
     const auto* hello = greeting ? std::get_if<ipc::Hello>(&*greeting) : nullptr;
     if (hello == nullptr || *hello != ipc::Hello{}) {
-        co_return "the sensor is from another build than the server. Install it again";
+        co_return "the sensor is from another build than the server. Install it again: just "
+                  "sensor-up";
     }
 
     bool scanned = false;

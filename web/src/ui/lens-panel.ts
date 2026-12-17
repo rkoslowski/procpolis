@@ -1,9 +1,14 @@
-import type { LensView } from '../store/lens';
 import { displayName } from '../sanitize/name';
 import { formatCount } from './format';
 
 function toCss(color: number): string {
   return `#${color.toString(16).padStart(6, '0')}`;
+}
+
+/** The categories of a lens, and how many members each has. */
+interface Counted {
+  readonly lens: { readonly categories: readonly string[] };
+  readonly counts: ArrayLike<number>;
 }
 
 /** The legend of the current lens. Each category is a button that lists its members. */
@@ -20,11 +25,14 @@ export class Legend {
   ) {}
 
   /** Shows the categories of a lens, or nothing. */
-  open(view: LensView | null): void {
+  open(view: Counted | null): void {
     this.counts = [];
     this.buttons = [];
     // Start with one that has members, so the list below isn't empty without need.
-    this.category = Math.max(0, view?.counts.findIndex((count) => count > 0) ?? 0);
+    this.category = Math.max(
+      0,
+      Array.from(view?.counts ?? []).findIndex((count) => count > 0),
+    );
     view?.lens.categories.forEach((label, i) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -45,7 +53,7 @@ export class Legend {
     this.refresh(view);
   }
 
-  refresh(view: LensView | null): void {
+  refresh(view: Counted | null): void {
     this.counts.forEach((element, i) => {
       element.textContent = formatCount(view?.counts[i] ?? 0);
       this.buttons[i]?.setAttribute('aria-pressed', String(i === this.category));

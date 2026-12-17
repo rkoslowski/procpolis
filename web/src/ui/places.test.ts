@@ -27,6 +27,9 @@ it('writes facts with their unit', () => {
 it('writes counters as rates', () => {
   expect(formatFact(fact(5000, FactUnit.None, true), null)).toBe('5,000 in total');
   expect(formatFact(fact(5000, FactUnit.None, true), 2.25)).toBe('2.3 per second (5,000 in total)');
+  expect(formatFact(fact(4096, FactUnit.Bytes, true), 2048)).toBe(
+    '2.0 KiB per second (4.0 KiB in total)',
+  );
   expect(formatFact(fact(90, FactUnit.Seconds, true), 0.5)).toBe(
     '50% of the time (1 min 30 s in total)',
   );

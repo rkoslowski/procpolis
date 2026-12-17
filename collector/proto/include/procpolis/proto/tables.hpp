@@ -24,6 +24,11 @@ create_optional_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text
                                                       const MountEntry& mount);
 [[nodiscard]] flatbuffers::Offset<FactGroup> create_group(flatbuffers::FlatBufferBuilder& fbb,
                                                           const Facts& group);
+/// Nothing if there are none.
+[[nodiscard]] flatbuffers::Offset<Rights> create_rights(flatbuffers::FlatBufferBuilder& fbb,
+                                                        const std::optional<ProcessRights>& rights);
+[[nodiscard]] flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fbb,
+                                                            const ProcessActivity& activity);
 
 /// Empty if it is missing. Points into the message.
 [[nodiscard]] std::string_view read_bytes(const ByteVector* bytes);
@@ -31,5 +36,9 @@ create_optional_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text
 /// Returns nothing if a number isn't one: NaN differs even from itself, so no two states with it
 /// would be the same.
 [[nodiscard]] std::optional<Facts> read_group(const FactGroup& group);
+/// Returns nothing if a list doesn't have the length that it must have.
+[[nodiscard]] std::optional<ProcessRights> read_rights(const Rights& rights);
+/// Returns nothing if a number isn't one.
+[[nodiscard]] std::optional<ProcessActivity> read_activity(const Activity& activity);
 
 } // namespace procpolis::proto

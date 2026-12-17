@@ -47,7 +47,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | Directory tree | M1 | yes | |
-| File metadata | M1 | yes | Inspector; owners are numbers until M3 |
+| File metadata | M1 | yes | Inspector |
 | File types | M1 | yes | |
 | Content type | T1 | | With ELF hardening |
 | ELF hardening | T1 | | |
@@ -69,7 +69,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Page cache residency | T5 | | "Lit windows" |
 | File change events | M1 | yes | inotify; fanotify after v1 |
 | Live file I/O | T4 | | |
-| File locks | M3 ride | | |
+| File locks | M3 ride | yes | Town hall: each locked file and who holds or waits for it; also on the file and the process |
 | Swap | M2 ride | yes | Reservoir |
 | Volatile dirs | M1 ride | yes | tmpfs from mountinfo |
 | Hidden files and dirs | M1 ride | yes | A lens, no collector work |
@@ -80,23 +80,23 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | --- | --- | --- | --- |
 | Process list | M3 | yes | Every process is a figure; compared with `ps` |
 | Process tree | M3 | yes | Parent and children in the inspector; a click goes there |
-| Threads | M3 | | So far how many; their names come with the ride-alongs. The load of single threads is left out |
+| Threads | M3 | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
 | Command line, cwd, root | M3 | yes | Command lines are redacted in public recordings |
 | Environment | Out | | Privacy; already excluded in the inventory |
 | State | M3 | yes | |
-| Zombies and orphans | M3 ride | | |
-| Sessions, process groups, TTY | M3 ride | | |
-| Credentials | M3 ride | | |
+| Zombies and orphans | M3 ride | yes | A color of their own. Orphans are those whose session has lost its first process |
+| Sessions, process groups, TTY | M3 ride | yes | Town hall, one building per terminal; session in the inspector. The process group is sent but not shown |
+| Credentials | M3 ride | yes | Inspector: user, groups, and who started it if that differs |
 | CPU usage | M3 | yes | Color of the figure; twice a second |
-| Current CPU and affinity | M3 ride | | |
+| Current CPU and affinity | M3 ride | yes | Inspector; a processor in the power station lists who ran there last |
 | Scheduling class and priority | T4 | | Including sched_ext |
-| Context switches | M3 ride | | |
+| Context switches | M3 ride | yes | Of the first thread, as the kernel counts them per thread |
 | Wait channel | T4 | | |
-| I/O counters | M3 ride | | |
-| OOM score | M3 ride | | |
+| I/O counters | M3 ride | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
+| OOM score | M3 ride | yes | Inspector: how many would be ended before it |
 | Kernel threads | M3 | yes | Citadel staff |
-| ptrace relations | M3 ride | | |
-| seccomp and NoNewPrivs | M3 ride | | |
+| ptrace relations | M3 ride | yes | Inspector, with a link to the debugger; part of the safety check |
+| seccomp and NoNewPrivs | M3 ride | yes | Inspector and safety check |
 | Lifecycle events live | M4 | | eBPF tracepoints |
 | Exit codes and crashes | M4 | | Exit codes from the exit tracepoint; core dumps in T3 |
 | Signals | T4 | | |
@@ -115,7 +115,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Shared libraries | T5 | | Shared-library tunnels |
 | Region details | T5 | | |
 | Writable and executable regions | T5 | | |
-| memfd and anonymous files | M3 ride | | From the fd scan |
+| memfd and anonymous files | M3 ride | yes | Counted per process, from the links in `/proc/PID/fd` |
 | Virtual to physical mapping | T5 | | |
 | Physical page map | T5 | | |
 | Buddy allocator | T5 | | |
@@ -137,7 +137,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Units | T3 | | |
 | Unit states | T3 | | |
 | Dependency graph | T3 | | |
-| Unit to process mapping | M3 | | From cgroup paths, no D-Bus needed |
+| Unit to process mapping | M3 | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
 | Socket activation | T3 | | |
 | Timers | T3 | | |
 | User instance | T3 | | |
@@ -157,13 +157,13 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Hierarchy | M3 ride | | First in the M3 box: thesis overlap |
-| Membership | M3 ride | | |
-| CPU | M3 ride | | |
-| Memory | M3 ride | | |
-| I/O | M3 ride | | |
-| PIDs | M3 ride | | |
-| Pressure (PSI) | M3 ride | | |
+| Hierarchy | M3 ride | yes | Town hall, plates inside plates |
+| Membership | M3 ride | yes | A click on a group lists its processes, and the other way round |
+| CPU | M3 ride | yes | Color of the building |
+| Memory | M3 ride | yes | Height of the building, and the limit |
+| I/O | M3 ride | yes | Inspector |
+| PIDs | M3 ride | yes | Inspector, with the limit |
+| Pressure (PSI) | M3 ride | yes | Inspector |
 | cpuset | T2 | | |
 | Freezer | T2 | | |
 | Device access | T2 | | |
@@ -173,15 +173,15 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Namespace types | M3 ride | | |
-| Namespace groups | M3 ride | | |
-| User namespace mappings | M3 ride | | |
+| Namespace types | M3 ride | yes | All eight, in the inspector of a process |
+| Namespace groups | M3 ride | yes | Town hall, the sandboxes: who shares one with whom |
+| User namespace mappings | M3 ride | yes | Inspector: who root in there really is |
 | Podman containers | T2 | | |
 | Image layers | T2 | | |
 | toolbox / distrobox | T2 | | |
 | Flatpak sandboxes | T2 | | |
 | Container networking | T2 | | |
-| chroot and pivot_root | M3 ride | | Root differs from `/` |
+| chroot and pivot_root | M3 ride | yes | Inspector, if the root differs from `/` |
 | Virtual machines | T2 | | |
 | Escape surface | T2 | | |
 
@@ -189,14 +189,14 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Users and groups | M3 ride | | Names for UIDs; placeholders in public recordings |
+| Users and groups | M3 ride | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
 | Current and past logins | T3 | | |
 | Password hash algorithms | Out | | Reads `/etc/shadow` as root for almost nothing to show |
 | sudo and polkit rules | T1 | | |
-| Process credentials | M3 ride | | |
-| Process capabilities | M3 ride | | |
+| Process credentials | M3 ride | yes | See Credentials |
+| Process capabilities | M3 ride | yes | All five sets in the inspector; the safety check judges them |
 | SELinux mode and policy | M2 ride | yes | Mode in v1; policy and booleans in T1 |
-| SELinux process domains | M3 ride | | |
+| SELinux process domains | M3 ride | yes | Inspector and safety check |
 | SELinux file labels | T1 | | |
 | SELinux denials live | T1 | | Audit netlink; the attack-chain video |
 | seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along |
@@ -224,7 +224,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Routes and rules | M5 ride | | |
 | Neighbors | M5 ride | | MACs removed in public recordings |
 | TCP/UDP sockets | M5 | | |
-| Socket owner | M5 | | From the M3 fd map |
+| Socket owner | M5 | | M3 counts the sockets of each process; M5 has to keep their numbers too |
 | Exposure | M5 | | |
 | Connection health | M5 ride | | `tcp_info` |
 | Interface traffic | M5 ride | | |
@@ -246,7 +246,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
 | Anonymous pipes | M5 | | Roads between inhabitants |
-| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with M3 |
+| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with the pipes (M5) |
 | Unix domain sockets | M5 | | sock_diag peers |
 | D-Bus system bus | T3 | | |
 | D-Bus session bus | T3 | | |
@@ -254,8 +254,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | System V IPC | T6 | | |
 | POSIX shared memory | M1 ride | yes | Files in `/dev/shm`; who maps them comes after v1 |
 | POSIX message queues | Out | | Practically unused on a desktop |
-| memfd sharing | M3 ride | | |
-| Event fds | M3 ride | | |
+| memfd sharing | M3 ride | yes | Town hall: each shared piece and who has it |
+| Event fds | M3 ride | yes | Counted per process. Who shares one can’t be seen: the kernel gives no number to tell them apart |
 | fd passing | T4 | | |
 | Futexes | T4 | | |
 | PipeWire graph | T6 | | |
@@ -270,7 +270,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Syscall gates | M4 | | Stretch |
 | Interrupts | M2 ride | yes | Bell tower: per device and per processor, but not which device rings which processor |
 | Softirqs | M2 ride | yes | Bell tower |
-| Kernel threads | M3 | | |
+| Kernel threads | M3 | yes | Citadel staff |
 | Workqueues | T4 | | |
 | Scheduler | T4 | | |
 | Timers | T7 | | |

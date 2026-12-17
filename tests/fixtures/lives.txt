@@ -1,0 +1,13 @@
+coverage scanning=0 unwatched=0
+process 1 parent=0 program=0 pid=40 started=1.500000000 flags=0 "guarded" command="" exe="" cwd="" root=""
+rights 1 uids=1,2,3,4 gids=5,6,7,8 groups=9 caps=10000000000/b/c/d/e nnp=1 seccomp=2/15 label="a_t" namespaces=21,22,23,24,25,26,27,28 uid_map=0,1000,1 gid_map=0,1000,1,1,5000,10
+cgroup 1 "/a.slice/b\x5cx2d\xff.service"
+session 1 group=41 session=40 terminal=34816 processors="0-3,8"
+tracer 2 of=1
+process 2 parent=1 program=0 pid=50 started=2.000000000 flags=2 "hidden" command="" exe="" cwd="" root=""
+usage read=18000000001000000001
+usage 1 user=0.000000000 system=0.000000000 memory=0 threads=2 state="S"
+usage 2 user=0.000000000 system=0.000000000 memory=0 threads=1 state="R"
+activity 1 time=18000000000000000001 read=0 written=9007199254740991 yielded=71 preempted=5 oom=1334 processor=3 open=1,0,2,0,0,0,0,0,0,0,0,2,1 threads="guarded\x00\x1b[31m\xff\x00"
+memory 18446744073709551615 of=1 size=4096 "\xe2\x98\x83"
+activity 2 time=1000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""

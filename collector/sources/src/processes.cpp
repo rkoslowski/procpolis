@@ -2,10 +2,10 @@
 
 #include "fs_ops.hpp"
 #include "repeat.hpp"
+#include "text.hpp"
 
 #include <procpolis/common/parse.hpp>
 #include <procpolis/common/unique_fd.hpp>
-#include <procpolis/sources/process_parsers.hpp>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -15,10 +15,14 @@
 #include <array>
 #include <climits>
 #include <cstddef>
+#include <cstdint>
+#include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace procpolis::sources {
 
@@ -30,9 +34,27 @@ namespace {
 /// Details are read in every tenth pass, and not for everyone in the same one.
 constexpr std::uint64_t kDetailPasses = 10;
 
+/// Who has used nothing in this many passes is looked at less often, until that changes. Details
+/// then take the first pass that both numbers allow: the twentieth.
+constexpr std::uint64_t kAsleepAfter = 10;
+constexpr std::uint64_t kAsleepPasses = 4;
+
+/// Two minutes. That often, activities are read even if a process seems to have done nothing: the
+/// kernel counts in steps of 10 ms, and opening a file takes less.
+constexpr std::uint64_t kRefreshPasses = 240;
+
 /// Longer command lines are cut off. Browsers are started with some of 2,000 bytes, and the kernel
 /// allows 2 MB.
 constexpr std::size_t kMaxCommand = 4096;
+
+/// Enough for a thousand groups. With more, the rights stay unknown.
+constexpr std::size_t kMaxStatus = 16384;
+
+/// More than this many open files, threads or pieces of memory of one process are not looked at.
+/// The limit of files is usually 1024, but a server can have a million.
+constexpr std::size_t kMaxOpen = 4096;
+constexpr std::size_t kMaxThreadNames = 1024;
+constexpr std::size_t kMaxMemory = 256;
 
 /// Reads the beginning of a file in /proc, which is all of it if it is shorter than the buffer.
 std::string_view read_start(const UniqueFd& fd, std::span<char> buffer) {
@@ -74,7 +96,130 @@ void read_program(int dir, model::ProcessSighting& sighting, proto::ProcessInfo&
     }
 }
 
+/// Reads a small file of a process. Empty if that isn't possible.
+std::string_view read_file(int dir, const char* name, std::span<char> buffer) {
+    const UniqueFd fd{::openat(dir, name, O_RDONLY | O_CLOEXEC)};
+    return fd ? read_start(fd, buffer) : std::string_view{};
+}
+
+std::vector<std::uint32_t> read_namespaces(int dir) {
+    constexpr std::array<const char*, proto::kNamespaceKinds> kLinks{
+        "ns/cgroup", "ns/ipc", "ns/mnt", "ns/net", "ns/pid", "ns/time", "ns/user", "ns/uts"};
+    std::vector<std::uint32_t> result;
+    for (const char* link : kLinks) {
+        const auto target = read_link(dir, link);
+        const auto number = target ? parse_namespace(*target) : std::nullopt;
+        if (!number) {
+            return {}; // it belongs to somebody else, and then the rest does too
+        }
+        result.push_back(*number);
+    }
+    return result;
+}
+
+void read_rights(int proc, int dir, const ProcessStatus& status, model::ProcessSighting& sighting,
+                 proto::ProcessInfo& info) {
+    std::array<char, kMaxStatus> buffer{};
+    auto& rights = info.rights.emplace(status.rights);
+    if (status.tracer != 0) {
+        // That is a thread. /proc doesn't list threads next to processes, but it has them.
+        const auto path = std::to_string(status.tracer) + "/status";
+        const auto tracer = parse_process_status(read_file(proc, path.c_str(), buffer));
+        sighting.tracer_pid = tracer ? tracer->pid : 0;
+    }
+    auto label = read_file(dir, "attr/current", buffer);
+    while (label.ends_with('\0') || label.ends_with('\n')) {
+        label.remove_suffix(1);
+    }
+    rights.label = label;
+    rights.namespaces = read_namespaces(dir);
+    rights.uid_map = parse_id_map(read_file(dir, "uid_map", buffer));
+    rights.gid_map = parse_id_map(read_file(dir, "gid_map", buffer));
+}
+
+/// Counts the open files by kind, from where their links lead. Opening them instead could wait for
+/// a device, or change something.
+void read_open_files(int dir, proto::ProcessActivity& activity) {
+    const UniqueFd fds{::openat(dir, "fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+    const auto names = fds ? read_names(fds.get()) : common::fail_errno();
+    if (!names) {
+        return;
+    }
+    activity.open.resize(static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
+    std::array<char, PATH_MAX> buffer; // NOLINT(*-member-init): 4 KiB of zeros for each file
+    std::size_t looked_at = 0;
+    for (const std::string& name : *names) {
+        auto kind = proto::OpenKind::Other;
+        if (++looked_at <= kMaxOpen) {
+            const ssize_t length =
+                ::readlinkat(fds.get(), name.c_str(), buffer.data(), buffer.size());
+            if (length < 0) {
+                continue; // closed meanwhile
+            }
+            const std::string_view target{buffer.data(), static_cast<std::size_t>(length)};
+            kind = parse_open_kind(target);
+            struct statx file{};
+            if (kind == proto::OpenKind::Memory && activity.memory.size() < kMaxMemory &&
+                ::statx(fds.get(), name.c_str(), AT_NO_AUTOMOUNT, STATX_INO | STATX_SIZE, &file) ==
+                    0 &&
+                !std::ranges::contains(activity.memory, file.stx_ino, &proto::MemoryFile::inode)) {
+                activity.memory.push_back({.inode = file.stx_ino,
+                                           .size = static_cast<double>(file.stx_size),
+                                           .name = std::string{parse_memory_name(target)}});
+            }
+        }
+        ++activity.open[static_cast<std::size_t>(kind)];
+    }
+}
+
+/// The names of all threads, with a NUL byte after each.
+std::string read_thread_names(int dir) {
+    const UniqueFd tasks{::openat(dir, "task", O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+    const auto threads = tasks ? read_names(tasks.get()) : common::fail_errno();
+    std::string result;
+    if (threads) {
+        std::array<char, 64> buffer{};
+        for (const std::string& thread : *threads | std::views::take(kMaxThreadNames)) {
+            auto name = read_file(tasks.get(), (thread + "/comm").c_str(), buffer);
+            if (name.ends_with('\n')) {
+                name.remove_suffix(1);
+            }
+            result.append(name).push_back('\0');
+        }
+    }
+    return result;
+}
+
 } // namespace
+
+void ProcessSource::read_activity(Known& known, const ProcessStat& stat,
+                                  const ProcessStatus& status,
+                                  model::ProcessSighting& sighting) const {
+    const bool is_refresh = (passes_ + sighting.pid) % kRefreshPasses == 0;
+    // Two looks back, not one: the first look after it has stopped tells that it has.
+    if (known.active <= known.inspected_before && !is_refresh) {
+        return;
+    }
+    known.inspected_before = std::exchange(known.inspected, passes_);
+    const int dir = known.dir.get();
+    auto& activity = sighting.activity.emplace();
+    std::array<char, 1024> buffer{};
+    if (const auto traffic = parse_process_io(read_file(dir, "io", buffer))) {
+        activity.read = static_cast<double>(traffic->read);
+        activity.written = static_cast<double>(traffic->written);
+    }
+    activity.yielded = static_cast<double>(status.yielded);
+    activity.preempted = static_cast<double>(status.preempted);
+    activity.oom_score =
+        common::parse_decimal<std::uint32_t>(trim(read_file(dir, "oom_score", buffer))).value_or(0);
+    activity.processor = stat.processor;
+    read_open_files(dir, activity);
+    if (known.named_threads != stat.threads || is_refresh) {
+        known.named_threads = stat.threads;
+        known.thread_names = stat.threads > 1 ? read_thread_names(dir) : "";
+    }
+    activity.thread_names = known.thread_names;
+}
 
 Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t pid) {
     static const auto ticks_per_second = static_cast<double>(::sysconf(_SC_CLK_TCK));
@@ -82,6 +227,13 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
 
     std::array<char, 1024> buffer{}; // the name has at most 64 bytes, and there are 50 numbers
     Known& known = known_[pid];
+    if (known.stat && passes_ - known.active > kAsleepAfter &&
+        (passes_ + pid) % kAsleepPasses != 0) {
+        // Its PID was listed, so it is there. If the kernel has given it to somebody else
+        // meanwhile, that shows two seconds later.
+        known.seen = passes_;
+        return known.sighting;
+    }
     auto stat = parse_process_stat(read_start(known.stat, buffer));
     const bool is_new = !stat;
     if (is_new) {
@@ -110,7 +262,14 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
                   .threads = stat->threads,
                   .state = stat->state},
         .info = {},
-        .program = {}};
+        .program = {},
+        .tracer_pid = {},
+        .activity = {}};
+
+    if (is_new || sighting.usage != known.sighting.usage) {
+        known.active = passes_;
+    }
+    known.sighting = sighting;
 
     const bool is_renamed = known.name != stat->name;
     // One that has ended, but whose parent hasn't asked how, has no details any more. What was
@@ -131,10 +290,19 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
     // shortcut: this reads the memory of the process and waits for a lock on it, so a process that
     // is stuck in the kernel can block it, as it blocks ps; if that happens, read it elsewhere.
     std::array<char, kMaxCommand> command{};
-    const UniqueFd cmdline{::openat(known.dir.get(), "cmdline", O_RDONLY | O_CLOEXEC)};
-    info.command = read_start(cmdline, command);
+    info.command = read_file(known.dir.get(), "cmdline", command);
     info.cwd = read_link(known.dir.get(), "cwd").value_or("");
     info.root = read_link(known.dir.get(), "root").value_or("");
+    info.cgroup = parse_cgroup(read_file(known.dir.get(), "cgroup", command));
+    info.group = stat->group;
+    info.session = stat->session;
+    info.terminal = stat->terminal;
+    std::array<char, kMaxStatus> text{};
+    if (const auto status = parse_process_status(read_file(known.dir.get(), "status", text))) {
+        info.processors = status->processors;
+        read_rights(proc, known.dir.get(), *status, sighting, info);
+        read_activity(known, *stat, *status, sighting);
+    }
     return sighting;
 }
 

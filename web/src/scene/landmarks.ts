@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 
-import type { Shade } from '../layout/civic';
-import { pickPlace, type CivicPlan, type Place } from '../layout/civic-layout';
+import { isGround, pickPlace, type CivicPlan, type Place } from '../layout/civic-layout';
+import type { Shade } from '../layout/quarter';
 import type { Box, Ray } from '../layout/treemap';
 import { heat } from './heat';
 
 const GROUND = 0x141b33;
 const SECTION = 0x1e2847;
 const WALL = 0x56628f;
+/** Compared with the height it lies at, which is at most a hundredth of the city. */
+const PLATE_LIGHT = 12;
 const COLORS: Readonly<Record<Exclude<Shade, number>, number>> = {
   good: 0x4fb286,
   weak: 0xff7a59,
@@ -127,9 +129,11 @@ export class Landmarks {
   private color(mesh: THREE.InstancedMesh): void {
     const color = new THREE.Color();
     const { places, walls } = this.plan;
-    places.forEach(({ section, building }, i) => {
-      if (building === null) {
-        color.setHex(section === null ? GROUND : SECTION);
+    places.forEach((place, i) => {
+      const { section, building, box } = place;
+      if (building === null || isGround(place)) {
+        // The higher a plate lies, the lighter it is.
+        color.setHex(section === null ? GROUND : SECTION).offsetHSL(0, 0, PLATE_LIGHT * box.base);
       } else if (typeof building.shade === 'number') {
         heat(color, building.shade);
       } else {

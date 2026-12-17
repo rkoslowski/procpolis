@@ -28,6 +28,7 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | A website using DNS rebinding | Reaches the server under its own host name | Host check: only `127.0.0.1:PORT` and `localhost:PORT` | M0 |
 | Another local user | Connects to the port | 256-bit token in a 0600 file; constant-time compare; 5 s auth deadline | M0 |
 | A local process naming itself `<img onerror=…>` or with bidi characters | Script or spoofing in the UI | Names are bytes; sanitizer; `textContent` only; CSP with Trusted Types; ESLint bans `innerHTML` | M0/M1 |
+| Another local user | Puts misleading names where others look: control groups, shared memory, threads, locked files | The same limits, parsers as bytes, fuzzing and sanitizer as for process names | M3 |
 | A system image or a USB device with hostile names (boot entries, sensors, modules) | Leads a reader out of its tree, or breaks the display | Facts are read with `openat2` and `RESOLVE_IN_ROOT`; limits on length and count; the same sanitizer as for file names; names are looked up in maps, so `constructor` finds nothing | M2 |
 | A local user who renames directories during a scan | Leads the collector out of the chosen tree through a symlink | `openat2` with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS` and `RESOLVE_NO_XDEV` | M1 |
 | A crafted client message | Memory corruption or exhaustion in the server | 4 KiB limit; FlatBuffers Verifier; fuzzing | M0/M2 |
@@ -38,7 +39,7 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | An attacker who compromised the server | Reads your files, or attacks the sensor and becomes root | The server has no capabilities, NoNewPrivs and Landlock: it can't open any file or start a connection. The sensor never reads from it, and the kernel refuses what it sends | M3 |
 | Another program of the same user | Reads the token or the stream from the server's memory | The server is not dumpable, so `ptrace` and `/proc/PID/mem` are closed to it | M3 |
 | Another local user | Connects to the sensor | `SO_PEERCRED`: only the user it was started for gets an answer | M3 |
-| A process, file or device that makes the sensor fail | Takes over a program with rights, or uses up the system's memory | A user of its own that owns nothing, three capabilities (one given up at the start), no network, a filter for system calls, limits for memory, processor and threads; parsers are fuzzed | M3 |
+| A process, file or device that makes the sensor fail | Takes over a program with rights, or uses up the system's memory | A user of its own that is locked and owns nothing, three capabilities (one given up at the start), no network, a filter for system calls, limits for memory, processor and threads; parsers are fuzzed | M3 |
 | A program that takes the sensor's place | Feeds the server false or broken data | The socket is in a directory that only the owner of the sensor can write to; every message is verified, and the decoder and the model are fuzzed | M3 |
 | Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M6 |
 

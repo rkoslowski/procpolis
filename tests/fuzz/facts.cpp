@@ -14,7 +14,7 @@
 using namespace procpolis::sources;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    static constexpr std::array<void (*)(std::string_view, FactList&), 13> kParsers{
+    static constexpr std::array<void (*)(std::string_view, FactList&), 19> kParsers{
         parse_meminfo,
         parse_vmstat,
         [](std::string_view text, FactList& facts) { parse_stat(text, 100, facts); },
@@ -29,6 +29,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         [](std::string_view text, FactList& facts) { facts.text("", "", value_of(text, "a")); },
         [](std::string_view text, FactList& facts) {
             facts.text("", "", kernel_parameter(text, "a"));
+        },
+        [](std::string_view text, FactList& facts) { parse_group_time("/", text, facts); },
+        [](std::string_view text, FactList& facts) { parse_group_processors("/", text, facts); },
+        [](std::string_view text, FactList& facts) {
+            parse_group_disks("/", text, [](std::string_view) { return true; }, facts);
+        },
+        [](std::string_view text, FactList& facts) { parse_group_waiting("/", "", text, facts); },
+        [](std::string_view text, FactList& facts) { parse_group_number("/", "", text, facts); },
+        [](std::string_view text, FactList& facts) {
+            if (const auto lock = parse_lock(text)) {
+                facts.text(lock->device, lock->kind, "");
+            }
         },
     };
     if (size == 0) {

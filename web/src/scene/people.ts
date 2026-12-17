@@ -3,8 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { PERSON_WIDTH, type Person } from '../layout/people';
 import { hitBox, type Box, type Ray } from '../layout/treemap';
+import type { PeopleView } from '../store/people-lens';
 import type { ProcessStore } from '../store/processes';
-import { heat } from './heat';
+import { heat, LENS_COLORS } from './heat';
 
 /** A figure with a head, in a unit cube with its corner at the origin like all other boxes. */
 function figure(): THREE.BufferGeometry {
@@ -51,7 +52,8 @@ export class People {
     return found === null ? null : { id: found, distance: best };
   }
 
-  show(people: readonly Person[], processes: ProcessStore): void {
+  /** Colors them by what the lens says about them, or else by their load. */
+  show(people: readonly Person[], processes: ProcessStore, view: PeopleView | null): void {
     this.people = people;
     if (this.mesh === null || this.mesh.instanceMatrix.count < people.length) {
       if (this.mesh !== null) {
@@ -69,9 +71,14 @@ export class People {
     const color = new THREE.Color();
     people.forEach(({ id, box: { x, z, width, depth, base, height } }, i) => {
       mesh.setMatrixAt(i, matrix.makeScale(width, height, depth).setPosition(x, base, z));
-      // The root makes small loads visible: a tenth of a processor is a third of the way to red.
-      const share = Math.sqrt(Math.min(1, processes.load(id) ?? 0));
-      heat(color, share, 0.82 - 0.27 * share); // who rests is pale
+      const category = view?.category(id) ?? null;
+      if (category === null) {
+        // The root makes small loads visible: a tenth of a processor is a third of the way to red.
+        const share = Math.sqrt(Math.min(1, processes.load(id) ?? 0));
+        heat(color, share, 0.82 - 0.27 * share); // who rests is pale
+      } else {
+        color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? 0);
+      }
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;

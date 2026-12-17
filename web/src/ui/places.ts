@@ -1,6 +1,7 @@
 import type { CivicPlan, Place } from '../layout/civic-layout';
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
+import type { FsStore } from '../store/fs-store';
 import type { ListItem } from './entity-list';
 import { formatCount, formatFact, formatPeople } from './format';
 
@@ -24,9 +25,10 @@ export function describePlace({ quarter, section, building }: Place): {
     : {
         name: section.name,
         summary:
-          section.people === undefined
+          section.summary ??
+          (section.people === undefined
             ? `${formatCount(section.buildings.length)} buildings`
-            : formatPeople(section.people.length),
+            : formatPeople(section.people.length)),
         where: quarter.name,
       };
 }
@@ -55,6 +57,21 @@ export function inspectPlace(place: Place, store: FactStore): [string, string][]
   ];
 }
 
+/** Where to go from a lock: to the file, if the city has it. */
+export function lockedFile({ id, building }: Place, files: FsStore): ListItem[] {
+  const path = building !== null && id.startsWith('file locks/') ? id.slice(11) : '';
+  const file = path === '' ? undefined : files.find(path);
+  return file === undefined
+    ? []
+    : [
+        {
+          id: file,
+          name: `File: ${displayName(building?.name ?? '', 60)}`,
+          detail: displayName(path, 200),
+        },
+      ];
+}
+
 const listItem = (place: Place): ListItem<string> => {
   const { name, summary } = describePlace(place);
   return { id: place.id, name, detail: summary };
@@ -64,12 +81,26 @@ const listItem = (place: Place): ListItem<string> => {
 export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>[] {
   const inQuarter = places.filter(({ quarter }) => quarter === place.quarter);
   if (place.building !== null) {
-    return inQuarter.slice(0, 1).map(listItem);
+    const { id, inside } = place.building;
+    const has = (outer: Place, inner: string): boolean =>
+      outer.building?.inside?.some((other) => other.id === inner) ?? false;
+    const around = inQuarter.find((other) => has(other, id)) ?? inQuarter[0];
+    const within = new Set(inside?.map((other) => other.id));
+    return [
+      ...(around === undefined ? [] : [around]),
+      ...inQuarter.filter((p) => within.has(p.id)),
+    ].map(listItem);
   }
-  const inside = inQuarter.filter(({ section, building }) =>
-    place.section === null
-      ? building !== null || section?.people !== undefined
-      : building !== null && section === place.section,
+  // Those on a plate can be reached from there.
+  const nested = new Set(
+    inQuarter.flatMap(({ building }) => building?.inside?.map(({ id }) => id) ?? []),
+  );
+  const inside = inQuarter.filter(
+    ({ id, section, building }) =>
+      !nested.has(id) &&
+      (place.section === null
+        ? building !== null || section?.people !== undefined
+        : building !== null && section === place.section),
   );
   // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';

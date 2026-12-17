@@ -1,11 +1,13 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
+import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
 import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
 import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
-import type { Process, Usage, UsagePass } from './processes';
+import type { Activity, Process, Usage, UsagePass } from './processes';
+import type { Rights } from './rights';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
 
@@ -106,8 +108,56 @@ export const process = (id: number, values: Partial<Process> = {}): Process => (
   exe: '',
   cwd: '/',
   root: '/',
+  rights: null,
+  tracer: 0,
+  cgroup: '',
+  group: 1000 + id,
+  session: 1000 + id,
+  terminal: 0,
+  processors: '',
   ...values,
 });
+
+export const activity = (id: number, values: Partial<Activity> = {}): Activity => ({
+  id,
+  readNs: 0n,
+  read: 0,
+  written: 0,
+  yielded: 0,
+  preempted: 0,
+  oomScore: 667,
+  processor: 0,
+  open: [],
+  memory: [],
+  threadNames: '',
+  ...values,
+});
+
+const EVERYTHING = (1n << 41n) - 1n;
+
+/** Those of an ordinary program that a person started, unless told otherwise. */
+export const rights = (values: Partial<Rights> = {}): Rights => ({
+  uids: [1000, 1000, 1000, 1000],
+  gids: [1000, 1000, 1000, 1000],
+  groups: [],
+  effective: 0n,
+  permitted: 0n,
+  inheritable: 0n,
+  bounding: EVERYTHING,
+  ambient: 0n,
+  noNewPrivs: false,
+  seccomp: SeccompMode.None,
+  seccompFilters: 0,
+  label: 'u:r:unconfined_t:s0',
+  namespaces: [],
+  uidMap: [],
+  gidMap: [],
+  ...values,
+});
+
+/** Those of a service of root. */
+export const rootRights = (values: Partial<Rights> = {}): Rights =>
+  rights({ uids: [0, 0, 0, 0], effective: EVERYTHING, permitted: EVERYTHING, ...values });
 
 /** A look at the processes after some seconds, written as { id: what it uses }. */
 export const pass = (

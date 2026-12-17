@@ -190,6 +190,69 @@ void parse_pressure(std::string_view resource, std::string_view text, FactList& 
     });
 }
 
+void parse_group_time(std::string_view group, std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        if (take_word(line) == "usage_usec") {
+            if (const auto micros = to_number(take_word(line))) {
+                facts.counter(group, "processor time", *micros / kMicrosPerSecond,
+                              proto::FactUnit::Seconds);
+            }
+        }
+    });
+}
+
+void parse_group_processors(std::string_view group, std::string_view text, FactList& facts) {
+    auto rest = trim(text);
+    const auto time = to_number(take_word(rest)); // or "max"
+    const auto period = to_number(take_word(rest));
+    if (time && period && *period > 0) {
+        facts.number(group, "processor limit", *time / *period);
+    }
+}
+
+void parse_group_disks(std::string_view group, std::string_view text,
+                       const std::function<bool(std::string_view)>& counts, FactList& facts) {
+    double read = 0;
+    double written = 0;
+    bool found = false;
+    each_line(text, [&](std::string_view line) {
+        const auto device = take_word(line);
+        if (device.empty() || !counts(device)) {
+            return;
+        }
+        for (auto word = take_word(line); !word.empty(); word = take_word(line)) {
+            const auto key = take_until(word, "=");
+            const auto bytes = to_number(word).value_or(0);
+            read += key == "rbytes" ? bytes : 0;
+            written += key == "wbytes" ? bytes : 0;
+        }
+        found = true;
+    });
+    if (found) {
+        facts.counter(group, "read", read, proto::FactUnit::Bytes);
+        facts.counter(group, "written", written, proto::FactUnit::Bytes);
+    }
+}
+
+void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
+                         FactList& facts) {
+    constexpr std::string_view kStart = "some avg10=";
+    if (text.starts_with(kStart)) {
+        auto rest = text.substr(kStart.size());
+        if (const auto share = parse_real(take_word(rest))) {
+            facts.number(group, std::format("waiting for {}", resource), *share,
+                         proto::FactUnit::Percent);
+        }
+    }
+}
+
+void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
+                        FactList& facts, proto::FactUnit unit) {
+    if (const auto value = to_number(trim(text))) {
+        facts.number(group, key, *value, unit);
+    }
+}
+
 void parse_interrupts(std::string_view text, FactList& facts) {
     const auto processors = take_processors(text);
     std::vector<double> sums(processors.size());
@@ -364,6 +427,35 @@ std::string_view kernel_parameter(std::string_view cmdline, std::string_view nam
         }
     }
     return {};
+}
+
+std::optional<FileLock> parse_lock(std::string_view line) {
+    // "3: POSIX  ADVISORY  WRITE 4711 00:24:104560 0 EOF". Who waits has "->" after the number.
+    (void)take_word(line);
+    FileLock lock;
+    lock.kind = take_word(line);
+    if (lock.kind == "->") {
+        lock.waits = true;
+        lock.kind = take_word(line);
+    }
+    (void)take_word(line); // ADVISORY, or whether a lease is being taken back
+    const auto access = take_word(line);
+    lock.writes = access == "WRITE";
+    const auto pid = take_word(line);
+    lock.pid = common::parse_decimal<std::uint32_t>(pid);
+    const auto file = take_word(line);
+    const auto colon = file.rfind(':');
+    if (file.find(':') == colon || (!lock.pid && pid != "-1") ||
+        (!lock.writes && access != "READ")) {
+        return std::nullopt;
+    }
+    const auto inode = common::parse_decimal<std::uint64_t>(file.substr(colon + 1));
+    if (!inode) {
+        return std::nullopt;
+    }
+    lock.device = file.substr(0, colon);
+    lock.inode = *inode;
+    return lock;
 }
 
 } // namespace procpolis::sources

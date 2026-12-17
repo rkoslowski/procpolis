@@ -27,8 +27,10 @@ struct Stat {
 /// Opens the directory `path` below `base` ("" is `base` itself) without leaving `base`.
 [[nodiscard]] common::Result<common::UniqueFd> open_directory(int base, const std::string& path);
 
-/// The names in an open directory, without "." and "..".
-[[nodiscard]] common::Result<std::vector<std::string>> read_names(int fd);
+/// The names in an open directory, without "." and "..". `only_folders` leaves out everything else,
+/// and also folders on filesystems that don't say what a name is. /proc and /sys do.
+[[nodiscard]] common::Result<std::vector<std::string>> read_names(int fd,
+                                                                  bool only_folders = false);
 
 /// Everything that is left to read. Files in /proc and /sys don't know their size, so this reads
 /// until there is nothing more. Fails with EFBIG beyond a size that none of them has.

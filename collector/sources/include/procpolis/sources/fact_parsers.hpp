@@ -2,6 +2,8 @@
 
 #include <procpolis/proto/messages.hpp>
 
+#include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +32,22 @@ public:
 private:
     std::vector<proto::FactEntry> entries_;
 };
+
+// Files of a control group. All of them add facts about `group`, which is its path.
+
+/// cpu.stat: the processor time that it used.
+void parse_group_time(std::string_view group, std::string_view text, FactList& facts);
+/// cpu.max: how many processors it may use, unless it may use all.
+void parse_group_processors(std::string_view group, std::string_view text, FactList& facts);
+/// io.stat: what it read and wrote. Only devices for which `counts` is true, by their numbers.
+void parse_group_disks(std::string_view group, std::string_view text,
+                       const std::function<bool(std::string_view)>& counts, FactList& facts);
+/// cpu.pressure and others: the share of the last ten seconds that some of it had to wait.
+void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
+                         FactList& facts);
+/// Files with one number, or with the word "max" for no limit, which adds nothing.
+void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
+                        FactList& facts, proto::FactUnit unit = proto::FactUnit::None);
 
 /// /proc/meminfo: every line, sizes in bytes.
 void parse_meminfo(std::string_view text, FactList& facts);
@@ -62,6 +80,18 @@ void parse_modules(std::string_view text, FactList& facts);
 
 /// The kernel's build configuration: those options that the citadel shows.
 void parse_kernel_config(std::string_view text, FactList& facts);
+
+/// One line of /proc/locks: somebody holds a lock on a file, or waits for one.
+struct FileLock {
+    std::string_view kind; ///< POSIX, FLOCK, OFDLCK, LEASE, ...
+    bool writes{};         ///< Nobody else may have one at the same time.
+    bool waits{};
+    /// Nothing for locks that belong to an open file and not to a process.
+    std::optional<std::uint32_t> pid;
+    std::string_view device; ///< Two hexadecimal numbers, "00:24".
+    std::uint64_t inode{};
+};
+[[nodiscard]] std::optional<FileLock> parse_lock(std::string_view line);
 
 /// A number that may have a sign and a fraction, such as "-12.34". Never infinite, never NaN.
 [[nodiscard]] std::optional<double> parse_real(std::string_view text);

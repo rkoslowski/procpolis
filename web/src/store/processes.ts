@@ -1,3 +1,5 @@
+import type { Rights } from './rights';
+
 /** A running program: what hardly changes (ADR 0017). The texts are untrusted. */
 export interface Process {
   readonly id: number;
@@ -16,6 +18,19 @@ export interface Process {
   readonly exe: string;
   readonly cwd: string;
   readonly root: string;
+  /** Null for threads of the kernel. */
+  readonly rights: Rights | null;
+  /** ID of the process that watches it, such as a debugger, or 0. */
+  readonly tracer: number;
+  /** The path of its control group. Untrusted text, like the others. */
+  readonly cgroup: string;
+  /** PIDs of those that began its group and its session, whether or not they still run. */
+  readonly group: number;
+  readonly session: number;
+  /** The number of its terminal, or 0. */
+  readonly terminal: number;
+  /** Those it may run on, like "0-3,8". */
+  readonly processors: string;
 }
 
 /** What a process uses. The times are sums since it started, in seconds. */
@@ -35,6 +50,38 @@ export interface UsagePass {
   readonly entries: readonly (Usage & { readonly id: number })[];
 }
 
+/** What a process has done and has open. Read every few seconds, if it has done anything. */
+export interface Activity {
+  readonly id: number;
+  readonly readNs: bigint;
+  /** Bytes from and to disks since it started. Null if the collector may not see that. */
+  readonly read: number | null;
+  readonly written: number | null;
+  /** Of its first thread: how often it gave up its processor, and how often it lost it. */
+  readonly yielded: number;
+  readonly preempted: number;
+  readonly oomScore: number;
+  /** Where it ran last. */
+  readonly processor: number;
+  /** How many it has of each OpenKind. Empty if the collector may not see that. */
+  readonly open: readonly number[];
+  readonly memory: readonly {
+    readonly inode: bigint;
+    readonly size: number;
+    readonly name: string;
+  }[];
+  /** With a NUL character after each. Empty if there is only one thread. */
+  readonly threadNames: string;
+}
+
+/** How fast something went between the last two looks at it, per second. */
+export interface Pace {
+  readonly read: number;
+  readonly written: number;
+  readonly yielded: number;
+  readonly preempted: number;
+}
+
 const NANOS_PER_SECOND = 1e9;
 /** Below this, a process counts as idle. The kernel counts in steps of 10 ms anyway. */
 const IDLE = 0.001;
@@ -42,8 +89,11 @@ const IDLE = 0.001;
 /** Every process. Free of DOM and Three.js, like the other stores. */
 export class ProcessStore {
   readonly byId = new Map<number, Process>();
+  private readonly idByPid = new Map<number, number>();
   private readonly usages = new Map<number, Usage>();
   private readonly loads = new Map<number, number>();
+  private readonly activities = new Map<number, Activity>();
+  private readonly paces = new Map<number, Pace>();
   /** How many processes run each file. */
   private readonly running = new Map<number, number>();
   private touched = new Set<number>();
@@ -52,27 +102,46 @@ export class ProcessStore {
 
   clear(): void {
     this.byId.clear();
+    this.idByPid.clear();
     this.usages.clear();
     this.loads.clear();
+    this.activities.clear();
+    this.paces.clear();
     this.running.clear();
     this.touched.clear();
     this.readNs = null;
   }
 
-  apply(processes: readonly Process[], pass: UsagePass | null, ends: Uint32Array | null): void {
+  apply(
+    processes: readonly Process[],
+    pass: UsagePass | null,
+    ends: Uint32Array | null,
+    activities: readonly Activity[] = [],
+  ): void {
     for (const process of processes) {
       this.count(this.byId.get(process.id)?.program, -1);
       this.count(process.program, 1);
       this.byId.set(process.id, process);
+      this.idByPid.set(process.pid, process.id);
     }
     if (pass !== null) {
       this.applyPass(pass);
     }
+    for (const activity of activities) {
+      this.applyActivity(activity);
+    }
     for (const id of ends ?? []) {
-      this.count(this.byId.get(id)?.program, -1);
+      const process = this.byId.get(id);
+      this.count(process?.program, -1);
+      // The kernel may have given the number to another one already.
+      if (process !== undefined && this.idByPid.get(process.pid) === id) {
+        this.idByPid.delete(process.pid);
+      }
       this.byId.delete(id);
       this.usages.delete(id);
       this.loads.delete(id);
+      this.activities.delete(id);
+      this.paces.delete(id);
     }
   }
 
@@ -86,6 +155,20 @@ export class ProcessStore {
    */
   load(id: number): number | null {
     return this.loads.get(id) ?? null;
+  }
+
+  activity(id: number): Activity | undefined {
+    return this.activities.get(id);
+  }
+
+  /** Undefined before the second look at it. */
+  pace(id: number): Pace | undefined {
+    return this.paces.get(id);
+  }
+
+  /** The one that has this number now. */
+  withPid(pid: number): Process | undefined {
+    return this.byId.get(this.idByPid.get(pid) ?? 0);
   }
 
   childrenOf(id: number): Process[] {
@@ -115,6 +198,23 @@ export class ProcessStore {
       this.running.delete(file);
     }
     this.touched.add(file);
+  }
+
+  private applyActivity(activity: Activity): void {
+    const before = this.activities.get(activity.id);
+    const seconds =
+      before === undefined ? 0 : Number(activity.readNs - before.readNs) / NANOS_PER_SECOND;
+    if (before !== undefined && seconds > 0) {
+      const perSecond = (now: number | null, then: number | null) =>
+        Math.max(0, (now ?? 0) - (then ?? 0)) / seconds;
+      this.paces.set(activity.id, {
+        read: perSecond(activity.read, before.read),
+        written: perSecond(activity.written, before.written),
+        yielded: perSecond(activity.yielded, before.yielded),
+        preempted: perSecond(activity.preempted, before.preempted),
+      });
+    }
+    this.activities.set(activity.id, activity);
   }
 
   private applyPass({ readNs, entries }: UsagePass): void {

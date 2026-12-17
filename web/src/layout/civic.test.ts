@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type FactGroup } from '../store/facts';
 import { facts } from '../store/testing';
-import { planQuarters, type Building, type Quarter } from './civic';
-import { pickPlace, placeQuarters, type Place } from './civic-layout';
+import { planQuarters } from './civic';
+import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
+import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
 
 const storeWith = (...groups: FactGroup[]): FactStore => {
@@ -13,8 +14,15 @@ const storeWith = (...groups: FactGroup[]): FactStore => {
   return store;
 };
 
+/** With those that stand on others. */
+const withInside = (building: Building): Building[] => [
+  building,
+  ...(building.inside ?? []).flatMap(withInside),
+];
 const buildingsOf = (quarters: readonly Quarter[]): Building[] =>
-  quarters.flatMap(({ sections }) => sections.flatMap(({ buildings }) => buildings));
+  quarters.flatMap(({ sections }) =>
+    sections.flatMap(({ buildings }) => buildings.flatMap(withInside)),
+  );
 
 const find = (store: FactStore, id: string): Building => {
   const found = buildingsOf(planQuarters(store)).find((building) => building.id === id);
@@ -72,6 +80,20 @@ const SYSTEM: readonly FactGroup[] = [
       { item: 'broken', key: 'temperature', value: 'cold', unit: FactUnit.None, counter: false },
     ],
   },
+  facts('users', { root: { id: 0, group: 0 }, anna: { id: 1000, group: 1000, shell: '/bin/zsh' } }),
+  facts('groups', { wheel: { id: 10, members: 'anna' }, empty: { id: 11 } }),
+  facts('control groups', {
+    '/': { 'processor time': 5 },
+    '/a.slice': { memory: 2 ** 30 },
+    '/b.service': { memory: 2 ** 20, 'processor time': 1 },
+    '/a.slice/c.slice': { memory: 2 ** 29 },
+    '/a.slice/d.scope': { memory: 2 ** 29 },
+    '/a.slice/c.slice/e.service': { memory: 2 ** 28 },
+  }),
+  facts('file locks', {
+    '/srv/a.db': { kind: 'POSIX', 'locked for writing by': '7', waiting: '8' },
+    'inode 5 on 00:24': { kind: 'OFDLCK' },
+  }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
 ];
 
@@ -179,6 +201,7 @@ describe('placeQuarters', () => {
   const { places } = placeQuarters(planQuarters(storeWith(...SYSTEM, facts('modules', modules))));
   const quarters = places.filter(({ section }) => section === null);
   const buildings = places.filter(({ building }) => building !== null);
+  const solid = places.filter((place) => !isGround(place));
 
   it('has a square for everyone whose program has no building', () => {
     const crowd = {
@@ -211,11 +234,37 @@ describe('placeQuarters', () => {
     const pairs = (all: readonly Place[]) =>
       all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlap(a.box, b.box)));
     expect(pairs(quarters)).toEqual([]);
-    expect(pairs(buildings)).toEqual([]);
+    expect(pairs(solid)).toEqual([]);
+  });
+
+  it('puts control groups on the plate of the group they are in', () => {
+    const at = (path: string) => {
+      const place = buildings.find(({ id }) => id === `control groups/${path}`);
+      if (place === undefined) {
+        throw new Error(`no group ${path}`);
+      }
+      return place;
+    };
+    const plates = ['/', '/a.slice', '/a.slice/c.slice'];
+    const leaves = ['/b.service', '/a.slice/d.scope', '/a.slice/c.slice/e.service'];
+    expect(plates.map((path) => isGround(at(path)))).toEqual([true, true, true]);
+    expect(leaves.map((path) => isGround(at(path)))).toEqual([false, false, false]);
+    for (const [outer, inner] of [
+      ['/', '/a.slice'],
+      ['/', '/b.service'],
+      ['/a.slice', '/a.slice/c.slice'],
+      ['/a.slice', '/a.slice/d.scope'],
+      ['/a.slice/c.slice', '/a.slice/c.slice/e.service'],
+    ] as const) {
+      const plate = at(outer).box;
+      expect(contains(plate, at(inner).box)).toBe(true);
+      expect(at(inner).box.base).toBeCloseTo(plate.base + plate.height);
+    }
+    expect(overlap(at('/b.service').box, at('/a.slice').box)).toBe(false);
   });
 
   it('finds a building from above', () => {
-    for (const place of buildings) {
+    for (const place of solid) {
       const { x, z, width, depth } = place.box;
       const ray = {
         origin: { x: x + width / 2, y: 2, z: z + depth / 2 },

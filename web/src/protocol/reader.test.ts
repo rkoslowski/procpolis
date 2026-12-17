@@ -15,6 +15,7 @@ import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import { Mount } from './generated/procpolis/proto/mount.js';
 import { Process } from './generated/procpolis/proto/process.js';
+import { Rights } from './generated/procpolis/proto/rights.js';
 import { ProcessStats } from './generated/procpolis/proto/process-stats.js';
 import { readServerMessage } from './reader';
 import { encodeAuth } from './writer';
@@ -209,7 +210,14 @@ describe('readServerMessage', () => {
       const b = new Builder(256);
       const name = Process.createNameVector(b, bytesOf('sh'));
       const text = Process.createCommandVector(b, command);
-      const process = Process.createProcess(b, 7, 3, 0, 42, started, 0, name, text, 0, 0, 0);
+      Process.startProcess(b);
+      Process.addId(b, 7);
+      Process.addParent(b, 3);
+      Process.addPid(b, 42);
+      Process.addStarted(b, started);
+      Process.addName(b, name);
+      Process.addCommand(b, text);
+      const process = Process.endProcess(b);
       const processes = Frame.createProcessesVector(b, [process]);
       const ids = ProcessStats.createIdsVector(b, [7]);
       const seconds = ProcessStats.createUserVector(b, user);
@@ -233,6 +241,37 @@ describe('readServerMessage', () => {
     expect(readServerMessage(frame(1, Array<number>(5000).fill(65), [2.5]))).toBeNull(); // too long
     expect(readServerMessage(frame(1, [], [2.5, 3]))).toBeNull(); // two values for one process
     expect(readServerMessage(frame(1, [], [Infinity]))).toBeNull();
+  });
+
+  it('reads rights, and never takes a missing user for root', () => {
+    const frame = (uids: number[] | null, namespaces: number[] = []): Uint8Array => {
+      const b = new Builder(256);
+      const users = uids === null ? 0 : Rights.createUidsVector(b, uids);
+      const groups = Rights.createGidsVector(b, [1, 2, 3, 4]);
+      const lives = Rights.createNamespacesVector(b, namespaces);
+      Rights.startRights(b);
+      Rights.addUids(b, users);
+      Rights.addGids(b, groups);
+      Rights.addCapEffective(b, 1n << 40n);
+      Rights.addNamespaces(b, lives);
+      const rights = Rights.endRights(b);
+      Process.startProcess(b);
+      Process.addId(b, 7);
+      Process.addRights(b, rights);
+      Process.addTracer(b, 9);
+      const processes = Frame.createProcessesVector(b, [Process.endProcess(b)]);
+      Frame.startFrame(b);
+      Frame.addProcesses(b, processes);
+      return finish(b, Body.Frame, Frame.endFrame(b));
+    };
+    expect(readServerMessage(frame([5, 6, 7, 8]))).toMatchObject({
+      processes: [
+        { tracer: 9, rights: { uids: [5, 6, 7, 8], gids: [1, 2, 3, 4], effective: 1n << 40n } },
+      ],
+    });
+    expect(readServerMessage(frame(null))).toBeNull();
+    expect(readServerMessage(frame([5, 6, 7]))).toBeNull();
+    expect(readServerMessage(frame([5, 6, 7, 8], [1, 2]))).toBeNull();
   });
 
   it('ignores the client-only Auth message', () => {

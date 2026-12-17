@@ -2,14 +2,21 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
+import { sandboxId, systemNamespaces, unitName } from '../store/groups';
+import { findSharedMemory, terminalName } from '../store/life';
+import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
 import { personSpot } from '../layout/people';
+import { inspectActivity } from './activity';
 import type { ListItem } from './entity-list';
-import { formatCount, formatDuration, formatSize } from './format';
+import { formatCount, formatDuration, formatPeople, formatSize } from './format';
+import { inspectRights } from './rights';
 
 // Processes in words. Everything returned here is safe to display.
 
 const MAX_COMMAND = 1000;
+/** A browser has a hundred pieces of shared memory, and as many locks. The town hall shows them all. */
+const MAX_SHARED = 8;
 /** The kernel cuts off the names of programs here, but not those of its own threads. */
 const KERNEL_NAME_LENGTH = 15;
 
@@ -92,6 +99,7 @@ export function relatives(
   process: Process,
   processes: ProcessStore,
   files: FsStore,
+  facts: FactStore,
 ): ListItem<number | string>[] {
   const result: ListItem<number | string>[] = [];
   const home = files.indexOf(process.program);
@@ -106,8 +114,52 @@ export function relatives(
   if (parent !== undefined) {
     result.push(listItem(parent, processes, 'Started by: '));
   }
+  if (facts.facts('control groups', process.cgroup).length > 0) {
+    result.push({
+      id: `control groups/${process.cgroup}`,
+      name: `Control group: ${displayName(unitName(process.cgroup), 60)}`,
+      detail: displayName(process.cgroup, 200),
+    });
+  }
+  const sandbox = sandboxId(process, systemNamespaces(processes));
+  if (sandbox !== null) {
+    result.push({ id: sandbox, name: 'Its sandbox', detail: 'in the town hall' });
+  }
+  const terminal = terminalName(process.terminal);
+  if (terminal !== null) {
+    result.push({
+      id: `terminals/${String(process.terminal)}`,
+      name: `Terminal: ${terminal}`,
+      detail: 'in the town hall',
+    });
+  }
+  const tracer = processes.byId.get(process.tracer);
+  if (tracer !== undefined) {
+    result.push(listItem(tracer, processes, 'Watched by: '));
+  }
   for (const child of processes.childrenOf(process.id)) {
     result.push(listItem(child, processes, 'Child: '));
+  }
+  const memory = findSharedMemory(processes)
+    .filter(({ people }) => people.includes(process.id))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, MAX_SHARED);
+  for (const { id, name, size, people } of memory) {
+    result.push({
+      id,
+      name: `Shared memory: ${displayName(name, 60)}`,
+      detail: `${formatSize(size)}, with ${formatPeople(people.length - 1)}`,
+    });
+  }
+  const locks = lockedFiles(facts).filter((path) =>
+    holdersOf(path, facts, processes).includes(process.id),
+  );
+  for (const path of locks.slice(0, MAX_SHARED)) {
+    result.push({
+      id: `file locks/${path}`,
+      name: `Lock: ${displayName(lastPart(path), 60)}`,
+      detail: displayName(path, 200),
+    });
   }
   return result;
 }
@@ -119,9 +171,6 @@ function remark({ flags, program, exe }: Process): string | null {
   }
   if (flags & ProcessFlags.Hidden) {
     return 'It belongs to another user, so the kernel hides its program and its folders from the collector.';
-  }
-  if (flags & ProcessFlags.ProgramDeleted) {
-    return 'The file of its program was deleted or replaced after it started. It goes on with the old one.';
   }
   return program === 0 && exe !== ''
     ? 'Its program has no building here. It is in a container, or in a folder that the city doesn’t show.'
@@ -159,6 +208,7 @@ export function inspectProcess(
       result.push(['Memory', formatSize(memory)], ['Threads', formatCount(threads)]);
     }
   }
+  result.push(...inspectActivity(process, processes));
   const uptime = facts.number('load', '', 'uptime');
   if (uptime !== null) {
     result.push(['Running for', formatDuration(Math.max(0, Math.floor(uptime - started)))]);
@@ -167,5 +217,6 @@ export function inspectProcess(
   if (note !== null) {
     result.push(['Note', note]);
   }
+  result.push(...inspectRights(process, processes, facts));
   return result;
 }

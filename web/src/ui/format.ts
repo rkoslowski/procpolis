@@ -106,6 +106,8 @@ export function formatFact(fact: Fact, rate: number | null): string {
   const speed =
     unit === FactUnit.Seconds
       ? `${decimals(rate * 100, 1)}% of the time`
-      : `${decimals(rate, rate < 10 ? 1 : 0)} per second`;
+      : unit === FactUnit.Bytes
+        ? `${formatSize(rate)} per second`
+        : `${decimals(rate, rate < 10 ? 1 : 0)} per second`;
   return `${speed} (${quantity} in total)`;
 }

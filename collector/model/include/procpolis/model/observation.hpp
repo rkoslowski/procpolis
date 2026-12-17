@@ -73,8 +73,12 @@ struct ProcessSighting {
     proto::Usage usage;
     /// Nothing if it was not read in this pass: what the model knows still stands.
     std::optional<proto::ProcessInfo> info;
-    /// The file it runs. Read together with `info`.
+    /// The file it runs, and the process that watches it or 0. Read together with `info`.
     std::optional<FileKey> program;
+    std::uint32_t tracer_pid{};
+    /// Without ID and time, which the model knows. Nothing if it wasn't read in this pass.
+    // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
+    std::optional<proto::ProcessActivity> activity{};
 
     bool operator==(const ProcessSighting&) const = default;
 };
