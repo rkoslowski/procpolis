@@ -26,11 +26,17 @@ function roundUpToPowerOfTwo(n: number): number {
   return 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 }
 
-interface Rect {
-  x: number;
-  z: number;
-  width: number;
-  depth: number;
+export interface Rect {
+  readonly x: number;
+  readonly z: number;
+  readonly width: number;
+  readonly depth: number;
+}
+
+/** A box, given by its corner with the smallest coordinates and its size. */
+export interface Box extends Rect {
+  readonly base: number;
+  readonly height: number;
 }
 
 /**
@@ -40,7 +46,7 @@ interface Rect {
  * Why not the better-known squarified treemap: it sorts by size, so one growing file could move
  * every neighbor.
  */
-function split(
+export function split(
   weights: readonly number[],
   from: number,
   to: number,
@@ -399,38 +405,57 @@ export type Boxes = Pick<
   'x' | 'z' | 'width' | 'depth' | 'base' | 'height' | 'top' | 'children'
 >;
 
-/** Distance along the ray to the box of `row` up to height `top`, or Infinity if it misses. */
-function hitBox(boxes: Boxes, row: number, top: number, { origin, direction }: Ray): number {
-  const x = boxes.x[row] ?? 0;
-  const z = boxes.z[row] ?? 0;
-  const base = boxes.base[row] ?? 0;
+/** Distance along the ray to a box, or Infinity if it misses. */
+export function hitBox(
+  { x, z, width, depth, base, height }: Box,
+  { origin, direction }: Ray,
+): number {
   const x1 = (x - origin.x) / direction.x;
-  const x2 = (x + (boxes.width[row] ?? 0) - origin.x) / direction.x;
+  const x2 = (x + width - origin.x) / direction.x;
   const y1 = (base - origin.y) / direction.y;
-  const y2 = (top - origin.y) / direction.y;
+  const y2 = (base + height - origin.y) / direction.y;
   const z1 = (z - origin.z) / direction.z;
-  const z2 = (z + (boxes.depth[row] ?? 0) - origin.z) / direction.z;
+  const z2 = (z + depth - origin.z) / direction.z;
   const near = Math.max(Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2));
   const far = Math.min(Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2));
   return near <= far && far >= 0 ? Math.max(near, 0) : Infinity;
 }
 
+/** What a ray hits, and how far away it is. */
+export interface Hit {
+  readonly row: number;
+  readonly distance: number;
+}
+
+/** The box of a row, up to its own height or, with `top`, up to the top of everything inside it. */
+export function boxOf(boxes: Boxes, row: number, top?: number): Box {
+  const base = boxes.base[row] ?? 0;
+  return {
+    x: boxes.x[row] ?? 0,
+    z: boxes.z[row] ?? 0,
+    width: boxes.width[row] ?? 0,
+    depth: boxes.depth[row] ?? 0,
+    base,
+    height: top === undefined ? (boxes.height[row] ?? 0) : top - base,
+  };
+}
+
 /**
- * The row of the first building or slab the ray hits, or null.
+ * The first building or slab the ray hits, or null.
  *
  * The treemap doubles as a bounding volume hierarchy: if the ray misses a directory's box, it
  * misses everything inside. That takes microseconds where testing every building takes 30 ms.
  */
-export function pickRow(boxes: Boxes, ray: Ray): number | null {
+export function pickRow(boxes: Boxes, ray: Ray): Hit | null {
   let best = Infinity;
   let found: number | null = null;
   const open = [GROUND];
   for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
     for (const row of boxes.children(dir)) {
-      if (hitBox(boxes, row, boxes.top[row] ?? 0, ray) >= best) {
+      if (hitBox(boxOf(boxes, row, boxes.top[row] ?? 0), ray) >= best) {
         continue;
       }
-      const own = hitBox(boxes, row, (boxes.base[row] ?? 0) + (boxes.height[row] ?? 0), ray);
+      const own = hitBox(boxOf(boxes, row), ray);
       if (own < best) {
         best = own;
         found = row;
@@ -440,5 +465,5 @@ export function pickRow(boxes: Boxes, ray: Ray): number | null {
       }
     }
   }
-  return found;
+  return found === null ? null : { row: found, distance: best };
 }

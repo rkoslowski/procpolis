@@ -1,3 +1,10 @@
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import { displayName } from '../sanitize/name';
+import type { Fact } from '../store/facts';
+
+/** Texts of facts can be long, such as the command line of the kernel. */
+const MAX_TEXT = 1000;
+
 export function formatSize(bytes: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   let value = bytes;
@@ -33,4 +40,69 @@ export function formatTime(milliseconds: number): string {
   }
   // Swedish writes dates in the ISO order.
   return date.toLocaleString('sv');
+}
+
+/** A length of time with its two largest units, such as "3 d 4 h". */
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds.toLocaleString('en', { maximumFractionDigits: 1 })} s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) {
+    return `${formatCount(days)} d ${String(hours % 24)} h`;
+  }
+  return hours > 0
+    ? `${String(hours)} h ${String(minutes % 60)} min`
+    : `${String(minutes)} min ${String(Math.floor(seconds % 60))} s`;
+}
+
+const decimals = (value: number, most: number): string =>
+  value.toLocaleString('en', { maximumFractionDigits: most });
+
+const SYMBOLS: Readonly<Partial<Record<FactUnit, string>>> = {
+  [FactUnit.Percent]: '%',
+  [FactUnit.Celsius]: ' °C',
+  [FactUnit.Rpm]: ' turns per minute',
+  [FactUnit.Volts]: ' V',
+  [FactUnit.Amperes]: ' A',
+  [FactUnit.Watts]: ' W',
+  [FactUnit.WattHours]: ' Wh',
+};
+
+function formatQuantity(value: number, unit: FactUnit): string {
+  switch (unit) {
+    case FactUnit.Bytes:
+      return formatSize(value);
+    case FactUnit.Seconds:
+      return formatDuration(value);
+    case FactUnit.Hertz:
+      return value >= 1e9 ? `${decimals(value / 1e9, 2)} GHz` : `${decimals(value / 1e6, 0)} MHz`;
+    case FactUnit.UnixTime:
+      return formatTime(value * 1000);
+    default:
+      return decimals(value, 2) + (SYMBOLS[unit] ?? '');
+  }
+}
+
+/** A fact with its unit. A counter also needs its rate, or null while that isn't known yet. */
+export function formatFact(fact: Fact, rate: number | null): string {
+  const { value, unit, counter } = fact;
+  if (typeof value === 'string') {
+    return displayName(value, MAX_TEXT);
+  }
+  const quantity = formatQuantity(value, unit);
+  if (!counter) {
+    return quantity;
+  }
+  if (rate === null) {
+    return `${quantity} in total`;
+  }
+  // Seconds per second are a share of the time.
+  const speed =
+    unit === FactUnit.Seconds
+      ? `${decimals(rate * 100, 1)}% of the time`
+      : `${decimals(rate, rate < 10 ? 1 : 0)} per second`;
+  return `${speed} (${quantity} in total)`;
 }

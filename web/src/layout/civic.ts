@@ -1,0 +1,724 @@
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import type { Fact, FactStore } from '../store/facts';
+import {
+  aboutGuard,
+  checkModule,
+  checkOption,
+  checkSetting,
+  checkVulnerability,
+  taintReasons,
+  type Check,
+  type Mark,
+} from '../store/security';
+import { formatFact, formatSize } from '../ui/format';
+
+// Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. What no
+// quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
+// buildings stand is decided in civic-layout.ts. Pure TypeScript, no DOM and no Three.js.
+
+/** A state that has a meaning, or how hot or busy something is, from 0 to 1. */
+export type Shade = Mark | 'quiet' | 'plain' | number;
+
+export interface Building {
+  /** The same for the same thing at every reading. */
+  readonly id: string;
+  /** Untrusted text, like all texts of facts: sanitize before display. */
+  readonly name: string;
+  /** From 0 to 1. Shows an amount. */
+  readonly height: number;
+  /** From 0 to 1: a tank, filled that far. Shows a share. Null for a solid building. */
+  readonly level: number | null;
+  readonly shade: Shade;
+  /** The most important value, for lists. */
+  readonly summary: string;
+  /** One or two sentences for people who don't know the thing. */
+  readonly about: string;
+  readonly facts: readonly GroupedFact[];
+}
+
+export interface GroupedFact extends Fact {
+  readonly group: string;
+}
+
+/** Buildings that belong together. */
+export interface Section {
+  readonly name: string;
+  readonly buildings: readonly Building[];
+  /** How much ground it gets. By default, as much as it has buildings. */
+  readonly weight?: number;
+  /** The buildings stand along the edge of the quarter, as towers of its wall. */
+  readonly isWall?: boolean;
+}
+
+export interface Quarter {
+  readonly name: string;
+  readonly about: string;
+  readonly summary: string;
+  readonly sections: readonly Section[];
+}
+
+const clamp = (value: number): number => Math.min(1, Math.max(0, value));
+
+/** 0 for 0, 1 for `most`, and every factor of ten is the same step. */
+const logarithmic = (value: number, most: number): number =>
+  clamp(Math.log10(1 + Math.max(0, value)) / Math.log10(1 + most));
+
+const percent = (share: number): string => `${(share * 100).toFixed(0)}%`;
+
+const perSecond = (rate: number | null): string =>
+  rate === null
+    ? '…'
+    : `${rate.toLocaleString('en', { maximumFractionDigits: rate < 10 ? 1 : 0 })}/s`;
+
+/** Hands out facts and remembers which ones are taken. */
+class Desk {
+  private readonly taken = new Set<Fact>();
+
+  constructor(readonly store: FactStore) {}
+
+  /** The facts about an item, or only those with the given keys. */
+  take(group: string, item: string, keys?: readonly string[]): GroupedFact[] {
+    const facts = this.store
+      .facts(group, item)
+      .filter((fact) => !this.taken.has(fact) && (keys?.includes(fact.key) ?? true));
+    facts.forEach((fact) => this.taken.add(fact));
+    return facts.map((fact) => ({ ...fact, group }));
+  }
+
+  number(group: string, item: string, key: string): number {
+    return this.store.number(group, item, key) ?? 0;
+  }
+
+  /** What nobody took, by group and item. */
+  rest(): { group: string; item: string; facts: GroupedFact[] }[] {
+    return this.store.names.flatMap((group) =>
+      this.store
+        .items(group)
+        .map((item) => ({ group, item, facts: this.take(group, item) }))
+        .filter(({ facts }) => facts.length > 0),
+    );
+  }
+}
+
+type Draft = Omit<Building, 'level' | 'about' | 'shade'> & Partial<Building>;
+
+const building = (draft: Draft): Building => ({ level: null, about: '', shade: 'plain', ...draft });
+
+/** A building that is nothing but its check. */
+const protection = (
+  group: string,
+  item: string,
+  check: Check | null,
+  summary: string,
+  facts: readonly GroupedFact[],
+): Building =>
+  building({
+    id: `${group}/${item}`,
+    name: item,
+    height: check?.mark === 'weak' ? 0.35 : 0.55,
+    shade: check?.mark ?? 'info',
+    // In words too: a color alone doesn't reach everybody.
+    summary: check?.mark === 'weak' ? `${summary} (could be stronger)` : summary,
+    about: check?.about ?? '',
+    facts,
+  });
+
+const TIMES = ['user', 'nice', 'system', 'idle', 'iowait', 'irq', 'softirq', 'steal'];
+
+/** Which share of the time a processor was doing something, or null before the second reading. */
+function busyShare(store: FactStore, item: string): number | null {
+  const rates = TIMES.map((key) => store.rate('cpu', item, key));
+  if (rates.some((rate) => rate === null)) {
+    return null;
+  }
+  const total = rates.reduce<number>((sum, rate) => sum + (rate ?? 0), 0);
+  // Waiting for a disk counts as idle: the processor could do other work.
+  const idle = (rates[TIMES.indexOf('idle')] ?? 0) + (rates[TIMES.indexOf('iowait')] ?? 0);
+  return total > 0 ? clamp(1 - idle / total) : 0;
+}
+
+// Maps, not objects: names from the stream are looked up, and one of them could be "constructor".
+const WAITING: ReadonlyMap<string, string> = new Map([
+  ['cpu', 'Waiting for a processor'],
+  ['memory', 'Waiting for memory'],
+  ['io', 'Waiting for a disk'],
+  ['irq', 'Held up by interrupts'],
+]);
+
+const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: string]> = new Map<
+  string,
+  readonly [number, Shade, string]
+>([
+  ['running', [1, 'good', 'It is running now.']],
+  ['starts next', [0.75, 'info', 'It will run after the next restart.']],
+  ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
+]);
+
+function powerStation(desk: Desk): Quarter {
+  const { store } = desk;
+  const all = busyShare(store, '');
+  const threads = store
+    .items('cpu')
+    .filter((item) => item !== '')
+    // Threads of one core stand next to each other.
+    .sort((a, b) => desk.number('processors', a, 'core') - desk.number('processors', b, 'core'));
+  const processors = threads.map((item) => {
+    const busy = busyShare(store, item);
+    const facts = [
+      ...desk.take('cpu', item),
+      ...desk.take('processors', item),
+      ...desk.take('interrupts', item),
+    ];
+    const frequency = desk.number('cpu', item, 'frequency');
+    return building({
+      id: `cpu/${item}`,
+      name: item,
+      height: 0.6,
+      level: busy ?? 0,
+      shade: busy ?? 'quiet',
+      summary:
+        (busy === null ? '…' : `${percent(busy)} busy`) +
+        (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
+      about:
+        'One processor, filled as far as it is busy. Two that share a core stand side by side.',
+      facts,
+    });
+  });
+  const load = desk.number('load', '', 'load 1 min');
+  const loadFacts = [
+    ...desk.take('load', ''),
+    ...desk.take('cpu', ''),
+    ...desk.take('processors', ''),
+  ];
+  const loadTower = building({
+    id: 'load/',
+    name: 'Load',
+    height: 0.05 + 0.95 * clamp(load / Math.max(1, 2 * threads.length)),
+    shade: clamp(load / Math.max(1, threads.length)),
+    summary: load.toFixed(2),
+    about:
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait.',
+    facts: loadFacts,
+  });
+  const control = [
+    ...(loadFacts.length > 0 ? [loadTower] : []),
+    ...store.items('pressure').map((item) => {
+      // While an interrupt is handled, nothing else runs, so for them there is only "full".
+      const waited =
+        store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
+      const share = waited / 100;
+      return building({
+        id: `pressure/${item}`,
+        name: WAITING.get(item) ?? item,
+        height: 0.5,
+        level: clamp(share),
+        shade: clamp(share * 2),
+        summary: `${(share * 100).toFixed(1)}% of the time`,
+        about:
+          'The share of time in which at least one program had to wait (some), or all of them at once (full).',
+        facts: desk.take('pressure', item),
+      });
+    }),
+  ];
+  return {
+    name: 'Power station',
+    about: 'The processors.',
+    summary: all === null ? `${String(threads.length)} processors` : `${percent(all)} busy`,
+    sections: [
+      { name: 'Processors', buildings: processors },
+      { name: 'Control room', buildings: control, weight: 5 },
+    ],
+  };
+}
+
+function bellTower(desk: Desk): Quarter {
+  const { store } = desk;
+  const bell = (group: string, item: string, name: string, about: string): Building => {
+    const rate = store.rate(group, item, 'count');
+    return building({
+      id: `${group}/${item}`,
+      name,
+      height: 0.05 + 0.95 * logarithmic(rate ?? 0, 1e5),
+      shade: (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e5) : 'quiet',
+      summary: perSecond(rate),
+      about,
+      facts: desk.take(group, item),
+    });
+  };
+  const lines = store
+    .items('interrupts')
+    .filter((item) => desk.number('interrupts', item, 'count') > 0);
+  const isDevice = (item: string): boolean => /^\d+$/.test(item);
+  const name = (item: string): string => store.text('interrupts', item, 'device') ?? item;
+  return {
+    name: 'Bell tower',
+    about: 'Interrupts: somebody calls a processor away from its work.',
+    summary: perSecond(store.rate('cpu', '', 'interrupts')),
+    sections: [
+      {
+        name: 'Devices',
+        buildings: lines
+          .filter(isDevice)
+          .map((item) =>
+            bell(
+              'interrupts',
+              item,
+              name(item),
+              'A device that rings when it has something to say: a key was pressed, data has arrived.',
+            ),
+          ),
+      },
+      {
+        name: 'Processors',
+        buildings: lines
+          .filter((item) => !isDevice(item))
+          .map((item) =>
+            bell(
+              'interrupts',
+              item,
+              name(item),
+              'Processors ring each other, and their clocks ring them.',
+            ),
+          ),
+      },
+      {
+        name: 'Follow-up work',
+        buildings: store
+          .items('softirqs')
+          .map((item) =>
+            bell(
+              'softirqs',
+              item,
+              item,
+              'Softirqs: work that an interrupt leaves for later, so that the bell can ring again soon.',
+            ),
+          ),
+      },
+    ],
+  };
+}
+
+function reservoir(desk: Desk): Quarter {
+  const { store } = desk;
+  const memory = (key: string): number => desk.number('memory', '', key);
+  const total = Math.max(1, memory('MemTotal'));
+  const used = clamp(1 - memory('MemAvailable') / total);
+  const tank = (name: string, keys: readonly string[], size: number, about: string): Building =>
+    building({
+      id: `memory/${name}`,
+      name,
+      height: 0.6,
+      level: clamp(size / total),
+      shade: 'info',
+      summary: formatSize(size),
+      about,
+      facts: desk.take('memory', '', keys),
+    });
+  const sum = (keys: readonly string[]): number => keys.reduce((all, key) => all + memory(key), 0);
+  const tanks: Building[] = [];
+  if (store.group('memory') !== undefined) {
+    // Without the stacks of the kernel (KernelStack): they are part of VmallocUsed.
+    const kernel = ['Slab', 'PageTables', 'SecPageTables', 'VmallocUsed', 'Percpu'];
+    const huge = ['AnonHugePages', 'ShmemHugePages', 'FileHugePages', 'Hugetlb'];
+    const parts = [
+      tank(
+        'Programs',
+        ['AnonPages'],
+        memory('AnonPages'),
+        'What programs have stored: documents, web pages, images.',
+      ),
+      tank(
+        'Files kept ready',
+        ['Cached', 'Buffers', 'SwapCached', 'Mapped', 'Dirty', 'Writeback'],
+        Math.max(0, memory('Cached') + memory('Buffers') - memory('Shmem')),
+        'Copies of files that were read before. The kernel gives this memory away as soon as a program needs it.',
+      ),
+      tank(
+        'Shared memory',
+        ['Shmem'],
+        memory('Shmem'),
+        'Memory that several programs use together, and files in /tmp and /dev/shm.',
+      ),
+      tank(
+        'Kernel',
+        [...kernel, 'KernelStack', 'KReclaimable', 'SReclaimable', 'SUnreclaim'],
+        sum(kernel),
+        'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread.',
+      ),
+      tank(
+        'Huge pages',
+        [
+          ...huge,
+          'HugePages_Total',
+          'HugePages_Free',
+          'HugePages_Rsvd',
+          'HugePages_Surp',
+          'Hugepagesize',
+          'ShmemPmdMapped',
+          'FilePmdMapped',
+        ],
+        sum(huge),
+        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the other tanks.',
+      ),
+      tank(
+        'Empty',
+        ['MemFree'],
+        memory('MemFree'),
+        'Not used for anything. A healthy system keeps little of it: empty memory is wasted memory.',
+      ),
+    ];
+    tanks.push(
+      building({
+        id: 'memory/all',
+        name: 'Main memory',
+        height: 1,
+        level: used,
+        shade: used,
+        summary: `${percent(used)} of ${formatSize(total)} in use`,
+        about: 'Filled as far as memory is in use and could not be given away at once.',
+        facts: desk.take('memory', ''), // everything that the parts left
+      }),
+      ...parts,
+    );
+  }
+  const swap = store.items('swap').map((item) => {
+    const size = desk.number('swap', item, 'size');
+    const share = clamp(desk.number('swap', item, 'used') / Math.max(1, size));
+    const isZram = item.includes('zram');
+    return building({
+      id: `swap/${item}`,
+      name: item,
+      height: 0.6,
+      level: share,
+      shade: share,
+      summary: `${percent(share)} of ${formatSize(size)} in use`,
+      about: isZram
+        ? 'Swap that isn’t on a disk: what programs haven’t used for a while is compressed and stays in memory.'
+        : 'What programs haven’t used for a while is moved here, to make room in memory.',
+      facts: desk.take('swap', item),
+    });
+  });
+  const PUMPS: readonly (readonly [string, string, readonly string[], string])[] = [
+    ['Read from disks', 'pgpgin', [], 'In KiB.'],
+    ['Written to disks', 'pgpgout', [], 'In KiB.'],
+    ['Back from swap', 'pswpin', [], 'Pages that a program needed again.'],
+    ['Out to swap', 'pswpout', [], 'Pages that had to make room.'],
+    [
+      'Page faults',
+      'pgfault',
+      ['thp_fault_alloc', 'thp_fault_fallback', 'thp_collapse_alloc'],
+      'A program touched memory that wasn’t there yet, and the kernel brought it. Normal, and fast.',
+    ],
+    [
+      'Slow page faults',
+      'pgmajfault',
+      [],
+      'The memory had to be read from a disk, so the program had to wait.',
+    ],
+    [
+      'Cleaning up',
+      'pgsteal_kswapd',
+      ['pgscan_kswapd', 'workingset_refault_anon', 'workingset_refault_file', 'compact_stall'],
+      'The kernel frees memory in the background, before it runs out.',
+    ],
+    [
+      'Cleaning up in a hurry',
+      'pgsteal_direct',
+      ['pgscan_direct'],
+      'Memory ran short, so programs had to free some themselves before they could go on.',
+    ],
+    [
+      'Programs killed',
+      'oom_kill',
+      [],
+      'Nothing else helped: the kernel ended a program to get memory back.',
+    ],
+  ];
+  const pumps = PUMPS.filter(([, key]) => store.number('paging', '', key) !== null).map(
+    ([name, key, others, about]) => {
+      const rate = store.rate('paging', '', key);
+      return building({
+        id: `paging/${key}`,
+        name,
+        height: 0.05 + 0.7 * logarithmic(rate ?? 0, 1e6),
+        shade: (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e6) : 'quiet',
+        summary: perSecond(rate),
+        about,
+        facts: desk.take('paging', '', [key, ...others]),
+      });
+    },
+  );
+  return {
+    name: 'Reservoir',
+    about: 'The memory, and what flows in and out.',
+    summary: `${percent(used)} of ${formatSize(total)} in use`,
+    sections: [
+      { name: 'Memory', buildings: tanks, weight: 12 },
+      { name: 'Swap', buildings: swap, weight: 3 },
+      { name: 'Pumps', buildings: pumps },
+    ],
+  };
+}
+
+/** From here on, a device without a limit of its own counts as hot. */
+const HOT_CELSIUS = 95;
+/** What counts as a lot, per unit of a meter. */
+const LARGE: Readonly<Partial<Record<FactUnit, number>>> = {
+  [FactUnit.Rpm]: 6000,
+  [FactUnit.Watts]: 100,
+  [FactUnit.Volts]: 20,
+  [FactUnit.Amperes]: 5,
+  [FactUnit.Hertz]: 3e9,
+};
+
+function weatherStation(desk: Desk): Quarter {
+  const { store } = desk;
+  const thermometers: Building[] = [];
+  const meters: Building[] = [];
+  let hottest = -Infinity;
+  for (const item of store.items('sensors')) {
+    const main = store.facts('sensors', item).find(({ key }) => key !== 'critical');
+    if (typeof main?.value !== 'number') {
+      continue;
+    }
+    const { value, unit } = main;
+    const facts = desk.take('sensors', item);
+    if (unit === FactUnit.Celsius) {
+      const limit = desk.number('sensors', item, 'critical') || HOT_CELSIUS;
+      hottest = Math.max(hottest, value);
+      thermometers.push(
+        building({
+          id: `sensors/${item}`,
+          name: item,
+          height: 0.05 + 0.95 * clamp(value / 100),
+          // Room temperature is cold, the limit is hot.
+          shade: clamp((value - 20) / (limit - 20)),
+          summary: `${value.toFixed(0)} °C`,
+          about: 'A thermometer in the machine. The closer it is to its limit, the redder it gets.',
+          facts,
+        }),
+      );
+      continue;
+    }
+    const share = clamp(Math.abs(value) / (LARGE[unit] ?? 100));
+    meters.push(
+      building({
+        id: `sensors/${item}`,
+        name: item,
+        height: 0.05 + 0.5 * share,
+        shade: unit === FactUnit.Rpm ? share : 'info',
+        summary: formatFact(main, null),
+        about: unit === FactUnit.Rpm ? 'A fan.' : 'A meter for electricity.',
+        facts,
+      }),
+    );
+  }
+  const supplies = store.items('power').map((item) => {
+    const charge = store.number('power', item, 'charge');
+    const isOn = desk.number('power', item, 'online') > 0;
+    return building({
+      id: `power/${item}`,
+      name: item,
+      height: charge === null ? 0.3 : 0.7,
+      level: charge === null ? null : clamp(charge / 100),
+      shade: charge === null ? (isOn ? 'good' : 'quiet') : charge > 20 ? 'good' : 'weak',
+      summary:
+        charge === null
+          ? isOn
+            ? 'plugged in'
+            : 'not plugged in'
+          : `${charge.toFixed(0)}%, ${(store.text('power', item, 'status') ?? '').toLowerCase()}`,
+      about: charge === null ? 'A socket for power.' : 'A battery, filled as far as it is charged.',
+      facts: desk.take('power', item),
+    });
+  });
+  return {
+    name: 'Weather station',
+    about: 'Temperatures, fans and power.',
+    summary: Number.isFinite(hottest) ? `up to ${hottest.toFixed(0)} °C` : '',
+    sections: [
+      { name: 'Thermometers', buildings: thermometers },
+      { name: 'Meters', buildings: meters },
+      { name: 'Power', buildings: supplies },
+    ],
+  };
+}
+
+function citadel(desk: Desk): Quarter {
+  const { store } = desk;
+  const valueOf = (group: string, item: string, key: string): number | string =>
+    store.number(group, item, key) ?? store.text(group, item, key) ?? '';
+  const wall = store.items('security').map((item) => {
+    const value = valueOf('security', item, 'value');
+    return protection(
+      'security',
+      item,
+      checkSetting(item, value),
+      String(value),
+      desk.take('security', item),
+    );
+  });
+  const guards = store
+    .items('security modules')
+    .map((item) =>
+      protection(
+        'security modules',
+        item,
+        { mark: 'good', about: aboutGuard(item) },
+        `guard number ${String(valueOf('security modules', item, 'position'))}`,
+        desk.take('security modules', item),
+      ),
+    );
+  const shields = store.items('vulnerabilities').map((item) => {
+    const state = valueOf('vulnerabilities', item, 'state');
+    return protection(
+      'vulnerabilities',
+      item,
+      checkVulnerability(state),
+      String(state),
+      desk.take('vulnerabilities', item),
+    );
+  });
+  const options = store.items('kernel config').map((item) => {
+    const value = valueOf('kernel config', item, 'value');
+    return protection(
+      'kernel config',
+      item,
+      checkOption(item, value),
+      String(value),
+      desk.take('kernel config', item),
+    );
+  });
+  const repairs = store
+    .items('livepatches')
+    .map((item) =>
+      protection(
+        'livepatches',
+        item,
+        { mark: 'info', about: 'A repair of the running kernel, without a restart.' },
+        String(valueOf('livepatches', item, 'state')),
+        desk.take('livepatches', item),
+      ),
+    );
+  const modules = [...store.items('modules')].sort().map((item) => {
+    const size = desk.number('modules', item, 'size');
+    const check = checkModule(store.text('modules', item, 'taint'));
+    return building({
+      id: `modules/${item}`,
+      name: item,
+      height: 0.04 + 0.4 * clamp(Math.log2(1 + size / 4096) / 12),
+      // Signed modules are the normal case. Only the others should catch the eye.
+      shade: check.mark === 'good' ? 'plain' : check.mark,
+      summary: formatSize(size) + (check.mark === 'weak' ? ', no valid signature' : ''),
+      about: check.about,
+      facts: desk.take('modules', item),
+    });
+  });
+  const reasons = taintReasons(desk.number('kernel', '', 'taint'));
+  const release = store.text('kernel', '', 'release');
+  const keep =
+    release === null
+      ? []
+      : [
+          building({
+            id: 'kernel/',
+            name: `Linux ${release}`,
+            height: 1,
+            // Not weak: the mark is for those who read reports about errors.
+            shade: reasons.length > 0 ? 'info' : 'good',
+            summary: reasons.length > 0 ? 'tainted' : 'clean',
+            about:
+              'The kernel: the only program that may do everything. All others have to ask it.' +
+              (reasons.length > 0
+                ? ` It is marked as tainted, because ${reasons.join(', and ')}. Its developers then don’t trust reports about errors.`
+                : ''),
+            facts: desk.take('kernel', ''),
+          }),
+        ];
+  const judged = [...wall, ...shields, ...options];
+  const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
+  return {
+    name: 'Citadel',
+    about: 'The kernel, its protection and its modules.',
+    summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
+    sections: [
+      { name: 'Wall', buildings: wall, isWall: true },
+      { name: 'Modules', buildings: modules, weight: 90 },
+      { name: 'Keep', buildings: keep, weight: 40 },
+      { name: 'Build options', buildings: options },
+      { name: 'Guards', buildings: guards, weight: 15 },
+      { name: 'Shields for the processor', buildings: shields },
+      { name: 'Repairs', buildings: repairs },
+    ],
+  };
+}
+
+function shipyard(desk: Desk): Quarter {
+  const { store } = desk;
+  const images = store.items('images').map((item) => {
+    const state = store.text('images', item, 'state') ?? '';
+    const [height, shade, about] = IMAGE_STATES.get(state) ?? [0.5, 'plain', ''];
+    return building({
+      id: `images/${item}`,
+      name: `${store.text('images', item, 'system') ?? ''} ${store.text('images', item, 'version') ?? item}`.trim(),
+      height,
+      shade,
+      summary: state,
+      about: `A complete, read-only image of the system (everything below /usr). ${about}`,
+      facts: desk.take('images', item),
+    });
+  });
+  const entries = store.items('boot entries').map((item) =>
+    building({
+      id: `boot entries/${item}`,
+      name: store.text('boot entries', item, 'title') ?? item,
+      height: 0.2,
+      shade: 'info',
+      summary: 'in the boot menu',
+      about: 'A line in the menu that appears when the computer starts.',
+      facts: desk.take('boot entries', item),
+    }),
+  );
+  return {
+    name: 'Shipyard',
+    about: 'The images of the system, and what the boot menu offers.',
+    summary: images.length === 1 ? '1 image' : `${String(images.length)} images`,
+    sections: [
+      { name: 'Images', buildings: images, weight: 6 },
+      { name: 'Boot menu', buildings: entries, weight: 3 },
+    ],
+  };
+}
+
+/** Facts that nobody has made a plan for. They get a plain building each. */
+function unsorted(desk: Desk): Quarter {
+  const buildings = desk.rest().map(({ group, item, facts }) =>
+    building({
+      id: `unsorted/${group}/${item}`,
+      name: item === '' ? group : `${group}: ${item}`,
+      height: 0.3,
+      summary: facts.length === 1 ? '1 fact' : `${String(facts.length)} facts`,
+      about: 'The collector reports this, but the city has no plan for it yet.',
+      facts,
+    }),
+  );
+  return {
+    name: 'Unsorted',
+    about: 'What has no place of its own yet.',
+    summary: String(buildings.length),
+    sections: [{ name: 'Unsorted', buildings }],
+  };
+}
+
+/** All quarters with at least one building, from west to east. */
+export function planQuarters(store: FactStore): Quarter[] {
+  const desk = new Desk(store);
+  // In this order on purpose: "Unsorted" takes what the others left.
+  return [powerStation, bellTower, citadel, reservoir, weatherStation, shipyard, unsorted]
+    .map((plan) => plan(desk))
+    .map((quarter) => ({
+      ...quarter,
+      sections: quarter.sections.filter(({ buildings }) => buildings.length > 0),
+    }))
+    .filter(({ sections }) => sections.length > 0);
+}

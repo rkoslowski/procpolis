@@ -1,0 +1,422 @@
+#include <procpolis/sources/fact_parsers.hpp>
+
+#include <procpolis/common/parse.hpp>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <ranges>
+#include <system_error>
+#include <utility>
+
+namespace procpolis::sources {
+
+namespace {
+
+constexpr std::size_t kMaxText = 4096;
+constexpr double kBytesPerKib = 1024;
+constexpr double kMicrosPerSecond = 1e6;
+constexpr std::string_view kSpace = " \t";
+
+// std::views::split would do the same, but its pieces are ranges that have to be turned back into a
+// string_view at every use.
+/// Cuts off and returns everything before the first of `separators`, and that one with it.
+std::string_view take_until(std::string_view& rest, std::string_view separators) {
+    const auto end = rest.find_first_of(separators);
+    const auto piece = rest.substr(0, end);
+    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+    return piece;
+}
+
+/// The next word, however many blanks are before it. Empty at the end.
+std::string_view take_word(std::string_view& rest) {
+    rest.remove_prefix(std::min(rest.find_first_not_of(kSpace), rest.size()));
+    return take_until(rest, kSpace);
+}
+
+std::string_view trim(std::string_view text) {
+    const auto first = text.find_first_not_of(" \t\n");
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    return text.substr(first, text.find_last_not_of(" \t\n") - first + 1);
+}
+
+std::optional<double> to_number(std::string_view word) {
+    const auto value = common::parse_decimal<std::uint64_t>(word);
+    return value ? std::optional{static_cast<double>(*value)} : std::nullopt;
+}
+
+/// Calls `use` with every line.
+template <typename Use>
+void each_line(std::string_view text, Use use) {
+    while (!text.empty()) {
+        use(take_until(text, "\n"));
+    }
+}
+
+/// A row of /proc/interrupts or /proc/softirqs: "name: count count … rest".
+struct Row {
+    std::string_view name;
+    std::vector<double> counts;
+    /// What stands behind the counts.
+    std::string_view rest;
+
+    [[nodiscard]] double sum() const { return std::ranges::fold_left(counts, 0.0, std::plus{}); }
+};
+
+Row take_row(std::string_view line, std::size_t columns) {
+    Row row{.name = trim(take_until(line, ":")), .counts = {}, .rest = {}};
+    while (row.counts.size() < columns) {
+        auto ahead = line;
+        const auto count = to_number(take_word(ahead));
+        if (!count) {
+            break;
+        }
+        row.counts.push_back(*count);
+        line = ahead;
+    }
+    row.rest = trim(line);
+    return row;
+}
+
+/// The processors in the header "  CPU0  CPU1 …" as "cpu0", "cpu1". Some can be switched off, so
+/// their numbers may have gaps.
+std::vector<std::string> take_processors(std::string_view& text) {
+    auto header = take_until(text, "\n");
+    std::vector<std::string> names;
+    for (auto word = take_word(header); !word.empty(); word = take_word(header)) {
+        if (word.starts_with("CPU")) {
+            names.push_back(std::format("cpu{}", word.substr(3)));
+        }
+    }
+    return names;
+}
+
+/// Octal escapes such as \040 for a blank, as in /proc/swaps.
+std::string unescape(std::string_view text) {
+    std::string result;
+    while (!text.empty()) {
+        const auto is_octal = [](char c) { return c >= '0' && c <= '7'; };
+        if (text.size() >= 4 && text[0] == '\\' && text[1] <= '3' &&
+            std::ranges::all_of(text.substr(1, 3), is_octal)) {
+            result += static_cast<char>((text[1] - '0') * 64 + (text[2] - '0') * 8 + text[3] - '0');
+            text.remove_prefix(4);
+        } else {
+            result += text.front();
+            text.remove_prefix(1);
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+void FactList::number(std::string_view item, std::string_view key, double value,
+                      proto::FactUnit unit) {
+    entries_.push_back({.item = std::string{item},
+                        .key = std::string{key},
+                        .number = value,
+                        .text = {},
+                        .unit = unit,
+                        .counter = false});
+}
+
+void FactList::counter(std::string_view item, std::string_view key, double value,
+                       proto::FactUnit unit) {
+    number(item, key, value, unit);
+    entries_.back().counter = true;
+}
+
+void FactList::text(std::string_view item, std::string_view key, std::string_view value) {
+    if (value.empty()) {
+        return;
+    }
+    number(item, key, 0);
+    entries_.back().text = value.substr(0, kMaxText);
+}
+
+void parse_meminfo(std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        const auto key = take_until(line, ":");
+        const auto value = to_number(take_word(line));
+        if (!value) {
+            return;
+        }
+        // "kB" in this file has always meant KiB. Without it, the number is a count of pages.
+        if (take_word(line) == "kB") {
+            facts.number("", key, *value * kBytesPerKib, proto::FactUnit::Bytes);
+        } else {
+            facts.number("", key, *value);
+        }
+    });
+}
+
+void parse_vmstat(std::string_view text, FactList& facts) {
+    // clang-format off
+    static constexpr auto kKeys = std::to_array<std::string_view>({
+        "pgpgin", "pgpgout",                  // read from and written to disks, in KiB
+        "pswpin", "pswpout",                  // pages that came from swap and went there
+        "pgfault", "pgmajfault",              // pages a program missed; major: had to come from a disk
+        "pgscan_kswapd", "pgscan_direct",     // looked at for something to free; direct: by a program that had to wait
+        "pgsteal_kswapd", "pgsteal_direct",   // freed
+        "workingset_refault_anon", "workingset_refault_file", // freed too early
+        "oom_kill", "compact_stall", "thp_fault_alloc", "thp_fault_fallback", "thp_collapse_alloc"});
+    // clang-format on
+    each_line(text, [&](std::string_view line) {
+        const auto key = take_word(line);
+        const auto value = to_number(take_word(line));
+        if (value && std::ranges::contains(kKeys, key)) {
+            facts.counter("", key, *value);
+        }
+    });
+}
+
+void parse_stat(std::string_view text, double ticks_per_second, FactList& facts) {
+    static constexpr auto kTimes = std::to_array<std::string_view>(
+        {"user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"});
+    each_line(text, [&](std::string_view line) {
+        const auto name = take_word(line);
+        if (name.starts_with("cpu")) {
+            // The line "cpu" is the sum of the others, so it belongs to no item.
+            const auto item = name == "cpu" ? std::string_view{} : name;
+            for (const auto key : kTimes) {
+                if (const auto ticks = to_number(take_word(line))) {
+                    facts.counter(item, key, *ticks / ticks_per_second, proto::FactUnit::Seconds);
+                }
+            }
+            return;
+        }
+        const auto value = to_number(take_word(line));
+        if (!value) {
+            return;
+        }
+        if (name == "ctxt") {
+            facts.counter("", "context switches", *value);
+        } else if (name == "processes") {
+            facts.counter("", "forks", *value);
+        } else if (name == "intr") {
+            facts.counter("", "interrupts", *value); // the first number is the sum
+        } else if (name == "procs_running") {
+            facts.number("", "running", *value);
+        } else if (name == "procs_blocked") {
+            facts.number("", "waiting for a disk", *value);
+        }
+    });
+}
+
+void parse_loadavg(std::string_view text, FactList& facts) {
+    for (const std::string_view key : {"load 1 min", "load 5 min", "load 15 min"}) {
+        if (const auto load = parse_real(take_word(text))) {
+            facts.number("", key, *load);
+        }
+    }
+    auto tasks = take_word(text); // "running/total"
+    take_until(tasks, "/");
+    if (const auto total = to_number(tasks)) {
+        facts.number("", "threads", *total);
+    }
+}
+
+void parse_pressure(std::string_view resource, std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        const auto kind = take_word(line); // "some" tasks waited, or the "full" set of them
+        for (auto word = take_word(line); !word.empty(); word = take_word(line)) {
+            const auto key = std::format("{} {}", kind, take_until(word, "="));
+            const auto value = parse_real(word);
+            if (!value) {
+                continue;
+            }
+            if (key.ends_with("total")) {
+                facts.counter(resource, key, *value / kMicrosPerSecond, proto::FactUnit::Seconds);
+            } else {
+                facts.number(resource, key, *value, proto::FactUnit::Percent);
+            }
+        }
+    });
+}
+
+void parse_interrupts(std::string_view text, FactList& facts) {
+    const auto processors = take_processors(text);
+    std::vector<double> sums(processors.size());
+    each_line(text, [&](std::string_view line) {
+        const Row row = take_row(line, processors.size());
+        for (const auto& [sum, count] : std::views::zip(sums, row.counts)) {
+            sum += count;
+        }
+        const double total = row.sum();
+        if (total == 0) {
+            return; // most sources never ring
+        }
+        facts.counter(row.name, "count", total);
+        auto rest = row.rest;
+        if (!common::parse_decimal<std::uint32_t>(row.name)) {
+            facts.text(row.name, "device", rest); // "LOC: … Local timer interrupts"
+            return;
+        }
+        // "1: … IR-IO-APIC 1-edge i8042": the chip, how the line works, who listens.
+        take_word(rest);
+        take_word(rest);
+        facts.text(row.name, "device", trim(rest));
+    });
+    for (const auto& [name, sum] : std::views::zip(processors, sums)) {
+        facts.counter(name, "interrupts", sum);
+    }
+}
+
+void parse_softirqs(std::string_view text, FactList& facts) {
+    const auto processors = take_processors(text);
+    each_line(text, [&](std::string_view line) {
+        const Row row = take_row(line, processors.size());
+        if (!row.counts.empty()) {
+            facts.counter(row.name, "count", row.sum());
+        }
+    });
+}
+
+void parse_swaps(std::string_view text, FactList& facts) {
+    take_until(text, "\n"); // the header
+    each_line(text, [&](std::string_view line) {
+        const auto name = unescape(take_word(line));
+        const auto type = take_word(line);
+        const auto size = to_number(take_word(line));
+        const auto used = to_number(take_word(line));
+        if (!size || !used) {
+            return;
+        }
+        facts.text(name, "type", type);
+        facts.number(name, "size", *size * kBytesPerKib, proto::FactUnit::Bytes);
+        facts.number(name, "used", *used * kBytesPerKib, proto::FactUnit::Bytes);
+        if (const auto priority = parse_real(take_word(line))) { // negative unless someone chose it
+            facts.number(name, "priority", *priority);
+        }
+    });
+}
+
+void parse_modules(std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        const auto name = take_word(line);
+        const auto size = to_number(take_word(line));
+        const auto users = to_number(take_word(line));
+        if (!size || !users) {
+            return;
+        }
+        facts.number(name, "size", *size, proto::FactUnit::Bytes);
+        facts.number(name, "users", *users);
+        auto used_by = take_word(line); // "uas,usb_storage," or "-"
+        if (used_by.ends_with(',')) {
+            used_by.remove_suffix(1);
+        }
+        facts.text(name, "used by", used_by == "-" ? std::string_view{} : used_by);
+        facts.text(name, "state", take_word(line));
+        take_word(line);              // the address, which is 0 without privileges
+        auto taint = take_word(line); // "(OE)", only if the module taints the kernel
+        if (taint.starts_with('(') && taint.ends_with(')')) {
+            facts.text(name, "taint", taint.substr(1, taint.size() - 2));
+        }
+    });
+}
+
+void parse_kernel_config(std::string_view text, FactList& facts) {
+    static constexpr auto kOptions = std::to_array<std::string_view>({
+        "BPF_LSM",
+        "CFI",
+        "CFI_CLANG",
+        "DEBUG_INFO_BTF",
+        "FORTIFY_SOURCE",
+        "HARDENED_USERCOPY",
+        "HZ",
+        "INIT_ON_ALLOC_DEFAULT_ON",
+        "INIT_ON_FREE_DEFAULT_ON",
+        "IO_URING",
+        "LIVEPATCH",
+        "MODULE_SIG",
+        "MODULE_SIG_FORCE",
+        "PREEMPT_DYNAMIC",
+        "RANDOMIZE_BASE",
+        "RANDOMIZE_MEMORY",
+        "RUST",
+        "SCHED_CLASS_EXT",
+        "SECURITY_LANDLOCK",
+        "SECURITY_LOCKDOWN_LSM",
+        "SECURITY_SELINUX",
+        "SLAB_FREELIST_HARDENED",
+        "SLAB_FREELIST_RANDOM",
+        "STACKPROTECTOR_STRONG",
+        "STRICT_KERNEL_RWX",
+        "STRICT_MODULE_RWX",
+        "VMAP_STACK",
+    });
+    static_assert(std::ranges::is_sorted(kOptions));
+    each_line(text, [&](std::string_view line) {
+        // "CONFIG_RUST=y", or "# CONFIG_RUST is not set".
+        const bool is_off = line.starts_with("# ") && line.ends_with(" is not set");
+        if (is_off) {
+            line.remove_prefix(2);
+        }
+        constexpr std::string_view kPrefix = "CONFIG_";
+        if (!line.starts_with(kPrefix)) {
+            return;
+        }
+        line.remove_prefix(kPrefix.size());
+        const auto option = take_until(line, is_off ? " " : "=");
+        if (std::ranges::binary_search(kOptions, option)) {
+            facts.text(option, "value", is_off ? "n" : line);
+        }
+    });
+}
+
+std::optional<double> parse_real(std::string_view text) {
+    double value{};
+    const char* const first = text.data();
+    const char* const last = std::next(first, std::ssize(text));
+    const auto [end, error] = std::from_chars(first, last, value, std::chars_format::fixed);
+    // from_chars takes "inf" and "nan" for numbers.
+    if (error != std::errc{} || end != last || !std::isfinite(value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+std::string_view chosen_word(std::string_view text) {
+    const auto open = text.find('[');
+    const auto close = text.find(']', std::min(open, text.size()));
+    if (close == std::string_view::npos) {
+        return trim(text);
+    }
+    return text.substr(open + 1, close - open - 1);
+}
+
+std::string_view value_of(std::string_view text, std::string_view key, char separator) {
+    std::string_view found;
+    each_line(text, [&](std::string_view line) {
+        if (found.empty() && line.size() > key.size() && line.starts_with(key) &&
+            line[key.size()] == separator) {
+            found = trim(line.substr(key.size() + 1));
+        }
+    });
+    if (found.size() >= 2 && (found.front() == '"' || found.front() == '\'') &&
+        found.back() == found.front()) {
+        found = found.substr(1, found.size() - 2);
+    }
+    return found;
+}
+
+std::string_view kernel_parameter(std::string_view cmdline, std::string_view name) {
+    cmdline = trim(cmdline);
+    for (auto word = take_word(cmdline); !word.empty(); word = take_word(cmdline)) {
+        if (word.size() > name.size() && word.starts_with(name) && word[name.size()] == '=') {
+            return word.substr(name.size() + 1);
+        }
+    }
+    return {};
+}
+
+} // namespace procpolis::sources

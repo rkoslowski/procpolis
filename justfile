@@ -67,10 +67,10 @@ record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".p
 inspect *args: (build "release" "procpolis-inspect")
     build/release/tools/procpolis-inspect {{ args }}
 
-# After a change of the schema or the canonical text: write the expected state of the test recording again
+# After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
-    build/release/tools/procpolis-inspect --canonical tests/fixtures/small.ppr > tests/fixtures/small.txt
-    git diff --stat tests/fixtures/small.txt
+    for name in small facts; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
+    git diff --stat tests/fixtures
 
 # Format C++ and web sources in place
 fmt:
@@ -103,6 +103,10 @@ web-test: gen
 fuzz target="client_message" seconds="60": (build "fuzz" ("fuzz_" + target))
     mkdir -p build/fuzz/corpus/{{ target }}
     {{ in_box }} build/fuzz/tests/fuzz_{{ target }} -max_total_time={{ seconds }} -max_len=16384 build/fuzz/corpus/{{ target }} tests/fixtures
+
+# Run every fuzz target, one after the other
+fuzz-all seconds="60":
+    for target in tests/fuzz/*.cpp; do just fuzz "$(basename "$target" .cpp)" {{ seconds }}; done
 
 # flatc and the flatbuffers npm runtime must share a major version (ADR 0004)
 check-versions:

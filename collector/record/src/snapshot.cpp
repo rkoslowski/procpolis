@@ -33,8 +33,8 @@ std::string whole(double value) {
     return std::format("{:.0f}", value);
 }
 
-/// Seconds with nine decimals, cut off, not rounded.
-std::string seconds(double value) {
+/// Any other number, with nine decimals, cut off, not rounded.
+std::string decimal(double value) {
     const double size = std::abs(value);
     const double whole_part = std::floor(size);
     return std::format("{}{:.0f}.{:09.0f}", value < 0 ? "-" : "", whole_part,
@@ -57,7 +57,7 @@ std::string line(const proto::FsEntity& entity) {
         "mtime={} inode={} {}",
         entity.id, entity.parent, std::to_underlying(meta.kind), meta.mode,
         std::to_underlying(meta.attrs), meta.uid, meta.gid, meta.links, whole(meta.size),
-        whole(meta.allocated), seconds(meta.mtime), whole(meta.inode), quote(entity.name));
+        whole(meta.allocated), decimal(meta.mtime), whole(meta.inode), quote(entity.name));
     if (!meta.target.empty()) {
         result += " -> " + quote(meta.target);
     }
@@ -68,6 +68,13 @@ std::string line(const proto::FsEntity& entity) {
     return result += '\n';
 }
 
+std::string line(const proto::Facts& group, const proto::FactEntry& fact) {
+    return std::format("fact {} {} {} {} unit={} counter={:d}\n", quote(group.name),
+                       quote(fact.item), quote(fact.key),
+                       fact.text.empty() ? decimal(fact.number) : quote(fact.text),
+                       std::to_underlying(fact.unit), fact.counter);
+}
+
 } // namespace
 
 void write_canonical(Snapshot snapshot, const std::function<void(std::string_view)>& sink) {
@@ -75,6 +82,13 @@ void write_canonical(Snapshot snapshot, const std::function<void(std::string_vie
                      snapshot.coverage.unwatched));
     for (const proto::MountEntry& mount : snapshot.mounts) {
         sink(line(mount));
+    }
+    for (const proto::Facts& group : snapshot.facts) {
+        sink(std::format("facts {} read={} count={}\n", quote(group.name), group.read_ns,
+                         group.entries.size()));
+        for (const proto::FactEntry& fact : group.entries) {
+            sink(line(group, fact));
+        }
     }
     std::ranges::sort(snapshot.entities, {}, &proto::FsEntity::id);
     for (const proto::FsEntity& entity : snapshot.entities) {

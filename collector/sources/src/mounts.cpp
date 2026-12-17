@@ -122,25 +122,6 @@ void add_usage(proto::MountEntry& mount) {
     mount.available = static_cast<double>(usage.f_bavail) * unit;
 }
 
-common::Result<std::string> read_all(const char* path) {
-    const common::UniqueFd fd{::open(path, O_RDONLY | O_CLOEXEC)};
-    if (!fd) {
-        return common::fail_errno();
-    }
-    std::string text;
-    std::array<char, std::size_t{16} * 1024> buffer{};
-    for (;;) {
-        const ssize_t count = ::read(fd.get(), buffer.data(), buffer.size());
-        if (count < 0) {
-            return common::fail_errno();
-        }
-        if (count == 0) {
-            return text;
-        }
-        text.append(buffer.data(), static_cast<std::size_t>(count));
-    }
-}
-
 } // namespace
 
 std::vector<proto::MountEntry> parse_mountinfo(std::string_view text) {
@@ -163,7 +144,8 @@ MountSource::MountSource(Sink sink)
 }
 
 void MountSource::read() {
-    const auto text = read_all(kMountInfo);
+    const common::UniqueFd file{::open(kMountInfo, O_RDONLY | O_CLOEXEC)};
+    const auto text = file ? read_all(file.get()) : common::fail_errno();
     if (!text) {
         common::log_error("cannot read the mount table: {}", text.error().message());
         return;

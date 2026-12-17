@@ -34,7 +34,7 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 | `just record` / `just inspect <file>` | `just run` that also records to `recordings/`; check a recording |
 | `just golden-update` | Rewrite `tests/fixtures/small.txt` after a schema change (never `small.ppr`) |
 | `just fmt` / `just lint` | Format; run clang-tidy, ESLint and tsc |
-| `just fuzz <target> <seconds>` | Run a libFuzzer target from `tests/fuzz/` |
+| `just fuzz <target> <seconds>` / `just fuzz-all <seconds>` | Run one libFuzzer target from `tests/fuzz/`, or each of them |
 | `just spike-priv` | M0 spike: privileged dev path via `systemd-run` (host, sudo) |
 | `just ci` | The CI steps, locally |
 

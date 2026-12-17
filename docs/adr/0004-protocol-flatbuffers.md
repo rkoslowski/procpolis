@@ -1,7 +1,7 @@
 # 4. Protocol: FlatBuffers with column batches
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. Facts are detailed in [ADR 0015](0015-facts.md)
 
 ## Context
 

@@ -1,0 +1,65 @@
+import { expect, it } from 'vitest';
+
+import { planQuarters } from '../layout/civic';
+import { placeQuarters } from '../layout/civic-layout';
+import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import { FactStore, type Fact } from '../store/facts';
+import { facts } from '../store/testing';
+import { formatDuration, formatFact } from './format';
+import { inspectPlace, neighbors, quarterList } from './places';
+
+const fact = (value: number | string, unit: FactUnit, counter = false): Fact => ({
+  item: '',
+  key: '',
+  value,
+  unit,
+  counter,
+});
+
+it('writes facts with their unit', () => {
+  expect(formatFact(fact(1536, FactUnit.Bytes), null)).toBe('1.5 KiB');
+  expect(formatFact(fact(3.2e9, FactUnit.Hertz), null)).toBe('3.2 GHz');
+  expect(formatFact(fact(41.85, FactUnit.Celsius), null)).toBe('41.85 °C');
+  expect(formatFact(fact(1e300, FactUnit.UnixTime), null)).toBe('unknown');
+  expect(formatFact(fact('a‮b', FactUnit.None), null)).not.toContain('‮');
+});
+
+it('writes counters as rates', () => {
+  expect(formatFact(fact(5000, FactUnit.None, true), null)).toBe('5,000 in total');
+  expect(formatFact(fact(5000, FactUnit.None, true), 2.25)).toBe('2.3 per second (5,000 in total)');
+  expect(formatFact(fact(90, FactUnit.Seconds, true), 0.5)).toBe(
+    '50% of the time (1 min 30 s in total)',
+  );
+});
+
+it('writes durations with two units', () => {
+  expect(formatDuration(1.25)).toBe('1.3 s');
+  expect(formatDuration(3600 * 5 + 60)).toBe('5 h 1 min');
+  expect(formatDuration(86400 * 3 + 3600 * 4)).toBe('3 d 4 h');
+});
+
+it('leads from the index to a quarter, to a building, and back', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('security', { SELinux: { value: 'enforcing' }, lockdown: { value: 'none' } }),
+    facts('modules', { 'evil‮name': { size: 4096 } }),
+  ]);
+  const plan = placeQuarters(planQuarters(store));
+  const index = quarterList(plan);
+  expect(index.map(({ name }) => name)).toEqual(['Citadel']);
+
+  const at = (id: string | null | undefined) => {
+    const place = plan.places.find((p) => p.id === id);
+    if (place === undefined) {
+      throw new Error('no such place');
+    }
+    return place;
+  };
+  const inside = neighbors(plan, at(index[0]?.id));
+  expect(inside.map(({ name }) => name)).toEqual(['lockdown', 'SELinux', 'evil⟨U+202E⟩name']);
+  expect(inside[0]?.detail).toBe('none (could be stronger)');
+
+  const lockdown = at(inside[0]?.id);
+  expect(inspectPlace(lockdown, store)).toContainEqual(['Value', 'none']);
+  expect(neighbors(plan, lockdown)).toEqual(index);
+});

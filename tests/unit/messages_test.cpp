@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <random>
 #include <span>
@@ -164,7 +165,7 @@ TEST_CASE("An empty world still gives a complete keyframe") {
 }
 
 TEST_CASE("encode_delta carries changes, deletes and coverage, and no keyframe flag") {
-    proto::FsDelta delta;
+    proto::Delta delta;
     delta.deleted = {3, 4};
     auto encoded = proto::encode_delta(9, delta);
     auto message = proto::decode(bytes(encoded), kLarge);
@@ -205,7 +206,7 @@ TEST_CASE("The mount table travels in keyframes and deltas") {
                                                  .free = 2e11,
                                                  .available = 1e11,
                                                  .fs_read_only = true}};
-    proto::FsDelta delta;
+    proto::Delta delta;
     delta.mounts = mounts;
     const auto chunks = proto::encode_keyframe(1, {}, {}, mounts);
     REQUIRE(chunks.size() == 2);
@@ -254,7 +255,7 @@ TEST_CASE("read_frame returns what encode_delta was given") {
     };
     for (std::uint64_t round = 0; round < 200; ++round) {
         std::vector<std::string> names(pick(6)); // often none
-        proto::FsDelta delta;
+        proto::Delta delta;
         for (auto& name : names) {
             name = random_text();
             proto::FsMeta meta{.kind = proto::EntityKind{static_cast<std::uint8_t>(pick(3))},
@@ -299,6 +300,21 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                              .free = static_cast<double>(rng()),
                              .available = static_cast<double>(rng()),
                              .fs_read_only = pick(2) == 0}};
+        }
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            proto::Facts facts{.name = std::to_string(i), .read_ns = rng(), .entries = {}};
+            for (std::uint32_t n = pick(5); n > 0; --n) {
+                // Often the same item as before, which is then written only once.
+                facts.entries.push_back(
+                    {.item = pick(2) == 0 || facts.entries.empty() ? random_text()
+                                                                   : facts.entries.back().item,
+                     .key = std::to_string(pick(5)),
+                     .number = static_cast<double>(rng()) / 3,
+                     .text = pick(2) == 0 ? random_text() : "",
+                     .unit = proto::FactUnit{static_cast<std::uint8_t>(pick(11))},
+                     .counter = pick(2) == 0});
+            }
+            delta.facts.push_back(std::move(facts));
         }
         const auto encoded = proto::encode_delta(round, delta);
         const auto content = content_of(encoded);
@@ -377,6 +393,22 @@ TEST_CASE("read_frame rejects columns that don't fit together") {
     CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 8}; }));   // not all bytes
     CHECK(rejected([](Columns& c) { c.name_offsets = {}; }));          // present, but empty
     CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
+}
+
+TEST_CASE("read_frame rejects facts whose number is none") {
+    const auto is_accepted = [](double number) {
+        proto::Delta delta;
+        delta.facts = {{.name = "g",
+                        .read_ns = 1,
+                        .entries = {{.item = "", .key = "k", .number = number, .text = ""}}}};
+        const auto encoded = proto::encode_delta(1, delta);
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    CHECK(is_accepted(-1.5));
+    CHECK_FALSE(is_accepted(std::numeric_limits<double>::quiet_NaN()));
+    CHECK_FALSE(is_accepted(std::numeric_limits<double>::infinity()));
 }
 
 TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets through") {

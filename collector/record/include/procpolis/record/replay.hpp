@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -66,8 +67,9 @@ private:
         boost::unordered_flat_map<std::uint32_t, Known> entities;
         proto::Coverage coverage;
         std::vector<proto::MountEntry> mounts;
+        std::map<std::string, proto::Facts> facts;
 
-        void apply(proto::FsDelta delta);
+        void apply(proto::Delta delta);
         bool operator==(const State&) const = default;
     };
 

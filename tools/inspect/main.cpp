@@ -46,8 +46,13 @@ void print_report(const Outcome& outcome, std::size_t file_bytes) {
     std::println("keyframes     {}", seen.keyframes);
     std::println("live frames   {} ({} entities created or changed, {} deleted)", seen.live_frames,
                  seen.changed, seen.deleted);
-    std::println("final state   {} files and folders, {} mounts", outcome.state.entities.size(),
-                 outcome.state.mounts.size());
+    std::size_t facts = 0;
+    for (const proto::Facts& group : outcome.state.facts) {
+        facts += group.entries.size();
+    }
+    std::println("final state   {} files and folders, {} mounts, {} facts in {} groups",
+                 outcome.state.entities.size(), outcome.state.mounts.size(), facts,
+                 outcome.state.facts.size());
     std::println("state         {:016x}", record::state_hash(outcome.state));
     if (seen.gaps > 0) {
         std::println("gaps          {}: the disk was too slow, so changes are missing", seen.gaps);

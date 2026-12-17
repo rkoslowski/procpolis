@@ -37,9 +37,28 @@ void World::apply(Batch batch) {
         mounts_ = std::move(*batch.mounts);
         mounts_changed_ = true;
     }
+    for (proto::Facts& facts : batch.facts) {
+        apply(std::move(facts));
+    }
     // Only now, after the whole batch: an entity without a name in the middle of it may just be
     // moving.
     delete_orphans();
+}
+
+void World::apply(proto::Facts facts) {
+    const auto place = std::ranges::lower_bound(facts_, facts.name, {}, &proto::Facts::name);
+    const bool known = place != facts_.end() && place->name == facts.name;
+    // Counters that stand still are news too: their rate has dropped to zero.
+    const bool counts = std::ranges::any_of(facts.entries, &proto::FactEntry::counter);
+    if (known && !counts && place->entries == facts.entries) {
+        return;
+    }
+    dirty_facts_.insert(facts.name);
+    if (known) {
+        *place = std::move(facts);
+    } else {
+        facts_.insert(place, std::move(facts));
+    }
 }
 
 void World::apply(Listing listing) {
@@ -225,8 +244,8 @@ std::vector<proto::FsEntity> World::entities() const {
     return result;
 }
 
-proto::FsDelta World::take_delta() {
-    proto::FsDelta delta;
+proto::Delta World::take_delta() {
+    proto::Delta delta;
     delta.changed.reserve(dirty_.size());
     for (const Row row : dirty_) {
         Entity& entity = entities_[row];
@@ -245,6 +264,12 @@ proto::FsDelta World::take_delta() {
     if (std::exchange(mounts_changed_, false)) {
         delta.mounts = mounts_;
     }
+    for (const proto::Facts& facts : facts_) {
+        if (dirty_facts_.contains(facts.name)) {
+            delta.facts.push_back(facts);
+        }
+    }
+    dirty_facts_.clear();
     return delta;
 }
 

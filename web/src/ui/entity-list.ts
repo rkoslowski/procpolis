@@ -1,24 +1,24 @@
 /** One line of an EntityList. All texts must already have gone through sanitize/displayName. */
-export interface ListItem {
-  /** The entity to go to on a click, or null if it is gone. */
-  readonly id: number | null;
+export interface ListItem<Id = number> {
+  /** What to go to on a click, or null if it is gone. */
+  readonly id: Id | null;
   readonly name: string;
   /** A second, smaller line. */
   readonly detail: string;
 }
 
-/** A list of files and folders to click on. */
-export class EntityList {
+/** A list to click on: files and folders by their number, places by their text. */
+export class EntityList<Id = number> {
   private readonly rows: {
     button: HTMLButtonElement;
     name: HTMLElement;
     detail: HTMLElement;
-    id: number | null;
+    id: Id | null;
   }[] = [];
 
   constructor(
     private readonly container: HTMLElement,
-    private readonly onPick: (id: number) => void,
+    private readonly onPick: (id: Id) => void,
   ) {}
 
   /** Nothing moves while the pointer is on the list, or a click would hit the wrong line. */
@@ -26,7 +26,7 @@ export class EntityList {
     return this.container.matches(':hover');
   }
 
-  show(items: readonly ListItem[]): void {
+  show(items: readonly ListItem<Id>[]): void {
     while (this.rows.length < items.length) {
       this.addRow();
     }

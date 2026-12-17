@@ -9,6 +9,8 @@ target_compile_options(procpolis_test_support INTERFACE
 
 add_executable(procpolis_unit_tests
     unit/capabilities_test.cpp
+    unit/fact_parsers_test.cpp
+    unit/facts_test.cpp
     unit/files_test.cpp
     unit/fs_source_test.cpp
     unit/golden_test.cpp
@@ -51,6 +53,7 @@ if(PROCPOLIS_FUZZ)
     endfunction()
     procpolis_fuzz_target(capabilities procpolis::sources)
     procpolis_fuzz_target(client_message procpolis::proto)
+    procpolis_fuzz_target(facts procpolis::sources)
     procpolis_fuzz_target(inotify_events procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)

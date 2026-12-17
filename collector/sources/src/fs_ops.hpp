@@ -25,6 +25,10 @@ struct Stat {
 /// The names in an open directory, without "." and "..".
 [[nodiscard]] common::Result<std::vector<std::string>> read_names(int fd);
 
+/// Everything that is left to read. Files in /proc and /sys don't know their size, so this reads
+/// until there is nothing more. Fails with EFBIG beyond a size that none of them has.
+[[nodiscard]] common::Result<std::string> read_all(int fd);
+
 /// Metadata of `name` in the directory `dir_fd`, or of `dir_fd` itself if `name` is empty.
 [[nodiscard]] common::Result<Stat> read_stat(int dir_fd, const std::string& name);
 

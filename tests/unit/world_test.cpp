@@ -227,6 +227,37 @@ TEST_CASE("World reports a new mount table once, and only if it is different") {
     CHECK(world.has_changes());
 }
 
+TEST_CASE("World passes facts on if they changed or if they count something") {
+    model::World world;
+    std::uint64_t now = 0;
+    const auto report = [&](std::string name, double number, bool counter) {
+        model::Batch batch;
+        batch.facts = {
+            {.name = std::move(name),
+             .read_ns = ++now,
+             .entries = {
+                 {.item = "", .key = "k", .number = number, .text = "", .counter = counter}}}};
+        world.apply(std::move(batch));
+    };
+    report("memory", 1, false);
+    report("cpu", 5, true);
+    auto delta = world.take_delta();
+    REQUIRE(delta.facts.size() == 2);
+    CHECK(delta.facts == world.facts());
+    CHECK(delta.facts[0].name == "cpu"); // sorted
+
+    report("memory", 1, false); // nothing new
+    CHECK_FALSE(world.has_changes());
+    report("cpu", 5, true); // stands still, so its rate is zero now
+    delta = world.take_delta();
+    REQUIRE(delta.facts.size() == 1);
+    CHECK(delta.facts[0].read_ns == now);
+    report("memory", 2, false);
+    report("memory", 1, false); // back to what clients know, which is harmless to repeat
+    CHECK(world.take_delta().facts.size() == 1);
+    CHECK_FALSE(world.has_changes());
+}
+
 TEST_CASE("An observation that changes nothing produces no delta") {
     auto world = world_with({file("a", 2, 5)});
     (void)world.take_delta();

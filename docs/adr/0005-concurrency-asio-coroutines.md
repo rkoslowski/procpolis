@@ -1,7 +1,8 @@
 # 5. Concurrency: Asio/Beast with C++20 coroutines and a single-writer model
 
 - Date: 2026-12-15
-- Status: Accepted. Threads for filesystem scans and inotify amended by [ADR 0013](0013-live-filesystem-source.md)
+- Status: Accepted. Threads for filesystem scans and inotify amended by [ADR 0013](0013-live-filesystem-source.md),
+  threads for facts added by [ADR 0015](0015-facts.md)
 
 ## Context
 

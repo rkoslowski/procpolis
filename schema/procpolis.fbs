@@ -155,6 +155,47 @@ table Mount {
   fs_read_only: bool;
 }
 
+/// How to show `Fact.number`.
+enum FactUnit : ubyte {
+  /// A plain number.
+  None = 0,
+  Bytes = 1,
+  Percent = 2,
+  Seconds = 3,
+  Hertz = 4,
+  Celsius = 5,
+  Rpm = 6,
+  Volts = 7,
+  Amperes = 8,
+  Watts = 9,
+  WattHours = 10,
+  /// Seconds since the Unix epoch: a point in time.
+  UnixTime = 11,
+}
+
+/// One thing that is true about the system, other than its files (ADR 0015).
+table Fact {
+  /// What it is about, if the group is about several things: a processor, a module, a sensor. Raw bytes.
+  item: [ubyte];
+  /// What it says. The kernel's own word where there is one, such as "MemAvailable".
+  key: string;
+  /// The value, if `text` is missing. Never infinite and never NaN.
+  number: double;
+  /// The value, as raw bytes.
+  text: [ubyte];
+  unit: FactUnit;
+  /// The number only ever grows, and how fast it does is what matters.
+  counter: bool;
+}
+
+/// Everything one reader found at one moment. Replaces the group with the same name.
+table FactGroup {
+  name: string;
+  /// CLOCK_MONOTONIC when it was read, in nanoseconds. Two readings of a counter give its rate.
+  read_ns: ulong;
+  facts: [Fact];
+}
+
 /// One model tick (ADR 0003).
 table Frame {
   tick: ulong;
@@ -173,6 +214,8 @@ table Frame {
   fs_coverage: FsCoverage;
   /// The complete mount table. Present in keyframes and when it changed.
   mounts: [Mount];
+  /// Groups that are new or different. A keyframe has all of them.
+  facts: [FactGroup];
 }
 
 union Body {

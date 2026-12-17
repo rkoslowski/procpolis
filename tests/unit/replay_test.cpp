@@ -28,8 +28,10 @@ std::string canonical(Snapshot snapshot) {
 }
 
 std::string canonical(const model::World& world) {
-    return canonical(
-        {.entities = world.entities(), .coverage = world.coverage(), .mounts = world.mounts()});
+    return canonical({.entities = world.entities(),
+                      .coverage = world.coverage(),
+                      .mounts = world.mounts(),
+                      .facts = world.facts()});
 }
 
 void append(proto::Bytes& file, const proto::Bytes& message) {
@@ -51,8 +53,8 @@ proto::FsEntity entity(std::uint32_t id, std::uint32_t parent, std::string_view 
     return {.id = id, .parent = parent, .meta = {}, .name = name};
 }
 
-proto::FsDelta change(proto::FsEntity changed) {
-    proto::FsDelta delta;
+proto::Delta change(proto::FsEntity changed) {
+    proto::Delta delta;
     delta.changed.push_back(std::move(changed));
     return delta;
 }
@@ -67,7 +69,7 @@ struct Tape {
         }
         return *this;
     }
-    Tape& live(std::uint64_t tick, const proto::FsDelta& delta) {
+    Tape& live(std::uint64_t tick, const proto::Delta& delta) {
         append(file, proto::encode_delta(tick, delta));
         return *this;
     }
@@ -236,8 +238,8 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     Tape tape;
     std::uint64_t tick = 0;
     const auto keyframe = [&] {
-        for (const auto& chunk :
-             proto::encode_keyframe(tick, world.entities(), world.coverage(), world.mounts())) {
+        for (const auto& chunk : proto::encode_keyframe(tick, world.entities(), world.coverage(),
+                                                        world.mounts(), world.facts())) {
             append(tape.file, chunk);
         }
     };
@@ -269,6 +271,22 @@ TEST_CASE("Replaying a recording gives the state of the model") {
                              .source = "",
                              .options = "",
                              .free = static_cast<double>(pick(100))}};
+        }
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            // Few names and values, so that groups come again, the same or different.
+            proto::Facts facts{.name = std::string(1, static_cast<char>('a' + pick(4))),
+                               .read_ns = rng(),
+                               .entries = {}};
+            for (std::uint32_t n = pick(3); n > 0; --n) {
+                facts.entries.push_back(
+                    {.item = std::string(pick(2), 'i'),
+                     .key = std::string(1, static_cast<char>('a' + pick(3))),
+                     .number = pick(3) / 4.0,
+                     .text = std::string(pick(2), 't'),
+                     .unit = proto::FactUnit{static_cast<std::uint8_t>(pick(3))},
+                     .counter = pick(4) == 0});
+            }
+            batch.facts.push_back(std::move(facts));
         }
         world.apply(std::move(batch));
         if (world.has_changes() && pick(3) == 0) {

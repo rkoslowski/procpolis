@@ -231,7 +231,7 @@ describe('pickRow', () => {
         },
       };
       const found = pickRow(layout, ray);
-      expect(found).toBe(pickRow(flat, ray));
+      expect(found).toEqual(pickRow(flat, ray));
       hits += found === null ? 0 : 1;
     }
     expect(hits).toBeGreaterThan(1000);

@@ -5,9 +5,11 @@
 #include <procpolis/record/snapshot.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -15,11 +17,12 @@
 #include <utility>
 #include <vector>
 
-// tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. The web
-// app reads the same two files (web/src/store/recording.test.ts), so both sides have to agree.
+// tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state, and
+// facts.ppr and facts.txt are the same for facts. The web app reads the same files
+// (web/src/store/recording.test.ts), so both sides have to agree.
 //
-// When the schema grows, do NOT generate small.ppr again: it proves that older recordings stay
-// readable. Only small.txt changes then, through `just golden-update`.
+// When the schema grows, do NOT generate a recording again: the old ones prove that older
+// recordings stay readable. Only the texts change then, through `just golden-update`.
 
 namespace model = procpolis::model;
 namespace proto = procpolis::proto;
@@ -41,8 +44,8 @@ public:
     model::World& world() { return world_; }
 
     void keyframe() {
-        for (const auto& chunk :
-             proto::encode_keyframe(tick_, world_.entities(), world_.coverage(), world_.mounts())) {
+        for (const auto& chunk : proto::encode_keyframe(tick_, world_.entities(), world_.coverage(),
+                                                        world_.mounts(), world_.facts())) {
             write(chunk);
         }
     }
@@ -202,6 +205,53 @@ void record_small_world(const std::filesystem::path& path) {
     studio.live();
 }
 
+proto::FactEntry number(std::string item, std::string key, double value, proto::FactUnit unit = {},
+                        bool counter = false) {
+    return {.item = std::move(item),
+            .key = std::move(key),
+            .number = value,
+            .text = {},
+            .unit = unit,
+            .counter = counter};
+}
+
+proto::FactEntry text(std::string item, std::string key, std::string value) {
+    return {.item = std::move(item), .key = std::move(key), .text = std::move(value)};
+}
+
+void record_small_facts(const std::filesystem::path& path) {
+    Studio studio{path};
+    const auto report = [&](std::vector<proto::Facts> facts) {
+        model::Batch batch;
+        batch.facts = std::move(facts);
+        studio.world().apply(std::move(batch));
+    };
+    studio.keyframe(); // before the first facts
+    report(
+        {{.name = "cpu",
+          .read_ns = 18'000'000'000'000'000'001U, // more than a double can tell apart
+          .entries = {number("cpu0", "idle", 1234.56, proto::FactUnit::Seconds, true),
+                      number("cpu0", "frequency", 3.2e9, proto::FactUnit::Hertz),
+                      number("cpu1", "idle", 9007199254740991, proto::FactUnit::Seconds, true)}},
+         {.name = "power",
+          .read_ns = 5,
+          .entries = {text("AC", "type", "Mains"), text("BAT \xff\xfe", "status", "Not\ncharging"),
+                      number("BAT \xff\xfe", "draw", -7.25, proto::FactUnit::Watts)}},
+         {.name = "kernel", .read_ns = 6, .entries = {text("", "cmdline", "quiet \xe2\x98\x83")}}});
+    studio.live();
+    // A thing that is gone, and a group in which nothing is left.
+    report({{.name = "power", .read_ns = 7, .entries = {text("AC", "type", "")}},
+            {.name = "kernel", .read_ns = 8, .entries = {}}});
+    studio.live();
+    studio.keyframe(); // due: it has to agree with everything above
+    report({{.name = "sensors",
+             .read_ns = 9,
+             .entries = {number("nvme \xff\xfe", "", 38.85, proto::FactUnit::Celsius),
+                         number("nvme \xff\xfe", "below zero", -7.25),
+                         text("\xe2\x98\x83", "line\nbreak", "\x1b[31m cut \xe2\x98")}}});
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -209,8 +259,16 @@ std::string read_text(const std::filesystem::path& path) {
 
 } // namespace
 
-TEST_CASE("The golden recording ends in the golden state") {
-    const auto file = procpolis::common::MappedFile::open(fixture("small.ppr"));
+TEST_CASE("The golden recordings end in the golden states") {
+    struct Golden {
+        std::string_view name;
+        record::Summary expected;
+    };
+    const auto golden = GENERATE(Golden{"small", {.live_frames = 5, .keyframes = 3, .gaps = 1}},
+                                 Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}});
+    CAPTURE(golden.name);
+    const auto file =
+        procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
     REQUIRE(file.has_value());
     record::RecordingReader reader{file->bytes()};
     record::Replay replay;
@@ -218,16 +276,19 @@ TEST_CASE("The golden recording ends in the golden state") {
         REQUIRE(replay.apply(*message).has_value());
     }
     CHECK(reader.rest().empty());
-    CHECK(replay.summary().keyframes == 3);
-    CHECK(replay.summary().live_frames == 5);
-    CHECK(replay.summary().gaps == 1);
+    CHECK(replay.summary().keyframes == golden.expected.keyframes);
+    CHECK(replay.summary().live_frames == golden.expected.live_frames);
+    CHECK(replay.summary().gaps == golden.expected.gaps);
     CHECK(replay.summary().contradictions == 0);
     std::string text;
     record::write_canonical(replay.snapshot(), [&](std::string_view line) { text += line; });
-    CHECK(text == read_text(fixture("small.txt")));
+    CHECK(text == read_text(fixture(std::format("{}.txt", golden.name))));
 }
 
-// Hidden: only runs when it is named. See the note at the top before you do.
-TEST_CASE("Record the golden recording again", "[.][record-golden]") {
+// Hidden: only run when they are named. See the note at the top before you do.
+TEST_CASE("Record small.ppr again", "[.][record-golden-small]") {
     record_small_world(fixture("small.ppr"));
+}
+TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
+    record_small_facts(fixture("facts.ppr"));
 }
