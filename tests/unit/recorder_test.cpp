@@ -12,6 +12,7 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -52,7 +53,8 @@ public:
     proto::Snapshot finish() {
         recorder_.finish();
         record_thread_.join();
-        model_loop_.stop();
+        // After what is still queued: a recording that failed didn't wait for the model.
+        asio::post(model_loop_, [this] { model_loop_.stop(); });
         model_thread_.join();
         return stream_.world().snapshot();
     }
