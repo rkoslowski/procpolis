@@ -36,6 +36,15 @@ the kernel. Four observations shape the design:
   into recordings that only their owner can read, never into a log. Sharing a recording needs the redaction tool (M6).
 - **A thread of their own**, so that neither a slow sensor nor a large scan delays the processes.
 
+**Added on 2026-12-17**, with the rights and activities of processes:
+
+- **Rights travel with `Process`**, because they hardly ever change. **What a process has done and has open is a third
+  table, `Activity`**: disk traffic, context switches, open files by kind, shared memory, names of threads. It costs
+  far more to read than `stat`, so it is read every five seconds at most, and only for those that have used a processor
+  since. Each carries the time of its own reading, so that the browser can compute rates.
+- **Who has used nothing for five seconds is looked at every two seconds**, until that changes. That is most of them.
+- **Hidden is not zero.** What the sensor may not see is missing in the message, and the browser says so.
+
 ## Alternatives considered
 
 - **Processes as facts**: no new tables, but 600 processes with 15 values each would be sent twice a second, and a fact
@@ -50,6 +59,8 @@ the kernel. Four observations shape the design:
 
 - Two open descriptors per process. The server raises its limit anyway (ADR 0013).
 - Programs that run for less than half a second are mostly missed until M4.
-- The server needs 1.4% of one processor when idle, instead of 0.3%.
+- Measured on 2026-12-17 with 574 processes, 161 control groups and 347,000 files, on a desktop in use: the sensor needs 2.1%
+  of one processor and the server 0.2%. Reading processes takes 0.9%, their activities 0.5%, control groups 0.4%, other
+  facts 0.3%. The goal was less than 2%. The first thing to give up would be looking at open files every five seconds.
 - The collector reads the memory of other processes for their command lines. A process that is stuck in the kernel
   can block that, as it blocks `ps`. Only the thread for processes would wait.

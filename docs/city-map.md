@@ -19,10 +19,12 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | Processes whose program isn’t in the city | Guest house | One square each for containers and other folders, for those hidden from us, and for deleted programs | M3 |
 | Cgroups, systemd units, users | Town hall | Plates inside plates like the real hierarchy, one building per group; a click leads to its members | M3 |
 | Namespaces, containers, sandboxes | Town hall | Who shares a sandbox with whom | M3, later |
+| Terminals, shared memory (memfd), file locks | Town hall | One building per terminal, shared piece and locked file; a click leads to the processes | M3 |
+| Rights, state and disk use of processes | The inhabitants | Colors: safety, user, state, disk use. Everything else is in the inspector | M3 |
 | System calls | Gates in the wall of the citadel | How often each one opens | M4 |
 | Program starts and exits | Flashes from the citadel to the program | A build becomes a storm | M4 |
 | Interfaces, sockets | City gates and the roads to them | Traffic; gates that are open to the world glow | M5 |
-| Pipes, Unix sockets, shared memory | Roads and tunnels between inhabitants | Who talks to whom | M5, later |
+| Pipes, Unix sockets | Roads and tunnels between inhabitants | Who talks to whom | M5, later |
 | Unit states, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |
 | Devices, GPU, storage health | Harbor | One dock per device | later |
 
