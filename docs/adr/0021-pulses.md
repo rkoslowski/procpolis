@@ -62,4 +62,7 @@ same as one in which nobody can see it.
 - In a virtual machine with 250 processes, 26 programs per second raise the cost of the sensor from 0.73% to 0.99% of one
   processor, and that of the server from 0.09% to 0.33%. In a storm of 1,000 programs per second, nothing was lost, and
   the sensor used 1%.
+- A build of Procpolis itself (92 steps, 14 at a time), counted by the kernel's own tracing at the same time: 375 programs
+  started, and 375 are in the recording. Played to a browser in a city of 74,000 files, every frame was drawn
+  in time (60 per second), also with several hundred programs per second.
 - Recordings grow with it: a storm of 6,000 programs takes about 0.9 MB.
