@@ -13,6 +13,7 @@ import {
 } from '../store/security';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { roomFor } from './civic-layout';
+import { gates } from './gates';
 import type { Crowd } from './people';
 import {
   building,
@@ -582,6 +583,7 @@ function citadel(desk: Desk, crowd: Crowd): Quarter {
     summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
     sections: [
       { name: 'Wall', buildings: wall, isWall: true },
+      gates(desk),
       { name: 'Modules', buildings: modules, weight: 90 },
       { name: 'Keep', buildings: keep, weight: 40 },
       { name: 'Build options', buildings: options },

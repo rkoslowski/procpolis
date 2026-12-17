@@ -274,3 +274,45 @@ describe('placeQuarters', () => {
     }
   });
 });
+
+describe('the gates of the citadel', () => {
+  const calls = (mmap: number, read: number, readNs: bigint) =>
+    facts('system calls', { memory: { mmap }, data: { read, write: 0 } }, readNs);
+  const protection = facts('security', { lockdown: { value: 'none' }, yama: { value: 1 } });
+
+  it('are not there if nobody counts', () => {
+    const ids = buildingsOf(planQuarters(storeWith(protection))).map(({ id }) => id);
+    expect(ids.filter((id) => id.startsWith('system calls/'))).toEqual([]);
+  });
+
+  it('get wider with the calls per second, and stay apart from the towers', () => {
+    const store = storeWith(protection, calls(0, 0, 0n), calls(100, 10_000, 1_000_000_000n));
+    const { places } = placeQuarters(planQuarters(store));
+    const boxOf = (id: string): Box => {
+      const place = places.find((candidate) => candidate.id === id);
+      if (place === undefined) {
+        throw new Error(`no ${id}`);
+      }
+      return place.box;
+    };
+    expect(find(store, 'system calls/data').summary).toBe('10,000/s');
+    const [closed, some, many] = ['rights', 'memory', 'data'].map(
+      (kind) => boxOf(`system calls/${kind}`).width,
+    );
+    expect(closed).toBeGreaterThan(0);
+    expect(some).toBeGreaterThan(closed ?? 1);
+    expect(many).toBeGreaterThan(some ?? 1);
+
+    const onWall = places.filter(({ section, building }) => section?.isWall && building !== null);
+    for (const [i, { box: a }] of onWall.entries()) {
+      for (const { box: b } of onWall.slice(i + 1)) {
+        const apart =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.z + a.depth <= b.z ||
+          b.z + b.depth <= a.z;
+        expect(apart).toBe(true);
+      }
+    }
+  });
+});
