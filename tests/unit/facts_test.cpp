@@ -4,9 +4,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -280,4 +283,48 @@ TEST_CASE("read_control_groups ends, however many groups somebody makes") {
         system.write(std::format("sys/fs/cgroup/{}/pids.current", i), "1\n");
     }
     CHECK(system.read("control groups").size() == 1999); // and the root, which has no number here
+}
+
+TEST_CASE("parse_lock reads lines of /proc/locks and rejects others") {
+    const auto lock = sources::parse_lock("3: -> POSIX  ADVISORY  WRITE 4711 00:24:104560 0 EOF");
+    REQUIRE(lock.has_value());
+    if (lock) {
+        CHECK(lock->kind == "POSIX");
+        CHECK(lock->waits);
+        CHECK(lock->writes);
+        CHECK(lock->pid == 4711);
+        CHECK(lock->device == "00:24");
+        CHECK(lock->inode == 104560);
+    }
+    const auto nobodys = sources::parse_lock("1: OFDLCK ADVISORY  READ -1 00:06:1036 0 EOF");
+    CHECK((nobodys && !nobodys->pid && !nobodys->writes && !nobodys->waits));
+    for (const std::string_view line :
+         {"", "1:", "1: POSIX ADVISORY WRITE x 00:24:1 0 EOF", "1: POSIX ADVISORY WRITE 1 00:24",
+          "1: POSIX ADVISORY WRITE 1 00:24:x 0", "1: POSIX ADVISORY UNLCK 1 00:24:1 0 EOF",
+          "1: ->"}) {
+        CHECK_FALSE(sources::parse_lock(line).has_value());
+    }
+}
+
+TEST_CASE("read_file_locks finds the file behind a lock among those that its owner has open") {
+    const FakeSystem system;
+    system.write("data/a b.db", "x");
+    const auto file = system.path("data/a b.db");
+    struct stat info{};
+    REQUIRE(::stat(file.c_str(), &info) == 0);
+    system.link("proc/7/fd/3", file.string());
+    system.link("proc/7/fd/4", "socket:[1]"); // leads nowhere
+    const auto line = [&](std::string_view start, std::uint64_t inode) {
+        return std::format("{} 00:24:{} 0 EOF\n", start, inode);
+    };
+    system.write("proc/locks", line("1: POSIX ADVISORY WRITE 7", info.st_ino) +
+                                   line("2: POSIX ADVISORY WRITE 7", info.st_ino) + // another part
+                                   line("2: -> POSIX ADVISORY WRITE 8", 5) +
+                                   line("3: FLOCK ADVISORY READ 77", 5) +
+                                   line("4: OFDLCK ADVISORY READ -1", 6));
+    const auto path = file.string();
+    CHECK(system.read("file locks") ==
+          Lines{path + "|kind|POSIX", path + "|locked for writing by|7",
+                "inode 5 on 00:24|kind|FLOCK", "inode 5 on 00:24|locked for reading by|77",
+                "inode 5 on 00:24|waiting|8", "inode 6 on 00:24|kind|OFDLCK"});
 }

@@ -429,4 +429,33 @@ std::string_view kernel_parameter(std::string_view cmdline, std::string_view nam
     return {};
 }
 
+std::optional<FileLock> parse_lock(std::string_view line) {
+    // "3: POSIX  ADVISORY  WRITE 4711 00:24:104560 0 EOF". Who waits has "->" after the number.
+    (void)take_word(line);
+    FileLock lock;
+    lock.kind = take_word(line);
+    if (lock.kind == "->") {
+        lock.waits = true;
+        lock.kind = take_word(line);
+    }
+    (void)take_word(line); // ADVISORY, or whether a lease is being taken back
+    const auto access = take_word(line);
+    lock.writes = access == "WRITE";
+    const auto pid = take_word(line);
+    lock.pid = common::parse_decimal<std::uint32_t>(pid);
+    const auto file = take_word(line);
+    const auto colon = file.rfind(':');
+    if (file.find(':') == colon || (!lock.pid && pid != "-1") ||
+        (!lock.writes && access != "READ")) {
+        return std::nullopt;
+    }
+    const auto inode = common::parse_decimal<std::uint64_t>(file.substr(colon + 1));
+    if (!inode) {
+        return std::nullopt;
+    }
+    lock.device = file.substr(0, colon);
+    lock.inode = *inode;
+    return lock;
+}
+
 } // namespace procpolis::sources

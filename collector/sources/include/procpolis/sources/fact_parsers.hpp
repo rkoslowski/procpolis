@@ -2,6 +2,7 @@
 
 #include <procpolis/proto/messages.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -79,6 +80,18 @@ void parse_modules(std::string_view text, FactList& facts);
 
 /// The kernel's build configuration: those options that the citadel shows.
 void parse_kernel_config(std::string_view text, FactList& facts);
+
+/// One line of /proc/locks: somebody holds a lock on a file, or waits for one.
+struct FileLock {
+    std::string_view kind; ///< POSIX, FLOCK, OFDLCK, LEASE, ...
+    bool writes{};         ///< Nobody else may have one at the same time.
+    bool waits{};
+    /// Nothing for locks that belong to an open file and not to a process.
+    std::optional<std::uint32_t> pid;
+    std::string_view device; ///< Two hexadecimal numbers, "00:24".
+    std::uint64_t inode{};
+};
+[[nodiscard]] std::optional<FileLock> parse_lock(std::string_view line);
 
 /// A number that may have a sign and a fraction, such as "-12.34". Never infinite, never NaN.
 [[nodiscard]] std::optional<double> parse_real(std::string_view text);

@@ -7,6 +7,7 @@ add_library(procpolis_sources
     src/group_facts.cpp
     src/inotify.cpp
     src/kernel_facts.cpp
+    src/lock_facts.cpp
     src/mounts.cpp
     src/process_parsers.cpp
     src/processes.cpp
