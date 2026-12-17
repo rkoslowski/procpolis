@@ -89,6 +89,24 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
         process.program ? &program : nullptr, process.tracer_pid, activity);
 }
 
+Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& pulses) {
+    const auto starts =
+        create_tables(fbb, pulses.starts, [](auto& builder, const model::ProgramStart& start) {
+            const auto program = to_wire(start.program.value_or(model::FileKey{}));
+            return wire::CreateProgramStart(builder, start.program ? &program : nullptr,
+                                            proto::create_optional_bytes(builder, start.path),
+                                            start.parent_pid);
+        });
+    const auto exits =
+        create_tables(fbb, pulses.exits, [](auto& builder, const model::ProcessExit& exit) {
+            const auto program = to_wire(exit.program.value_or(model::FileKey{}));
+            return wire::CreateProcessExit(builder, exit.program ? &program : nullptr,
+                                           proto::create_optional_bytes(builder, exit.path),
+                                           exit.pid, exit.status, exit.lasted);
+        });
+    return wire::CreatePulses(fbb, starts, exits, pulses.lost);
+}
+
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
     wire::FinishSizePrefixedMessageBuffer(fbb, wire::CreateMessage(fbb, type, body));
     const auto span = fbb.GetBufferSpan();
@@ -232,6 +250,33 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
     return process;
 }
 
+std::optional<model::FileKey> read_program(const wire::FileKey* key) {
+    return key == nullptr ? std::nullopt : std::optional{from_wire(key)};
+}
+
+bool read_pulses(const wire::Pulses& table, model::Pulses& pulses) {
+    pulses.lost = table.lost();
+    return read_tables(table.starts(), pulses.starts,
+                       [](const wire::ProgramStart& start) {
+                           return std::optional{model::ProgramStart{
+                               .program = read_program(start.program()),
+                               .path = std::string{proto::read_bytes(start.path())},
+                               .parent_pid = start.parent_pid()}};
+                       }) &&
+           read_tables(table.exits(), pulses.exits,
+                       [](const wire::ProcessExit& exit) -> std::optional<model::ProcessExit> {
+                           if (!std::isfinite(exit.lasted())) {
+                               return std::nullopt;
+                           }
+                           return model::ProcessExit{
+                               .program = read_program(exit.program()),
+                               .path = std::string{proto::read_bytes(exit.path())},
+                               .pid = exit.pid(),
+                               .status = exit.status(),
+                               .lasted = exit.lasted()};
+                       });
+}
+
 std::optional<model::Batch> read_batch(const wire::Batch& table) {
     model::Batch batch;
     if (!read_tables(table.roots(), batch.roots, read_entry) ||
@@ -249,10 +294,16 @@ std::optional<model::Batch> read_batch(const wire::Batch& table) {
         });
     }
     if (const wire::ProcessPass* pass = table.processes()) {
-        batch.processes = {.read_ns = pass->read_ns(), .processes = {}};
+        batch.processes = {.read_ns = pass->read_ns(), .processes = {}, .partial = pass->partial()};
         if (!read_tables(pass->processes(), batch.processes->processes, read_process)) {
             return std::nullopt;
         }
+        if (pass->gone() != nullptr) {
+            batch.processes->gone.assign(pass->gone()->begin(), pass->gone()->end());
+        }
+    }
+    if (table.pulses() != nullptr && !read_pulses(*table.pulses(), batch.pulses)) {
+        return std::nullopt;
     }
     return batch;
 }
@@ -285,10 +336,14 @@ proto::Bytes encode(const model::Batch& batch) {
     Offset<wire::ProcessPass> processes;
     if (batch.processes) {
         const auto tables = create_tables(fbb, batch.processes->processes, create_process);
-        processes = wire::CreateProcessPass(fbb, batch.processes->read_ns, tables);
+        const auto& gone = batch.processes->gone;
+        processes =
+            wire::CreateProcessPass(fbb, batch.processes->read_ns, tables, batch.processes->partial,
+                                    gone.empty() ? 0 : fbb.CreateVector(gone));
     }
-    const auto table =
-        wire::CreateBatch(fbb, roots, sightings, listings, coverage, mounts, facts, processes);
+    const auto pulses = batch.pulses == model::Pulses{} ? 0 : create_pulses(fbb, batch.pulses);
+    const auto table = wire::CreateBatch(fbb, roots, sightings, listings, coverage, mounts, facts,
+                                         processes, pulses);
     return finish(fbb, wire::Body::Batch, table.Union());
 }
 

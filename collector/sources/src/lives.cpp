@@ -125,6 +125,9 @@ std::expected<LifeWatch, std::string> LifeWatch::load() {
 }
 
 void LifeWatch::turn(bool on) {
+    // What is left from the last time is no news any more.
+    while (on && !read(std::chrono::milliseconds{0}).value_or({}).empty()) {
+    }
     // Memory that the program in the kernel reads at the same time.
     std::atomic_ref{program_->bss->watching}.store(on ? 1 : 0, std::memory_order_relaxed);
 }

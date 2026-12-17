@@ -40,6 +40,7 @@ void World::apply(Batch batch) {
     for (proto::Facts& facts : batch.facts) {
         apply(std::move(facts));
     }
+    apply(std::move(batch.pulses)); // before the processes: the ones that ended are still there
     if (batch.processes) {
         apply(std::move(*batch.processes));
     }
@@ -64,12 +65,52 @@ void World::apply(proto::Facts facts) {
     }
 }
 
-void World::apply(ProcessPass pass) {
-    const auto end = [&](const Process& process) {
-        if (process.announced) {
-            ended_.push_back(process.entity.id);
-        }
+void World::apply(Pulses pulses) {
+    happened_.lost += pulses.lost;
+    const auto is_full = [&] {
+        const bool full = happened_.starts.size() + happened_.ends.size() >= kMaxPulses;
+        happened_.lost += full ? 1 : 0;
+        return full;
     };
+    const auto id_of_file = [&](const std::optional<FileKey>& key) {
+        const auto file = key ? row_by_key_.find(*key) : row_by_key_.end();
+        return file == row_by_key_.end() ? 0 : entities_[file->second].id;
+    };
+    const auto id_of_process = [&](std::uint32_t pid) {
+        const auto process = process_by_pid_.find(pid);
+        return process == process_by_pid_.end() ? 0 : process->second.entity.id;
+    };
+    for (ProgramStart& start : pulses.starts) {
+        if (!is_full()) {
+            const auto program = id_of_file(start.program);
+            happened_.starts.push_back({.program = program,
+                                        .path = program == 0 ? std::move(start.path) : "",
+                                        .parent = id_of_process(start.parent_pid)});
+        }
+    }
+    for (ProcessExit& exit : pulses.exits) {
+        if (!is_full()) {
+            const auto program = id_of_file(exit.program);
+            happened_.ends.push_back({.program = program,
+                                      .path = program == 0 ? std::move(exit.path) : "",
+                                      .process = id_of_process(exit.pid),
+                                      .status = exit.status,
+                                      .lasted = exit.lasted});
+        }
+    }
+}
+
+void World::end(const Process& process) {
+    if (process.announced) {
+        ended_.push_back(process.entity.id);
+        processes_changed_ = true;
+    }
+}
+
+void World::apply(ProcessPass pass) {
+    if (pass.partial && !usage_ns_) {
+        return; // the first pass finds them anyway
+    }
     for (ProcessSighting& sighting : pass.processes) {
         auto known = process_by_pid_.find(sighting.pid);
         if (known != process_by_pid_.end() && known->second.entity.started != sighting.started) {
@@ -86,12 +127,11 @@ void World::apply(ProcessPass pass) {
             known->second.entity.pid = sighting.pid;
             known->second.entity.started = sighting.started;
             known->second.dirty = true;
-            known->second.usage_dirty = true;
         }
         Process& process = known->second;
-        process.seen = true;
+        process.seen = !pass.partial;
         process.parent_pid = sighting.parent_pid;
-        if (process.usage != sighting.usage) {
+        if (!pass.partial && process.usage != sighting.usage) {
             process.usage = sighting.usage;
             process.usage_dirty = true;
         }
@@ -109,6 +149,16 @@ void World::apply(ProcessPass pass) {
             process.activity->read_ns = pass.read_ns;
             process.activity_dirty = true;
         }
+    }
+    if (pass.partial) {
+        for (const std::uint32_t pid : pass.gone) {
+            if (const auto known = process_by_pid_.find(pid); known != process_by_pid_.end()) {
+                end(known->second);
+                process_by_pid_.erase(known);
+            }
+        }
+        processes_changed_ |= !pass.processes.empty();
+        return;
     }
     boost::unordered::erase_if(process_by_pid_, [&](auto& item) {
         const bool gone = !std::exchange(item.second.seen, false);
@@ -335,7 +385,9 @@ proto::Snapshot World::snapshot() const {
             entity.parent = links.parent;
             entity.program = links.program;
             entity.tracer = links.tracer;
-            usage.entries.push_back({.id = entity.id, .usage = process.usage});
+            if (process.usage) {
+                usage.entries.push_back({.id = entity.id, .usage = *process.usage});
+            }
             if (process.activity) {
                 result.activities.push_back(*process.activity);
             }
@@ -371,10 +423,12 @@ proto::Delta World::take_delta() {
     }
     dirty_facts_.clear();
     take_processes(delta);
+    delta.happened = std::exchange(happened_, {});
     return delta;
 }
 
 void World::take_processes(proto::Delta& delta) {
+    processes_changed_ = false;
     if (std::exchange(usage_changed_, false)) {
         delta.usage.emplace(proto::UsagePass{.read_ns = usage_ns_.value_or(0), .entries = {}});
     }
@@ -391,9 +445,9 @@ void World::take_processes(proto::Delta& delta) {
             entity.tracer = links.tracer;
             delta.processes.push_back(entity);
         }
-        if (process.usage_dirty && delta.usage) {
+        if (process.usage && process.usage_dirty && delta.usage) {
             process.usage_dirty = false;
-            delta.usage->entries.push_back({.id = entity.id, .usage = process.usage});
+            delta.usage->entries.push_back({.id = entity.id, .usage = *process.usage});
         }
         if (process.activity && std::exchange(process.activity_dirty, false)) {
             delta.activities.push_back(*process.activity);

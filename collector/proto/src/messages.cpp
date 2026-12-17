@@ -91,6 +91,7 @@ struct Parts {
     std::span<const std::uint32_t> ended{};
     const UsagePass* usage{};
     std::span<const ProcessActivity> activities{};
+    const Happened* happened{};
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -197,6 +198,21 @@ create_ids(flatbuffers::FlatBufferBuilder& fbb, std::span<const std::uint32_t> i
     return ids.empty() ? 0 : fbb.CreateVector(ids.data(), ids.size());
 }
 
+flatbuffers::Offset<Pulses> create_pulses(flatbuffers::FlatBufferBuilder& fbb,
+                                          const Happened& happened) {
+    const auto starts =
+        create_tables(fbb, std::span{happened.starts}, [](auto& builder, const Start& start) {
+            return CreateProgramStart(builder, start.program,
+                                      create_optional_bytes(builder, start.path), start.parent);
+        });
+    const auto ends =
+        create_tables(fbb, std::span{happened.ends}, [](auto& builder, const End& end) {
+            return CreateProcessExit(builder, end.program, create_optional_bytes(builder, end.path),
+                                     end.process, end.status, end.lasted);
+        });
+    return CreatePulses(fbb, starts, ends, happened.lost);
+}
+
 Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
     std::size_t bytes = kFrameOverhead;
     for (const FsEntity& entity : parts.entities) {
@@ -219,9 +235,12 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
     const auto stats = parts.usage == nullptr ? flatbuffers::Offset<ProcessStats>{}
                                               : create_stats(fbb, *parts.usage);
     const auto activities = create_tables(fbb, parts.activities, create_activity);
+    const auto pulses = parts.happened == nullptr || parts.happened->empty()
+                            ? flatbuffers::Offset<Pulses>{}
+                            : create_pulses(fbb, *parts.happened);
     const auto frame =
         CreateFrame(fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates,
-                    deletes, coverage, mounts, facts, processes, ends, stats, activities);
+                    deletes, coverage, mounts, facts, processes, ends, stats, activities, pulses);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
@@ -303,7 +322,8 @@ Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
          .processes = delta.processes,
          .ended = delta.ended,
          .usage = delta.usage ? &*delta.usage : nullptr,
-         .activities = delta.activities});
+         .activities = delta.activities,
+         .happened = &delta.happened});
 }
 
 std::string_view to_string(DecodeError error) noexcept {

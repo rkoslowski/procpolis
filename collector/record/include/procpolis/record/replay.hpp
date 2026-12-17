@@ -33,6 +33,10 @@ struct Summary {
     /// Entities that live frames created or changed, and those they deleted.
     std::size_t changed{};
     std::size_t deleted{};
+    /// What happened to processes in the meantime, and how much more there was.
+    std::size_t starts{};
+    std::size_t ends{};
+    std::size_t lost{};
     /// Keyframes that jump over ticks, because the recorder had fallen behind.
     std::size_t gaps{};
     /// Keyframes that contradict the state built from the frames before them. Always a bug.

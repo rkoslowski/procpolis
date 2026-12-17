@@ -23,6 +23,9 @@ namespace procpolis::model {
 /// Not thread-safe on purpose. One thread owns it, so it needs no locks (ADR 0005).
 class World {
 public:
+    /// More than this many starts and ends between two frames are only counted.
+    static constexpr std::size_t kMaxPulses = 1000;
+
     /// Applies observations. Those about a directory the model doesn't know are ignored, because
     /// the directory vanished in the meantime.
     void apply(Batch batch);
@@ -35,7 +38,7 @@ public:
 
     [[nodiscard]] bool has_changes() const noexcept {
         return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_ ||
-               !dirty_facts_.empty() || usage_changed_;
+               !dirty_facts_.empty() || usage_changed_ || processes_changed_ || !happened_.empty();
     }
 
     /// Everything that changed since the last call. The names point into the model, as above.
@@ -75,7 +78,8 @@ private:
         std::uint32_t parent_pid{};
         std::optional<FileKey> program;
         std::uint32_t tracer_pid{};
-        proto::Usage usage;
+        /// Nothing until it was in a complete pass.
+        std::optional<proto::Usage> usage;
         bool dirty{false};
         bool usage_dirty{false};
         std::optional<proto::ProcessActivity> activity;
@@ -92,7 +96,10 @@ private:
 
     void apply(Listing listing);
     void apply(proto::Facts facts);
+    void apply(Pulses pulses);
     void apply(ProcessPass pass);
+    /// What was known about a process that has ended or changed its PID's owner.
+    void end(const Process& process);
     /// The entities that a process refers to right now. Looked up each time instead of kept up to
     /// date: for some hundred processes that takes microseconds, and it can't become stale when a
     /// file is replaced or a parent ends.
@@ -133,6 +140,9 @@ private:
     /// When the latest pass began. Nothing before the first one.
     std::optional<std::uint64_t> usage_ns_;
     bool usage_changed_{false};
+    /// Something is different that only a partial pass noticed.
+    bool processes_changed_{false};
+    proto::Happened happened_;
 };
 
 } // namespace procpolis::model

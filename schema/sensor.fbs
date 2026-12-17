@@ -98,6 +98,28 @@ table ProcessSighting {
 table ProcessPass {
   read_ns: ulong;
   processes: [ProcessSighting];
+  partial: bool;
+  gone: [uint];
+}
+
+table ProgramStart {
+  program: FileKey;
+  path: [ubyte];
+  parent_pid: uint;
+}
+
+table ProcessExit {
+  program: FileKey;
+  path: [ubyte];
+  pid: uint;
+  status: int;
+  lasted: double;
+}
+
+table Pulses {
+  starts: [ProgramStart];
+  exits: [ProcessExit];
+  lost: uint;
 }
 
 /// The first message.
@@ -115,6 +137,7 @@ table Batch {
   mounts: [procpolis.proto.Mount];
   facts: [procpolis.proto.FactGroup];
   processes: ProcessPass;
+  pulses: Pulses;
 }
 
 union Body {

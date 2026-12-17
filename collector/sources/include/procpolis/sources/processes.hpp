@@ -3,6 +3,7 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/model/observation.hpp>
+#include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/process_parsers.hpp>
 #include <procpolis/sources/system_root.hpp>
 
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <stop_token>
 #include <string>
 
@@ -35,6 +37,14 @@ public:
     /// One pass. Fails only if this process can't look at any others, for example because it has
     /// too many files open. Without the error, that would look as if they had all ended.
     [[nodiscard]] common::Result<model::ProcessPass> read();
+
+    /// Looks only at these, between two passes. Fails as above.
+    [[nodiscard]] common::Result<model::ProcessPass> look(std::span<const std::uint32_t> pids);
+
+    /// It runs another program now, so the next look at it has to read everything.
+    void renew(std::uint32_t pid);
+
+    [[nodiscard]] bool knows(std::uint32_t pid) const { return known_.contains(pid); }
 
 private:
     struct Known {
@@ -64,7 +74,12 @@ private:
 
 /// Makes a pass every `interval` until a stop is requested. Blocks, so it needs a thread of its
 /// own.
+///
+/// With `lives`, it also says what the kernel reports meanwhile, and looks at those that begin or
+/// end right away. /proc remains the truth about who is there: an event is only the reason to look
+/// (ADR 0021).
 void follow_processes(const SystemRoot& system, std::chrono::milliseconds interval,
-                      const std::function<void(model::Batch)>& sink, const std::stop_token& stop);
+                      LifeWatch* lives, const std::function<void(model::Batch)>& sink,
+                      const std::stop_token& stop);
 
 } // namespace procpolis::sources

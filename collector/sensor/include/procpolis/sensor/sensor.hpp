@@ -3,6 +3,7 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/sources/fs_source.hpp>
+#include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/mounts.hpp>
 
 #include <sys/types.h>
@@ -37,7 +38,7 @@ open_files(std::span<const std::filesystem::path> roots,
 [[nodiscard]] common::UniqueFd accept_server(int listener, uid_t user);
 
 /// Sends everything that is to be seen, and then every change, until the server goes away. Throws
-/// what a source throws.
-void observe(int server, Files files);
+/// what a source throws. `lives` is null if the kernel doesn't report who begins and ends.
+void observe(int server, Files files, sources::LifeWatch* lives);
 
 } // namespace procpolis::sensor

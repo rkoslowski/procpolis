@@ -6,6 +6,7 @@
 
 #include <procpolis/common/parse.hpp>
 #include <procpolis/common/unique_fd.hpp>
+#include <procpolis/sources/life_book.hpp>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -306,11 +307,25 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
     return sighting;
 }
 
-Result<model::ProcessPass> ProcessSource::read() {
+namespace {
+
+model::ProcessPass begin_pass(bool partial) {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    model::ProcessPass pass{.read_ns = static_cast<std::uint64_t>(
-                                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()),
-                            .processes = {}};
+    return {.read_ns = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()),
+            .processes = {},
+            .partial = partial};
+}
+
+/// The process has ended, or belongs to somebody else and is hidden. Both are normal.
+bool is_gone_or_hidden(const std::error_code& error) {
+    return is_gone(error) || is_permission_error(error) || error == std::errc::no_such_process;
+}
+
+} // namespace
+
+Result<model::ProcessPass> ProcessSource::read() {
+    auto pass = begin_pass(false);
     ++passes_;
     const auto proc = system_.open("proc", O_RDONLY | O_DIRECTORY);
     const auto names = proc.and_then([](const UniqueFd& fd) { return read_names(fd.get()); });
@@ -326,10 +341,8 @@ Result<model::ProcessPass> ProcessSource::read() {
         auto sighting = read_one(proc->get(), *pid);
         if (sighting) {
             pass.processes.push_back(std::move(*sighting));
-        } else if (const auto& error = sighting.error(); !is_gone(error) &&
-                                                         !is_permission_error(error) &&
-                                                         error != std::errc::no_such_process) {
-            return std::unexpected{error};
+        } else if (!is_gone_or_hidden(sighting.error())) {
+            return std::unexpected{sighting.error()};
         }
     }
     boost::unordered::erase_if(known_,
@@ -337,8 +350,151 @@ Result<model::ProcessPass> ProcessSource::read() {
     return pass;
 }
 
+Result<model::ProcessPass> ProcessSource::look(std::span<const std::uint32_t> pids) {
+    auto pass = begin_pass(true);
+    const auto proc = system_.open("proc", O_RDONLY | O_DIRECTORY);
+    if (!proc) {
+        return std::unexpected{proc.error()};
+    }
+    for (const std::uint32_t pid : pids) {
+        known_[pid].active = passes_; // or it would be left alone if it sleeps
+        auto sighting = read_one(proc->get(), pid);
+        if (sighting) {
+            pass.processes.push_back(std::move(*sighting));
+        } else if (is_gone_or_hidden(sighting.error())) {
+            known_.erase(pid);
+            pass.gone.push_back(pid);
+        } else {
+            return std::unexpected{sighting.error()};
+        }
+    }
+    return pass;
+}
+
+void ProcessSource::renew(std::uint32_t pid) {
+    if (const auto known = known_.find(pid); known != known_.end()) {
+        known->second.name.clear(); // a new name is a reason to read everything
+        known->second.active = passes_;
+    }
+}
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+/// How long events are gathered before they are sent on. The server makes 30 frames per second.
+constexpr std::chrono::milliseconds kGather{25};
+/// Who lives this long is looked at before the next pass. That spares us most of those who won't be
+/// there any more: looking at somebody new takes a tenth of a millisecond.
+constexpr std::chrono::milliseconds kSettled{100};
+/// A process that has ended is there until its parent has asked how. That rarely takes longer.
+constexpr std::chrono::milliseconds kBuried{20};
+
+/// Follows processes by looking and by listening.
+class LifeFollower {
+public:
+    LifeFollower(const SystemRoot& system, std::chrono::milliseconds interval, LifeWatch& lives)
+        : source_{system}, book_{system}, interval_{interval}, lives_{lives}, lost_{lives.lost()} {}
+
+    /// Waits until something happens or a pass is due, and returns what there is to say.
+    model::Batch next() {
+        auto wake = next_pass_;
+        for (const auto& [pid, time] : due_) {
+            wake = std::min(wake, time);
+        }
+        const auto wait = std::chrono::ceil<std::chrono::milliseconds>(wake - Clock::now());
+        const auto events = lives_.read(std::max(wait, std::chrono::milliseconds{0}));
+        if (!events) {
+            throw std::system_error{events.error(), "reading what the kernel reports"};
+        }
+        model::Batch batch;
+        const auto now = Clock::now();
+        for (const Life& life : *events) {
+            book_.note(life, batch.pulses);
+            schedule(life, now);
+        }
+        if (const auto lost = lives_.lost(); lost != lost_) {
+            batch.pulses.lost = static_cast<std::uint32_t>(lost - lost_);
+            lost_ = lost;
+            book_.forget();
+        }
+        if (now >= next_pass_) {
+            next_pass_ = now + interval_;
+            due_.clear();
+            if (auto pass = source_.read()) {
+                std::ranges::for_each(pass->processes,
+                                      [&](const auto& process) { book_.learn(process); });
+                batch.processes = std::move(*pass);
+            }
+        } else if (const auto pids = take_due(now); !pids.empty()) {
+            if (auto pass = source_.look(pids)) {
+                batch.processes = std::move(*pass);
+            }
+        }
+        return batch;
+    }
+
+private:
+    void schedule(const Life& life, Clock::time_point now) {
+        if (!std::holds_alternative<Exit>(life.event)) {
+            source_.renew(life.pid);
+            due_.insert_or_assign(life.pid, now + kSettled);
+        } else if (source_.knows(life.pid)) {
+            due_.insert_or_assign(life.pid, now + kBuried);
+        } else {
+            due_.erase(life.pid); // it came and went, and nobody has to know more
+        }
+    }
+
+    std::vector<std::uint32_t> take_due(Clock::time_point now) {
+        std::vector<std::uint32_t> pids;
+        boost::unordered::erase_if(due_, [&](const auto& item) {
+            const bool is_due = item.second <= now;
+            if (is_due) {
+                pids.push_back(item.first);
+            }
+            return is_due;
+        });
+        return pids;
+    }
+
+    ProcessSource source_;
+    LifeBook book_;
+    std::chrono::milliseconds interval_;
+    LifeWatch& lives_;
+    std::uint64_t lost_;
+    Clock::time_point next_pass_{Clock::now()};
+    /// When to look at whom, if no pass comes first.
+    boost::unordered_flat_map<std::uint32_t, Clock::time_point> due_;
+};
+
+/// Whether those who live short can be seen: without this, a city without them looks complete.
+model::Batch say_whether_watched(bool watched) {
+    model::Batch batch;
+    batch.facts.push_back(
+        {.name = "lives",
+         .read_ns = begin_pass(false).read_ns,
+         .entries = {{.item = "", .key = "watched", .number = watched ? 1.0 : 0.0, .text = ""}}});
+    return batch;
+}
+
+} // namespace
+
 void follow_processes(const SystemRoot& system, std::chrono::milliseconds interval,
-                      const std::function<void(model::Batch)>& sink, const std::stop_token& stop) {
+                      LifeWatch* lives, const std::function<void(model::Batch)>& sink,
+                      const std::stop_token& stop) {
+    sink(say_whether_watched(lives != nullptr));
+    if (lives != nullptr) {
+        lives->turn(true);
+        LifeFollower follower{system, interval, *lives};
+        repeat(kGather, stop, [&] {
+            if (auto batch = follower.next(); batch != model::Batch{}) {
+                sink(std::move(batch));
+            }
+        });
+        lives->turn(false);
+        return;
+    }
     ProcessSource source{system};
     repeat(interval, stop, [&] {
         if (auto pass = source.read()) {

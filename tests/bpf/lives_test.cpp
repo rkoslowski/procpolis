@@ -2,7 +2,10 @@
 
 #include <procpolis/sources/lives.hpp>
 
+#include <procpolis/model/world.hpp>
 #include <procpolis/sources/process_parsers.hpp>
+#include <procpolis/sources/processes.hpp>
+#include <procpolis/sources/system_root.hpp>
 
 #include "must.hpp"
 #include "temp_dir.hpp"
@@ -23,7 +26,9 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <ranges>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -276,6 +281,73 @@ TEST_CASE("While nobody watches, nothing is reported") {
     watch.turn(true);
     const auto [pid, status] = run("/usr/bin/true");
     CHECK(lives_of(read_all(watch), pid).size() == 3);
+}
+
+TEST_CASE("The city hears of programs that are too short to be found") {
+    auto watch = watch_lives();
+    const sources::SystemRoot system;
+    // Everything the source says, as the server would apply it. The passes are so far apart that
+    // whatever shows up in between comes from the kernel.
+    std::mutex mutex;
+    model::World world;
+    proto::Happened happened;
+    const auto sink = [&](model::Batch batch) {
+        const std::scoped_lock lock{mutex};
+        world.apply(std::move(batch));
+        auto now = world.take_delta().happened;
+        happened.starts.append_range(std::move(now.starts));
+        happened.ends.append_range(std::move(now.ends));
+        happened.lost += now.lost;
+    };
+    const auto is_known = [&](pid_t pid) {
+        const std::scoped_lock lock{mutex};
+        return std::ranges::any_of(world.snapshot().processes, [&](const auto& process) {
+            return std::cmp_equal(process.pid, pid);
+        });
+    };
+    const auto wait_until = [](const auto& condition) {
+        const auto limit = std::chrono::steady_clock::now() + 5s;
+        while (!condition() && std::chrono::steady_clock::now() < limit) {
+            std::this_thread::sleep_for(5ms);
+        }
+        return condition();
+    };
+    std::jthread follower{[&](const std::stop_token& stop) {
+        sources::follow_processes(system, 60s, &watch, sink, stop);
+    }};
+    REQUIRE(wait_until([&] { return is_known(::getpid()); })); // the first pass is done
+
+    for (int i = 0; i < 20; ++i) {
+        run("/usr/bin/false");
+    }
+    const pid_t sleeper = ::fork();
+    REQUIRE(sleeper >= 0);
+    if (sleeper == 0) {
+        ::execl("/usr/bin/sleep", "sleep", "60", nullptr);
+        ::_exit(127);
+    }
+    CHECK(wait_until([&] { return is_known(sleeper); }));
+    REQUIRE(::kill(sleeper, SIGKILL) == 0);
+    REQUIRE(::waitpid(sleeper, nullptr, 0) == sleeper);
+    CHECK(wait_until([&] { return !is_known(sleeper); }));
+    follower.request_stop();
+    run("/usr/bin/true"); // or it waits for the next event
+    follower.join();
+
+    const auto count = [](const auto& items, std::string_view path, auto matches) {
+        return std::ranges::count_if(
+            items, [&](const auto& item) { return item.path == path && matches(item); });
+    };
+    const auto any = [](const auto&) { return true; };
+    CHECK(happened.lost == 0);
+    CHECK(count(happened.starts, "/usr/bin/false", any) == 20);
+    CHECK(count(happened.ends, "/usr/bin/false",
+                [](const proto::End& end) { return WEXITSTATUS(end.status) == 1; }) == 20);
+    CHECK(count(happened.starts, "/usr/bin/sleep",
+                [](const proto::Start& start) { return start.parent != 0; }) == 1);
+    CHECK(count(happened.ends, "/usr/bin/sleep", [](const proto::End& end) {
+              return WTERMSIG(end.status) == SIGKILL && end.process != 0;
+          }) == 1);
 }
 
 TEST_CASE("It goes on without the rights it needed at the start, but can't start without them") {

@@ -125,7 +125,7 @@ TEST_CASE("the world arrives through a socket, without what is excluded") {
     CHECK(errno == EPIPE);
 
     std::optional<Follower> follower{std::move(*socket)};
-    std::jthread sensor{[&] { sensor::observe(connection.get(), std::move(*files)); }};
+    std::jthread sensor{[&] { sensor::observe(connection.get(), std::move(*files), nullptr); }};
     CHECK(follower->run(5s, [&] { follower->stop(); }).empty());
     {
         const auto state = follower->state();

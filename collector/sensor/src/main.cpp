@@ -86,7 +86,7 @@ int run(std::span<const std::string_view> args) {
     }
     raise_descriptor_limit();
 
-    const auto lives = watch_lives();
+    auto lives = watch_lives();
 
     const auto listener = sensor::listen_at(options->socket);
     if (!listener) {
@@ -104,7 +104,7 @@ int run(std::span<const std::string_view> args) {
             if (options->view_of) {
                 files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
             }
-            sensor::observe(server.get(), std::move(*files));
+            sensor::observe(server.get(), std::move(*files), lives ? &*lives : nullptr);
         } else {
             common::log_error("cannot open the files: {}", files.error());
         }

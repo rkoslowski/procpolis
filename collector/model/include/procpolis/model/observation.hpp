@@ -87,8 +87,48 @@ struct ProcessSighting {
 struct ProcessPass {
     std::uint64_t read_ns{};
     std::vector<ProcessSighting> processes;
+    /// Only some were looked at, between two passes, because something happened to them. Then those
+    /// in `gone` have ended, and nothing is said about the others. What processes use is compared
+    /// from one pass to the next, so here it doesn't count.
+    bool partial{false};
+    std::vector<std::uint32_t> gone{}; // NOLINT(readability-redundant-member-init): as in FsMeta
 
     bool operator==(const ProcessPass&) const = default;
+};
+
+/// A process started a program.
+struct ProgramStart {
+    /// Nothing if nobody could find the file any more.
+    std::optional<FileKey> program;
+    /// Raw bytes. Can be empty.
+    std::string path;
+    std::uint32_t parent_pid{};
+
+    bool operator==(const ProgramStart&) const = default;
+};
+
+/// A process ended.
+struct ProcessExit {
+    /// What it ran last.
+    std::optional<FileKey> program;
+    std::string path;
+    std::uint32_t pid{};
+    /// As wait() returns it.
+    int status{};
+    /// In seconds.
+    double lasted{};
+
+    bool operator==(const ProcessExit&) const = default;
+};
+
+/// What happened, as opposed to what is (ADR 0003).
+struct Pulses {
+    std::vector<ProgramStart> starts;
+    std::vector<ProcessExit> exits;
+    /// How many more there were.
+    std::uint32_t lost{};
+
+    bool operator==(const Pulses&) const = default;
 };
 
 /// Observations that belong together. The model shows all of them or none, so a rename (one name
@@ -102,6 +142,8 @@ struct Batch {
     std::optional<std::vector<proto::MountEntry>> mounts;
     /// Each one replaces the facts with the same name.
     std::vector<proto::Facts> facts;
+    /// What happened before `processes` was read.
+    Pulses pulses;
     std::optional<ProcessPass> processes;
 
     bool operator==(const Batch&) const = default;

@@ -18,6 +18,7 @@ add_executable(procpolis_unit_tests
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
     unit/ipc_messages_test.cpp
+    unit/life_book_test.cpp
     unit/lives_test.cpp
     unit/messages_test.cpp
     unit/mounts_test.cpp
