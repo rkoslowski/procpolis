@@ -10,6 +10,7 @@ sensor := "build/release/collector/sensor/procpolis-sensor"
 installed_sensor := "/usr/local/libexec/procpolis/procpolis-sensor"
 system_unit := "/run/systemd/system/procpolis-sensor.service"
 system_socket := "/run/procpolis/sensor.sock"
+sensor_user := "procpolis-sensor"
 vite_origin := "http://127.0.0.1:5173"
 # What the city shows: the system image, the folder this repository is in, and shared memory.
 roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
@@ -88,7 +89,8 @@ sensor-up: _on-host (build "release" "procpolis-sensor")
     trap 'rm "$settings"' EXIT
     # systemd replaces %-signs in there.
     printf '[Service]\nEnvironment="PROCPOLIS_USER=%s" "PROCPOLIS_FILES=%s"\n' "$UID" "${files//%/%%}" > "$settings"
-    echo "Installing the sensor and its unit, then starting it (sudo) ..."
+    echo "Installing the sensor, its user and its unit, then starting it (sudo) ..."
+    sudo systemd-sysusers "$PWD/deploy/sysusers.d/procpolis-sensor.conf"
     # SELinux: systemd may not execute files labeled user_home_t. -Z gives the copy the label that
     # belongs to its place. Full paths, because Homebrew's coreutils may come first in PATH and
     # can't set labels.
@@ -100,11 +102,16 @@ sensor-up: _on-host (build "release" "procpolis-sensor")
     sleep 1 # it ends at once if something is wrong
     systemctl --no-pager --lines 5 status procpolis-sensor
 
-# Stop the sensor of the system and remove it (host only, sudo)
+# Stop the sensor of the system and remove it and its user (host only, sudo)
 sensor-down: _on-host
-    sudo systemctl stop procpolis-sensor
+    sudo systemctl stop procpolis-sensor || true # after a restart of the system, there is none
     sudo /usr/bin/rm -rf {{ installed_sensor }} {{ system_unit }} {{ system_unit }}.d
     sudo systemctl daemon-reload
+    if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
+
+# Test the sensor as a service, with its real user and rights, in a container with systemd (host only)
+service-test: _on-host (build "release")
+    tests/service/run.sh
 
 _on-host:
     @[[ ! -e /run/.containerenv ]] || { echo "this must run on the host, not in the box" >&2; exit 1; }

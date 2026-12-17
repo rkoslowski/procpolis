@@ -90,6 +90,10 @@ open_roots(std::span<const std::filesystem::path> paths) {
         if (!stat) {
             return failed(stat.error());
         }
+        // As the scan will open it. If a sandbox forbids that call, the city would just be empty.
+        if (const auto again = open_directory(fd.get(), ""); !again) {
+            return failed(again.error());
+        }
         roots.push_back(
             {.fd = std::move(fd),
              .mount_id = stat->mount_id,

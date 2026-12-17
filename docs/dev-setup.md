@@ -72,11 +72,13 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
 - It copies the sensor to `/usr/local/libexec/procpolis/`, because SELinux doesn't let systemd start
   programs from a home directory, and
   [the unit](../deploy/systemd/procpolis-sensor.service) to `/run/systemd/system/`, where it is gone
-  after a restart of the system.
+  after a restart of the system. It runs as the user `procpolis-sensor`, which is locked and owns nothing.
 - `just run`, `run-dev` and `record` use that sensor as long as it runs. The server still runs with your
   rights, without sudo.
 - After a change of the sensor or the schema, run `just sensor-up` again.
-- `just sensor-down` stops and removes it; `journalctl -u procpolis-sensor` shows its log.
+- `just sensor-down` stops and removes it and its user; `journalctl -u procpolis-sensor` shows its log.
+
+`just service-test` tries the same without sudo, in a container that has its own systemd.
 
 While it runs, every program of yours can connect to it and see what it sees
 ([ADR 0019](adr/0019-the-view-of-pid-1.md)).
