@@ -15,15 +15,25 @@ import { LENS_COLORS } from './heat';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
 import { People } from './people';
+import { Streaks } from './streaks';
 
 const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
 const LABEL_INTERVAL_MS = 200;
 /** Buildings at least this tall get the warmest color. */
 const TALLEST = 45;
-/** How long a building that changed stays lit, and how brightly. Above 1 is brighter than white. */
+/** How long a building stays lit after something happened to it. */
 const GLOW_MS = 1500;
-const GLOW = 2.5;
+/** And how. Above 1 is brighter than white. */
+const GLOWS = {
+  changed: new THREE.Color(2.5, 2.5, 2.5),
+  started: new THREE.Color(0.9, 2.2, 3.2),
+  endedWell: new THREE.Color(0.6, 2.8, 1.1),
+  failed: new THREE.Color(4, 0.4, 0.3),
+} as const;
+export type Glow = keyof typeof GLOWS;
+/** Where the streaks of light come from: the kernel. */
+const KERNEL = 'kernel/';
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = 0x2b3350;
 const MARKER = 0xffffff;
@@ -64,6 +74,7 @@ export class City {
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
   private readonly people = new People();
+  private readonly streaks = new Streaks();
   private readonly peopleLayout = new PeopleLayout();
   private processes: ProcessStore | null = null;
   private labelsDue = 0;
@@ -72,7 +83,7 @@ export class City {
   private store: FsStore | null = null;
   private readonly color = new THREE.Color();
   /** When each lit building goes back to normal, soonest first. */
-  private readonly glowUntil = new Map<number, number>();
+  private readonly glows = new Map<number, { readonly until: number; readonly glow: Glow }>();
   /** Attributes that the next frame uploads completely. */
   private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
   private side = 0;
@@ -116,6 +127,7 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group, this.people.group);
+    this.scene.add(this.streaks.mesh);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -326,15 +338,27 @@ export class City {
     return [...places, ...people];
   }
 
-  /** Lights up buildings that just changed. */
-  highlight(rows: readonly number[], now: number): void {
+  /** Sends light from the kernel to the first of these that is in the city. */
+  strike(spots: readonly Spot[], count: number, now: number): void {
+    const from = this.boxOf(KERNEL);
+    const to = spots.map((spot) => this.boxOf(spot)).find((box) => box !== null);
+    if (from !== null && to !== undefined) {
+      const roof = ({ x, z, width, depth, base, height }: Box): THREE.Vector3 =>
+        new THREE.Vector3(x + width / 2, base + height, z + depth / 2);
+      const width = this.extent * 0.0012 * Math.min(4, Math.sqrt(count));
+      this.streaks.add(roof(from), roof(to), width, now);
+    }
+  }
+
+  /** Lights up buildings to which something just happened. */
+  highlight(rows: readonly number[], now: number, glow: Glow = 'changed'): void {
     if (this.mesh === null) {
       return;
     }
     for (const row of rows) {
       // Deleting first moves the row to the end, so the map stays ordered by time.
-      this.glowUntil.delete(row);
-      this.glowUntil.set(row, now + GLOW_MS);
+      this.glows.delete(row);
+      this.glows.set(row, { until: now + GLOW_MS, glow });
       this.writeColor(this.mesh, row);
     }
     this.upload(this.mesh.instanceColor, rows);
@@ -346,7 +370,7 @@ export class City {
       this.scene.remove(this.mesh);
       this.mesh.dispose(); // frees the instance buffers; geometry and material are shared
     }
-    this.glowUntil.clear();
+    this.glows.clear();
     const capacity = Math.ceil(rowCount * 1.25);
     const mesh = new THREE.InstancedMesh(this.unitBox, this.material, capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
@@ -383,8 +407,9 @@ export class City {
 
   private writeColor(mesh: THREE.InstancedMesh, row: number): void {
     const category = this.lens?.category(row) ?? NONE;
-    if (this.glowUntil.has(row)) {
-      this.color.setScalar(GLOW);
+    const lit = this.glows.get(row);
+    if (lit !== undefined) {
+      this.color.copy(GLOWS[lit.glow]);
     } else if (category !== NONE) {
       this.color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? MARKER);
     } else if (this.store?.kinds[row] === EntityKind.Dir) {
@@ -423,11 +448,11 @@ export class City {
 
   private fadeGlow(now: number): void {
     const done: number[] = [];
-    for (const [row, until] of this.glowUntil) {
+    for (const [row, { until }] of this.glows) {
       if (until > now) {
         break;
       }
-      this.glowUntil.delete(row);
+      this.glows.delete(row);
       done.push(row);
     }
     if (this.mesh !== null && done.length > 0) {
@@ -466,6 +491,7 @@ export class City {
       beforeFrame(now);
       this.fadeGlow(now);
       this.landmarks.animate(now);
+      this.streaks.animate(now);
       this.fly(now);
       this.controls.update();
       // The beam keeps its size on screen, whatever the distance.

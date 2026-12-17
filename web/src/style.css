@@ -172,6 +172,15 @@ small {
   display: none;
 }
 
+.note {
+  margin: 6px 0 0;
+  opacity: 0.7;
+}
+
+.note:empty {
+  display: none;
+}
+
 .legend button {
   display: flex;
   gap: 8px;

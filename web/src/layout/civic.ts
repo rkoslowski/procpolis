@@ -27,6 +27,7 @@ import {
   type Section,
   type Shade,
 } from './quarter';
+import type { Registered } from './registry';
 import { townHall } from './town-hall';
 
 // Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
@@ -699,6 +700,7 @@ export function planQuarters(
   store: FactStore,
   crowd = NOBODY,
   processes = new ProcessStore(),
+  programs: readonly Registered[] = [],
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
@@ -710,7 +712,7 @@ export function planQuarters(
     weatherStation,
     shipyard,
     guestHouse,
-    (d: Desk) => townHall(d, processes),
+    (d: Desk) => townHall(d, processes, programs),
     unsorted,
   ]
     .map((plan) => plan(desk, crowd))

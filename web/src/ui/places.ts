@@ -2,6 +2,7 @@ import type { CivicPlan, Place } from '../layout/civic-layout';
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
+import type { Program } from '../store/programs';
 import type { ListItem } from './entity-list';
 import { formatCount, formatFact, formatPeople } from './format';
 
@@ -68,6 +69,20 @@ export function lockedFile({ id, building }: Place, files: FsStore): ListItem[] 
           id: file,
           name: `File: ${displayName(building?.name ?? '', 60)}`,
           detail: displayName(path, 200),
+        },
+      ];
+}
+
+/** Where to go from an entry in the registry: to the file of the program, if the city has it. */
+export function programFile({ key }: Program, files: FsStore): ListItem[] {
+  const row = typeof key === 'number' ? files.indexOf(key) : undefined;
+  return row === undefined || typeof key !== 'number'
+    ? []
+    : [
+        {
+          id: key,
+          name: `File: ${displayName(files.names[row] ?? '', 60)}`,
+          detail: displayName(files.pathOf(row), 200),
         },
       ];
 }

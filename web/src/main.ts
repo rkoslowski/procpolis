@@ -3,6 +3,7 @@ import './style.css';
 import { planQuarters } from './layout/civic';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { processOf, sortPeople } from './layout/people';
+import { programOf, programSpot, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
@@ -25,13 +26,28 @@ import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
+import {
+  isFailure,
+  programKey,
+  ProgramStore,
+  type ProgramKey,
+  type Pulses,
+} from './store/programs';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
-import { describePlace, inspectPlace, lockedFile, neighbors, quarterList } from './ui/places';
+import {
+  describePlace,
+  inspectPlace,
+  lockedFile,
+  neighbors,
+  programFile,
+  quarterList,
+} from './ui/places';
 import { busiest, inspectProcess, processName, relatives, summarize } from './ui/process';
+import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -49,6 +65,10 @@ const PANEL_INTERVAL_MS = 500;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
 const MAX_BUSY = 8;
+/** As many buildings as the registry has room for. */
+const MAX_PROGRAMS = 60;
+/** The place for programs that have none of their own. */
+const REGISTRY = 'quarter/Town hall/Registry';
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
 
@@ -84,8 +104,13 @@ function run(token: string, status: StatusLine): void {
   let connected = false;
   let updateDue = 0;
   let panelsDue = 0;
+  let placesDue = 0;
   const facts = new FactStore();
   const processes = new ProcessStore();
+  const programs = new ProgramStore();
+  /** What happened since the last picture: how often each program was started, and how it ended. */
+  const begun = new Map<ProgramKey, number>();
+  const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
   /** Whether people use more or less than before. */
@@ -117,10 +142,17 @@ function run(token: string, status: StatusLine): void {
     const place = typeof id === 'string' ? findPlace(id) : undefined;
     if (place !== undefined) {
       const people = (place.building ?? place.section)?.people ?? [];
+      const key = programOf(place.id);
+      const program = key === null ? undefined : programs.get(key);
       return {
         title: describePlace(place).name,
-        facts: inspectPlace(place, facts),
+        facts: [
+          ...inspectPlace(place, facts),
+          ...(program === undefined ? [] : inspectProgram(program)),
+        ],
         nearby: () => [
+          ...(program === undefined ? [] : programFile(program, store)),
+          ...(program === undefined ? [] : startedBy(program, processes)),
           ...lockedFile(place, store),
           ...neighbors(plan, place),
           ...busiest(people, processes, MAX_MATCHES),
@@ -128,12 +160,19 @@ function run(token: string, status: StatusLine): void {
       };
     }
     const row = typeof id === 'number' ? rowOf(id) : null;
+    const program = typeof id === 'number' ? programs.get(id) : undefined;
     return row === null
       ? null
       : {
           title: displayName(store.names[row] ?? '', 120),
-          facts: inspect(store, layout, mounts, facts, row),
-          nearby: () => busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
+          facts: [
+            ...inspect(store, layout, mounts, facts, row),
+            ...(program === undefined ? [] : inspectProgram(program)),
+          ],
+          nearby: () => [
+            ...(program === undefined ? [] : startedBy(program, processes)),
+            ...busiest(crowd.atHome.get(row) ?? [], processes, MAX_MATCHES),
+          ],
         };
   };
   const showSelected = (): void => {
@@ -266,9 +305,50 @@ function run(token: string, status: StatusLine): void {
     return true;
   };
 
+  /** Who was started in the last minute, with their names. */
+  const register = (): Registered[] =>
+    programs
+      .busiest(performance.now() / 1000, MAX_PROGRAMS)
+      .map(({ program: { key }, starts, failures }) => {
+        const row = typeof key === 'number' ? rowOf(key) : null;
+        const path = typeof key === 'string' ? key : row === null ? '' : store.pathOf(row);
+        return { key, path, starts, failures };
+      });
+
+  const note = ({ starts, exits }: Pulses): void => {
+    for (const start of starts) {
+      const key = programKey(start);
+      begun.set(key, (begun.get(key) ?? 0) + 1);
+    }
+    for (const exit of exits) {
+      const key = programKey(exit);
+      // If some went well and one failed, the failure is what matters.
+      if (ended.get(key) !== 'failed') {
+        ended.set(key, isFailure(exit) ? 'failed' : 'endedWell');
+      }
+    }
+  };
+  /** Shows what happened since the last picture. */
+  const showLives = (now: number): void => {
+    const rowsOf = (keys: Iterable<ProgramKey>): number[] =>
+      [...keys].flatMap((key) => (typeof key === 'number' ? (rowOf(key) ?? []) : []));
+    for (const [key, count] of begun) {
+      const row = typeof key === 'number' ? rowOf(key) : null;
+      city.strike([...(row === null ? [] : [row]), programSpot(key), REGISTRY], count, now);
+    }
+    city.highlight(rowsOf(begun.keys()), now, 'started');
+    for (const glow of ['endedWell', 'failed'] as const) {
+      const keys = [...ended].filter(([, how]) => how === glow).map(([key]) => key);
+      city.highlight(rowsOf(keys), now, glow);
+    }
+    begun.clear();
+    ended.clear();
+  };
+
   const updatePlaces = (): void => {
+    const start = performance.now();
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd, processes));
+    plan = placeQuarters(planQuarters(facts, crowd, processes, register()));
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
@@ -277,6 +357,8 @@ function run(token: string, status: StatusLine): void {
     if (!quarters.busy) {
       quarters.show(quarterList(plan));
     }
+    const end = performance.now();
+    placesDue = end + (end - start) / UPDATE_SHARE;
   };
 
   const updatePanels = (): void => {
@@ -287,6 +369,10 @@ function run(token: string, status: StatusLine): void {
     showSelected();
     element('people-title', HTMLElement).textContent =
       `Inhabitants (${formatCount(processes.byId.size)})`;
+    element('starts', HTMLParagraphElement).textContent = describeStarts(
+      programs,
+      facts.number('lives', '', 'watched'),
+    );
     if (!peopleList.busy) {
       showInhabitants();
     }
@@ -309,14 +395,19 @@ function run(token: string, status: StatusLine): void {
       return;
     }
     const moved = now >= updateDue && updateCity(now);
-    if (placesChanged) {
+    // In a build, somebody comes or goes in every frame.
+    const replan = placesChanged && now >= placesDue;
+    if (replan) {
       updatePlaces();
       askPeople();
+      placesChanged = false;
     }
-    if (moved || placesChanged || usageChanged) {
+    if (moved || replan || usageChanged) {
       city.showPeople(crowd, processes, peopleView);
     }
-    placesChanged = false;
+    if (begun.size + ended.size > 0) {
+      showLives(now);
+    }
     usageChanged = false;
     if (connected && now >= panelsDue) {
       updatePanels();
@@ -397,6 +488,10 @@ function run(token: string, status: StatusLine): void {
           placesChanged = true;
         }
         usageChanged ||= message.usage !== null;
+        if (message.pulses !== null) {
+          programs.apply(message.pulses, performance.now() / 1000);
+          note(message.pulses);
+        }
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.

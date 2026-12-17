@@ -6,6 +6,7 @@ import { formatMap, groupName, NAMESPACES, USER_KINDS, userKind } from '../store
 import { formatPeople, formatSize } from '../ui/format';
 import { processName } from '../ui/process';
 import { memoryShare } from './people';
+import { registry, type Registered } from './registry';
 import { building, clamp, logarithmic, type Building, type Desk, type Quarter } from './quarter';
 
 // The town hall: who belongs together, and who belongs to whom. Pure TypeScript, no DOM and no
@@ -253,7 +254,11 @@ const fileLocks = (desk: Desk, processes: ProcessStore): Building[] =>
     });
   });
 
-export function townHall(desk: Desk, processes: ProcessStore): Quarter {
+export function townHall(
+  desk: Desk,
+  processes: ProcessStore,
+  programs: readonly Registered[] = [],
+): Quarter {
   const groups = controlGroups(desk, processes);
   const boxes = findSandboxes(processes).flatMap(sandbox);
   const count = desk.store.items(GROUPS).length;
@@ -270,6 +275,7 @@ export function townHall(desk: Desk, processes: ProcessStore): Quarter {
         buildings: groups,
         weight: 170,
       },
+      registry(desk, programs),
       {
         name: 'Sandboxes',
         about:
