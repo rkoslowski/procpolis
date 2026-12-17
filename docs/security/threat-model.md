@@ -39,7 +39,9 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | An attacker who compromised the server | Reads your files, or attacks the sensor and becomes root | The server has no capabilities, NoNewPrivs and Landlock: it can't open any file or start a connection. The sensor never reads from it, and the kernel refuses what it sends | M3 |
 | Another program of the same user | Reads the token or the stream from the server's memory | The server is not dumpable, so `ptrace` and `/proc/PID/mem` are closed to it | M3 |
 | Another local user | Connects to the sensor | `SO_PEERCRED`: only the user it was started for gets an answer | M3 |
-| A process, file or device that makes the sensor fail | Takes over a program with rights, or uses up the system's memory | A user of its own that is locked and owns nothing, three capabilities (one given up at the start), no network, a filter for system calls, limits for memory, processor and threads; parsers are fuzzed | M3 |
+| A process, file or device that makes the sensor fail | Takes over a program with rights, or uses up the system's memory | A user of its own that is locked and owns nothing, five capabilities (three given up at the start), no network, a filter for system calls, limits for memory, processor and threads; parsers are fuzzed | M3 |
+| An attacker who took over the sensor | Puts a program of their own into the kernel | The rights for that are given up before anyone connects and before anything is read. The bytecode is part of the sensor, not a file that could be replaced | M4 |
+| A local process that starts programs as fast as it can | Uses up the sensor's memory or processor | A buffer of fixed size; what doesn't fit is counted and dropped in the kernel; limits of the unit | M4 |
 | A program that takes the sensor's place | Feeds the server false or broken data | The socket is in a directory that only the owner of the sensor can write to; every message is verified, and the decoder and the model are fuzzed | M3 |
 | Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M6 |
 

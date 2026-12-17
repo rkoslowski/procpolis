@@ -171,6 +171,32 @@ std::optional<UsagePass> read_stats(const ProcessStats& stats) {
     return pass;
 }
 
+std::optional<Happened> read_pulses(const Pulses& pulses) {
+    Happened happened{.starts = {}, .ends = {}, .lost = pulses.lost()};
+    if (pulses.starts() != nullptr) {
+        happened.starts.reserve(pulses.starts()->size());
+        for (const ProgramStart* start : *pulses.starts()) {
+            happened.starts.push_back({.program = start->program(),
+                                       .path = std::string{read_bytes(start->path())},
+                                       .parent = start->parent()});
+        }
+    }
+    if (pulses.exits() != nullptr) {
+        happened.ends.reserve(pulses.exits()->size());
+        for (const ProcessExit* exit : *pulses.exits()) {
+            if (!std::isfinite(exit->lasted())) {
+                return std::nullopt;
+            }
+            happened.ends.push_back({.program = exit->program(),
+                                     .path = std::string{read_bytes(exit->path())},
+                                     .process = exit->process(),
+                                     .status = exit->status(),
+                                     .lasted = exit->lasted()});
+        }
+    }
+    return happened;
+}
+
 } // namespace
 
 std::optional<FrameContent> read_frame(const Frame& frame) {
@@ -238,6 +264,13 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
             }
             content.delta.activities.push_back(std::move(*activity));
         }
+    }
+    if (frame.pulses() != nullptr) {
+        auto happened = read_pulses(*frame.pulses());
+        if (!happened) {
+            return std::nullopt;
+        }
+        content.delta.happened = std::move(*happened);
     }
     return content;
 }

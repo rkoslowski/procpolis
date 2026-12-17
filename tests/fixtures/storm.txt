@@ -1,0 +1,6 @@
+coverage scanning=0 unwatched=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/usr"
+2 parent=1 kind=2 mode=0 attrs=0 uid=0 gid=0 links=0 size=0 allocated=0 mtime=0.000000000 inode=2 "cc"
+process 3 parent=0 program=0 pid=10 started=1.000000000 flags=0 "make" command="" exe="" cwd="" root=""
+usage read=1000
+usage 3 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"

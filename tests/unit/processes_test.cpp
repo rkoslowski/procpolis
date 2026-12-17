@@ -448,6 +448,36 @@ TEST_CASE("ProcessSource looks less often at those that sleep, and notices when 
     CHECK(used() > 200.0 / static_cast<double>(::sysconf(_SC_CLK_TCK))); // and awake again
 }
 
+TEST_CASE("ProcessSource looks at some processes between two passes") {
+    const test::FakeSystem system;
+    system.write("proc/42/stat", stat_line(42, "bash"));
+    system.write("proc/43/stat", stat_line(43, "cat"));
+    const auto root = system.root();
+    sources::ProcessSource source{root};
+    for (int i = 0; i < 20; ++i) {
+        (void)must(source.read());
+    }
+    CHECK(source.knows(42));
+    CHECK_FALSE(source.knows(44));
+
+    // One starts another program of the same name, one ends and one is new.
+    source.renew(42);
+    source.renew(99); // never heard of
+    std::filesystem::resize_file(system.path("proc/43/stat"), 0);
+    std::filesystem::remove_all(system.path("proc/43"));
+    system.write("proc/44/stat", stat_line(44, "ls"));
+    const std::vector<std::uint32_t> pids{42, 43, 44};
+    const auto look = must(source.look(pids));
+    CHECK(look.partial);
+    CHECK(look.processes.size() == 2);
+    CHECK(find(look, 42).info.has_value());
+    CHECK(find(look, 44).info.has_value());
+    CHECK(look.gone == std::vector<std::uint32_t>{43});
+    CHECK_FALSE(source.knows(43));
+    CHECK(source.knows(44));
+    CHECK(must(source.read()).processes.size() == 2);
+}
+
 TEST_CASE("ProcessSource cuts off a very long command line") {
     const test::FakeSystem system;
     system.write("proc/42/stat", stat_line(42, "java"));

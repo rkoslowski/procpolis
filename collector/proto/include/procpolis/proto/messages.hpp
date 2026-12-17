@@ -234,6 +234,36 @@ struct ProcessActivity {
     bool operator==(const ProcessActivity&) const = default;
 };
 
+/// A process started a program (schema: ProgramStart).
+struct Start {
+    std::uint32_t program{};
+    std::string path;
+    std::uint32_t parent{};
+
+    bool operator==(const Start&) const = default;
+};
+
+/// A process ended (schema: ProcessExit).
+struct End {
+    std::uint32_t program{};
+    std::string path;
+    std::uint32_t process{};
+    std::int32_t status{};
+    double lasted{};
+
+    bool operator==(const End&) const = default;
+};
+
+/// What happened, in contrast to everything else here, which is what is (schema: Pulses).
+struct Happened {
+    std::vector<Start> starts;
+    std::vector<End> ends;
+    std::uint32_t lost{};
+
+    [[nodiscard]] bool empty() const { return starts.empty() && ends.empty() && lost == 0; }
+    bool operator==(const Happened&) const = default;
+};
+
 /// Everything there is at one moment, whether it comes from the world model or from a recording.
 /// The names of the entities point into whatever it was taken from.
 struct Snapshot {
@@ -262,6 +292,7 @@ struct Delta {
     /// Only of those processes for which it changed.
     std::optional<UsagePass> usage;
     std::vector<ProcessActivity> activities;
+    Happened happened;
 
     bool operator==(const Delta&) const = default;
 };

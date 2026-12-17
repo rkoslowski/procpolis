@@ -377,6 +377,16 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                                    .state = "RSDZT"[pick(5)]}});
             }
         }
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            delta.happened.starts.push_back(
+                {.program = pick(9), .path = random_text(), .parent = pick(9)});
+            delta.happened.ends.push_back({.program = pick(9),
+                                           .path = random_text(),
+                                           .process = pick(9),
+                                           .status = static_cast<std::int32_t>(rng()),
+                                           .lasted = static_cast<double>(rng()) / 1e6});
+        }
+        delta.happened.lost = pick(3);
         const auto encoded = proto::encode_delta(round, delta);
         const auto content = content_of(encoded);
         CHECK(content.tick == round);

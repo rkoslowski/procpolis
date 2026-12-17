@@ -18,6 +18,8 @@ add_executable(procpolis_unit_tests
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
     unit/ipc_messages_test.cpp
+    unit/life_book_test.cpp
+    unit/lives_test.cpp
     unit/messages_test.cpp
     unit/mounts_test.cpp
     unit/options_test.cpp
@@ -32,7 +34,7 @@ add_executable(procpolis_unit_tests
     unit/view_test.cpp
     unit/world_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis::sensor_lib procpolis::record
+    procpolis::server_lib procpolis::sensor_lib procpolis::record procpolis::bpf
     procpolis_test_support Catch2::Catch2WithMain)
 target_compile_definitions(procpolis_unit_tests PRIVATE
     PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -46,6 +48,11 @@ target_compile_definitions(procpolis_e2e_tests PRIVATE
     PROCPOLIS_SENSOR="$<TARGET_FILE:procpolis-sensor>"
     PROCPOLIS_SERVER="$<TARGET_FILE:procpolis-server>")
 add_dependencies(procpolis_e2e_tests procpolis-sensor procpolis-server)
+
+# eBPF needs root, so ctest doesn't know about these: `just bpf-test` runs them in a virtual machine.
+add_executable(procpolis_bpf_tests bpf/lives_test.cpp)
+target_link_libraries(procpolis_bpf_tests PRIVATE
+    procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
 
 # PRE_TEST: list the test cases when ctest runs, not at build time. Discovery at build time
 # would run every sanitizer build's binary once more during the build.
@@ -64,6 +71,7 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(facts procpolis::sources)
     procpolis_fuzz_target(inotify_events procpolis::sources)
+    procpolis_fuzz_target(lives procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
     procpolis_fuzz_target(process_files procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)

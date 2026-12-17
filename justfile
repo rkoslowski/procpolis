@@ -109,9 +109,13 @@ sensor-down: _on-host
     sudo systemctl daemon-reload
     if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
 
-# Test the sensor as a service, with its real user and rights, in a container with systemd (host only)
+# Test the sensor as a service, with its real user and rights, in a container and a virtual machine (host only)
 service-test: _on-host (build "release")
     tests/service/run.sh
+
+# Test the eBPF programs in a virtual machine with this machine's kernel (host only)
+bpf-test: _on-host (build "dev" "procpolis_bpf_tests")
+    tests/bpf/run.sh
 
 _on-host:
     @[[ ! -e /run/.containerenv ]] || { echo "this must run on the host, not in the box" >&2; exit 1; }
@@ -125,17 +129,17 @@ inspect *args: (build "release" "procpolis-inspect")
 
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
-    for name in small facts processes lives; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
+    for name in small facts processes lives storm; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
     git diff --stat tests/fixtures
 
 # Format C++ and web sources in place
 fmt:
-    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format -i'
+    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" "bpf/*.[ch]" | xargs -0 -r clang-format -i'
     {{ in_box }} pnpm --dir web exec prettier --write .
 
 # Check formatting without changing files
 fmt-check:
-    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" | xargs -0 -r clang-format --dry-run --Werror'
+    {{ in_box }} bash -c 'git ls-files -z --cached --others --exclude-standard "*.cpp" "*.hpp" "bpf/*.[ch]" | xargs -0 -r clang-format --dry-run --Werror'
     {{ in_box }} pnpm --dir web exec prettier --check .
 
 # clang-tidy on the C++ sources (uses the dev-clang build), ESLint and tsc on the web app

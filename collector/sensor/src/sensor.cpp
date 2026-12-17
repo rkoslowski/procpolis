@@ -146,7 +146,7 @@ common::UniqueFd accept_server(int listener, uid_t user) {
     }
 }
 
-void observe(int server, Files files) {
+void observe(int server, Files files, sources::LifeWatch* lives) {
     asio::io_context loop{1};
     std::stop_source stopping;
     std::mutex sending;
@@ -206,7 +206,7 @@ void observe(int server, Files files) {
             facts(sources::vital_facts(), kVitalInterval),
             facts(sources::group_facts(), kGroupInterval),
             facts(sources::slow_facts(), kSlowInterval),
-            thread([&] { sources::follow_processes(system, kProcessInterval, sink, stop); }),
+            thread([&] { sources::follow_processes(system, kProcessInterval, lives, sink, stop); }),
         };
     } // joins all of them
     rethrow(failure);

@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -591,6 +592,141 @@ TEST_CASE("World hands on activities when they were read, and forgets them with 
 
     pass(world, 9, {});
     CHECK(world.snapshot().activities.empty());
+}
+
+TEST_CASE("A look at some processes says nothing about the others") {
+    model::World world;
+    const auto look = [&](std::vector<model::ProcessSighting> found,
+                          std::vector<std::uint32_t> gone) {
+        model::Batch batch;
+        batch.processes = {
+            .read_ns = 5, .processes = std::move(found), .partial = true, .gone = std::move(gone)};
+        world.apply(std::move(batch));
+    };
+    look({process(9, 0)}, {}); // before the first pass, which would find it
+    CHECK_FALSE(world.has_changes());
+
+    pass(world, 1, {process(10, 0), process(11, 10)});
+    const auto before = processes(world);
+    (void)world.take_delta();
+
+    auto renamed = process(10, 0);
+    renamed.info = proto::ProcessInfo{.name = "other"};
+    renamed.usage.user = 3;
+    look({renamed, process(12, 10)}, {});
+    REQUIRE(world.has_changes());
+    auto delta = world.take_delta();
+    CHECK(delta.processes.size() == 2);
+    CHECK_FALSE(delta.usage.has_value()); // it would say that all the others are idle
+    CHECK(processes(world).size() == 3);
+    // A client that comes now must not know more than the one that followed.
+    CHECK(must(world.snapshot().usage).entries.size() == 2);
+    CHECK(must(world.snapshot().usage).entries[0].usage.user == 0);
+
+    look({}, {11, 99});
+    delta = world.take_delta();
+    CHECK(delta.ended == std::vector{before.at(11).id});
+    CHECK(processes(world).size() == 2);
+
+    pass(world, 6, {renamed, process(12, 10)});
+    delta = world.take_delta();
+    CHECK(delta.processes.empty());
+    CHECK(must(delta.usage).entries.size() == 2);
+    pass(world, 7, {renamed});
+    CHECK(processes(world).size() == 1); // the look didn't keep anybody alive
+}
+
+TEST_CASE("World says once what happened, and where") {
+    auto world = world_with({file("cc", 2)});
+    pass(world, 1, {process(10, 0)});
+    (void)world.take_delta();
+    const auto make = processes(world).at(10).id;
+
+    model::Batch batch;
+    batch.pulses = {
+        .starts = {{.program = key(2), .path = "/usr/bin/cc", .parent_pid = 10},
+                   {.program = key(99), .path = "/elsewhere", .parent_pid = 11}},
+        .exits = {{.program = key(2), .path = "/usr/bin/cc", .pid = 12, .status = 256, .lasted = 2},
+                  {.program = {}, .path = "", .pid = 10, .status = 9}},
+        .lost = 3};
+    batch.processes = {.read_ns = 2, .processes = {}, .partial = true, .gone = {10}};
+    world.apply(std::move(batch));
+    REQUIRE(world.has_changes());
+    const auto happened = world.take_delta().happened;
+    const auto cc = id_of(world, "cc");
+    CHECK(happened ==
+          proto::Happened{.starts = {{.program = cc, .path = "", .parent = make},
+                                     {.program = 0, .path = "/elsewhere", .parent = 0}},
+                          .ends = {{.program = cc, .path = "", .status = 256, .lasted = 2},
+                                   // It is gone with the same batch, but a client still has it.
+                                   {.program = 0, .path = "", .process = make, .status = 9}},
+                          .lost = 3});
+    CHECK_FALSE(world.has_changes());
+    CHECK(world.take_delta().happened.empty());
+}
+
+TEST_CASE("A storm doesn't fill the memory, and what is left out is counted") {
+    model::World world;
+    for (int i = 0; i < 3; ++i) {
+        model::Batch batch;
+        batch.pulses.starts.resize(400);
+        batch.pulses.exits.resize(200);
+        world.apply(std::move(batch));
+    }
+    const auto happened = world.take_delta().happened;
+    CHECK(happened.starts.size() + happened.ends.size() == model::World::kMaxPulses);
+    CHECK(happened.lost == 800);
+}
+
+TEST_CASE("World always knows who is there, however it gets to know") {
+    const auto seed = GENERATE(range(1U, 40U));
+    CAPTURE(seed);
+    std::mt19937 rng{seed};
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    model::World world;
+    pass(world, 1, {});
+    std::map<std::uint32_t, model::ProcessSighting> truth;
+    std::map<std::uint32_t, std::uint32_t> clients; // PID by ID, as a client knows it
+    for (std::uint64_t step = 2; step < 300; ++step) {
+        std::map<std::uint32_t, bool> touched;
+        for (std::uint32_t i = pick(4); i > 0; --i) { // few PIDs, so that they are used again
+            const auto pid = 1 + pick(8);
+            touched[pid] = true;
+            if (truth.erase(pid) == 0 || pick(3) == 0) {
+                truth.emplace(pid, process(pid, pick(9), static_cast<double>(step * 4 + i)));
+            }
+        }
+        if (pick(4) == 0) {
+            pass(world, step, std::ranges::to<std::vector>(truth | std::views::values));
+        } else {
+            model::Batch batch;
+            auto& look = batch.processes.emplace(
+                model::ProcessPass{.read_ns = step, .processes = {}, .partial = true});
+            for (const auto& [pid, is_touched] : touched) {
+                if (const auto alive = truth.find(pid); alive != truth.end()) {
+                    look.processes.push_back(alive->second);
+                } else {
+                    look.gone.push_back(pid);
+                }
+            }
+            world.apply(std::move(batch));
+        }
+        const auto known = processes(world);
+        REQUIRE(known.size() == truth.size());
+        for (const auto& [pid, sighting] : truth) {
+            REQUIRE(known.at(pid).started == sighting.started);
+        }
+        if (pick(2) == 0) {
+            const auto delta = world.take_delta();
+            for (const auto& entity : delta.processes) {
+                clients[entity.id] = entity.pid;
+            }
+            for (const auto id : delta.ended) {
+                REQUIRE(clients.erase(id) == 1);
+            }
+            REQUIRE(clients.size() == truth.size());
+        }
+    }
 }
 
 TEST_CASE("Invariants of ADR 0003 hold for random changes") {

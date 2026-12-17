@@ -277,6 +277,7 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     Tape tape;
     std::uint64_t tick = 0;
     std::vector<model::ProcessSighting> processes;
+    std::size_t happened = 0;
     const auto keyframe = [&] {
         for (const auto& chunk : proto::encode_keyframe(tick, world.snapshot())) {
             append(tape.file, chunk);
@@ -353,7 +354,39 @@ TEST_CASE("Replaying a recording gives the state of the model") {
                 }
             }
             batch.processes = {.read_ns = rng(), .processes = processes};
+        } else if (pick(2) == 0) { // only some of them, because something happened to them
+            auto& look = batch.processes.emplace(
+                model::ProcessPass{.read_ns = rng(), .processes = {}, .partial = true});
+            for (std::uint32_t pid = 1; pid < 6; ++pid) {
+                const auto known = std::ranges::find(processes, pid, &model::ProcessSighting::pid);
+                if (pick(3) != 0) {
+                    continue;
+                }
+                if (known != processes.end()) {
+                    processes.erase(known);
+                    look.gone.push_back(pid);
+                } else {
+                    processes.push_back({.pid = pid,
+                                         .started = static_cast<double>(step),
+                                         .parent_pid = pick(7),
+                                         .usage = {.user = 1},
+                                         .info = proto::ProcessInfo{.name = "new"},
+                                         .program = key(10 + pick(30))});
+                    look.processes.push_back(processes.back());
+                }
+            }
         }
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            batch.pulses.starts.push_back(
+                {.program = key(10 + pick(30)), .path = "/x", .parent_pid = pick(7)});
+            batch.pulses.exits.push_back({.program = {},
+                                          .path = std::string(pick(2), '\xff'),
+                                          .pid = pick(7),
+                                          .status = static_cast<int>(pick(1U << 16U)),
+                                          .lasted = pick(9) / 8.0});
+            batch.pulses.lost = pick(2);
+        }
+        happened += batch.pulses.starts.size() + batch.pulses.exits.size() + batch.pulses.lost;
         world.apply(std::move(batch));
         if (world.has_changes() && pick(3) == 0) {
             append(tape.file, proto::encode_delta(++tick, world.take_delta()));
@@ -369,5 +402,7 @@ TEST_CASE("Replaying a recording gives the state of the model") {
     CHECK(replay.summary().keyframes > 3);
     CHECK(replay.summary().gaps == 0);
     CHECK(replay.summary().contradictions == 0);
+    // No matter where the keyframes are, what happened is in there once.
+    CHECK(replay.summary().starts + replay.summary().ends + replay.summary().lost == happened);
     CHECK(canonical(replay.snapshot()) == canonical(world.snapshot()));
 }

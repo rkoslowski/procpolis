@@ -4,22 +4,28 @@
 // else as possible: it knows no network, and it never reads anything from the server.
 
 #include <procpolis/sensor/options.hpp>
+#include <procpolis/sensor/rights.hpp>
 #include <procpolis/sensor/sensor.hpp>
 #include <procpolis/sensor/view.hpp>
 
 #include <procpolis/common/log.hpp>
+#include <procpolis/sources/lives.hpp>
 
+#include <linux/capability.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <format>
 #include <iterator>
+#include <optional>
 #include <print>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -36,6 +42,24 @@ void raise_descriptor_limit() {
         limit.rlim_cur = limit.rlim_max;
         ::setrlimit(RLIMIT_NOFILE, &limit); // best effort: with less, less of the city is live
     }
+}
+
+/// Puts our program into the kernel and gives up the rights for that, before anybody connects and
+/// before anything is read. So no mistake in what comes later can put another program there.
+/// Without those rights, the city has everything except who lives too short to be found in /proc.
+std::optional<sources::LifeWatch> watch_lives() {
+    auto watch = sources::LifeWatch::load();
+    for (const unsigned right : std::array<unsigned, 2>{CAP_BPF, CAP_PERFMON}) {
+        if (const auto gone = sensor::give_up(right); !gone) {
+            throw std::system_error{gone.error(), "giving up a right"};
+        }
+    }
+    if (!watch) {
+        common::log_info("programs that end at once can't be seen: {}", watch.error());
+        return std::nullopt;
+    }
+    common::log_info("the kernel reports every program that starts");
+    return std::move(*watch);
 }
 
 int run(std::span<const std::string_view> args) {
@@ -62,6 +86,8 @@ int run(std::span<const std::string_view> args) {
     }
     raise_descriptor_limit();
 
+    auto lives = watch_lives();
+
     const auto listener = sensor::listen_at(options->socket);
     if (!listener) {
         std::println(stderr, "procpolis-sensor: --socket {}: {}", options->socket.string(),
@@ -78,7 +104,7 @@ int run(std::span<const std::string_view> args) {
             if (options->view_of) {
                 files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
             }
-            sensor::observe(server.get(), std::move(*files));
+            sensor::observe(server.get(), std::move(*files), lives ? &*lives : nullptr);
         } else {
             common::log_error("cannot open the files: {}", files.error());
         }

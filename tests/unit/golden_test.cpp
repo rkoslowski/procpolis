@@ -22,8 +22,9 @@
 
 // tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. facts.ppr
 // and processes.ppr with their texts are the same for facts and for processes, and lives.ppr for
-// what came later: rights, sessions, control groups and activities. The web app reads
-// the same files (web/src/store/recording.test.ts), so both sides have to agree.
+// what came later: rights, sessions, control groups and activities. storm.ppr has programs that
+// start and processes that end. The web app reads the same files (web/src/store/recording.test.ts),
+// so both sides have to agree.
 //
 // When the schema grows, do NOT generate a recording again: the old ones prove that older
 // recordings stay readable. Only the texts change then, through `just golden-update`.
@@ -398,6 +399,44 @@ void record_small_lives(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_storm(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::Batch scan;
+    scan.roots = {dir("/usr", 1)};
+    scan.sightings = {{.dir = key(1), .entry = entry("cc", 2, {.kind = proto::EntityKind::File})}};
+    const auto make =
+        process(10, 0, 1, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "make"});
+    scan.processes = {.read_ns = 1'000, .processes = {make}};
+    studio.world().apply(std::move(scan));
+    studio.keyframe();
+    studio.live();
+
+    // One lives long enough to be looked at, the others don't. One isn't in the city.
+    model::Batch begin;
+    begin.pulses = {
+        .starts = {{.program = key(2), .path = "/usr/cc", .parent_pid = 10},
+                   {.program = key(2), .path = "/usr/cc", .parent_pid = 11},
+                   {.program = {}, .path = "./a\xff", .parent_pid = 10}},
+        .exits = {{.program = {}, .path = "./a\xff", .pid = 12, .status = 11, .lasted = 0.125}}};
+    auto compiler =
+        process(11, 10, 2, {.threads = 1, .state = 'R'}, proto::ProcessInfo{.name = "cc"});
+    compiler.program = key(2);
+    begin.processes = {.read_ns = 2'000, .processes = {compiler}, .partial = true};
+    studio.world().apply(std::move(begin));
+    studio.live();
+    studio.keyframe(); // in which nothing happens
+
+    model::Batch end;
+    end.pulses = {
+        .starts = {},
+        .exits =
+            {{.program = key(2), .path = "/usr/cc", .pid = 11, .status = 1 << 8, .lasted = 2.5}},
+        .lost = 7};
+    end.processes = {.read_ns = 3'000, .processes = {}, .partial = true, .gone = {11}};
+    studio.world().apply(std::move(end));
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -410,10 +449,12 @@ TEST_CASE("The golden recordings end in the golden states") {
         std::string_view name;
         record::Summary expected;
     };
-    const auto golden = GENERATE(Golden{"small", {.live_frames = 5, .keyframes = 3, .gaps = 1}},
-                                 Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}},
-                                 Golden{"processes", {.live_frames = 4, .keyframes = 2}},
-                                 Golden{"lives", {.live_frames = 4, .keyframes = 2}});
+    const auto golden = GENERATE(
+        Golden{"small", {.live_frames = 5, .keyframes = 3, .gaps = 1}},
+        Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}},
+        Golden{"processes", {.live_frames = 4, .keyframes = 2}},
+        Golden{"lives", {.live_frames = 4, .keyframes = 2}},
+        Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -428,6 +469,9 @@ TEST_CASE("The golden recordings end in the golden states") {
     CHECK(replay.summary().live_frames == golden.expected.live_frames);
     CHECK(replay.summary().gaps == golden.expected.gaps);
     CHECK(replay.summary().contradictions == 0);
+    CHECK(replay.summary().starts == golden.expected.starts);
+    CHECK(replay.summary().ends == golden.expected.ends);
+    CHECK(replay.summary().lost == golden.expected.lost);
     std::string text;
     record::write_canonical(replay.snapshot(), [&](std::string_view line) { text += line; });
     CHECK(text == read_text(fixture(std::format("{}.txt", golden.name))));
@@ -445,4 +489,7 @@ TEST_CASE("Record processes.ppr again", "[.][record-golden-processes]") {
 }
 TEST_CASE("Record lives.ppr again", "[.][record-golden-lives]") {
     record_small_lives(fixture("lives.ppr"));
+}
+TEST_CASE("Record storm.ppr again", "[.][record-golden-storm]") {
+    record_small_storm(fixture("storm.ppr"));
 }

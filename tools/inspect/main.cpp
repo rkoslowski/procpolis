@@ -46,6 +46,10 @@ void print_report(const Outcome& outcome, std::size_t file_bytes) {
     std::println("keyframes     {}", seen.keyframes);
     std::println("live frames   {} ({} entities created or changed, {} deleted)", seen.live_frames,
                  seen.changed, seen.deleted);
+    if (seen.starts + seen.ends + seen.lost > 0) {
+        std::println("processes     {} programs started, {} processes ended, {} more not reported",
+                     seen.starts, seen.ends, seen.lost);
+    }
     std::size_t facts = 0;
     for (const proto::Facts& group : outcome.state.facts) {
         facts += group.entries.size();

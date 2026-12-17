@@ -9,6 +9,7 @@
 #   libraries (note: Fedora's `catch-devel` is Catch2 v3; `catch2-devel` is the old v2)
 #   frontend: Node 24 LTS, pnpm, browsers for Playwright
 #   misc
+#   a virtual machine: tests of eBPF need a kernel in which they may load programs (ADR 0020)
 FROM registry.fedoraproject.org/fedora-toolbox:44
 
 LABEL org.opencontainers.image.title="procpolis-dev" \
@@ -27,4 +28,8 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         nodejs24 nodejs24-bin nodejs24-npm nodejs24-npm-bin pnpm \
         chromium firefox \
         just git jq \
+    && dnf clean all
+
+RUN dnf -y install --setopt=install_weak_deps=False \
+        virtme-ng busybox qemu-system-x86-core \
     && dnf clean all

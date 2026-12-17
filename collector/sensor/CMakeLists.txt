@@ -2,6 +2,7 @@
 # neither this library nor anything below it knows HTTP or the browser (ADR 0018).
 add_library(procpolis_sensor_lib
     src/options.cpp
+    src/rights.cpp
     src/sensor.cpp
     src/view.cpp)
 add_library(procpolis::sensor_lib ALIAS procpolis_sensor_lib)

@@ -276,6 +276,7 @@ table Process {
   /// ID of the process that watches it and can change it, such as a debugger. 0 if there is none.
   tracer: uint;
   /// The control group it is in, as a path below the root of all groups. Raw bytes. systemd names
+  /// groups after its units, so this also says which service or app it belongs to.
   cgroup: [ubyte];
   /// Shells put the processes of one command line into a group, and a terminal or a login has a
   /// session of groups. Both are named after the process that began them, by its PID, even when that
@@ -288,7 +289,6 @@ table Process {
   processors: [ubyte];
 }
 
-/// What changes all the time,
 /// What changes all the time, as columns of the same length: one pass over all processes. It has
 /// those that changed since the last pass, and a keyframe has all.
 table ProcessStats {
@@ -367,6 +367,43 @@ table Activity {
 }
 
 /// One model tick (ADR 0003).
+/// A process started a program.
+table ProgramStart {
+  /// ID of the program's file. 0 if that isn't in the city, and then `path` says which one it was. A
+  /// script counts for its interpreter, as everywhere.
+  program: uint;
+  /// Raw bytes. Absent if the file is in the city, or if nobody could say.
+  path: [ubyte];
+  /// ID of the process from which this one was made. 0 if that is not in the city.
+  parent: uint;
+}
+
+/// A process ended.
+table ProcessExit {
+  /// What it ran last, as above.
+  program: uint;
+  path: [ubyte];
+  /// ID of the process, which is often still in the city for a moment. 0 if it never was.
+  process: uint;
+  /// As wait(2) returns it: the signal that ended it in the lowest 7 bits, or else its exit code in
+  /// bits 8 to 15.
+  status: int;
+  /// From its beginning to its end, in seconds.
+  lasted: double;
+}
+
+/// What happened since the last frame, as the kernel reported it (ADR 0021). This is not state: it is
+/// said once, and a keyframe never has any. Processes that live too short to be found by looking for
+/// them are only here.
+table Pulses {
+  starts: [ProgramStart];
+  /// Copies of a process that never started a program themselves are left out, unless a signal ended
+  /// them.
+  exits: [ProcessExit];
+  /// How many more there were. There is a limit for each frame.
+  lost: uint;
+}
+
 table Frame {
   tick: ulong;
   /// CLOCK_MONOTONIC at the end of the tick, in nanoseconds.
@@ -393,6 +430,8 @@ table Frame {
   process_stats: ProcessStats;
   /// Replaces what was known about these processes. A keyframe has all.
   activities: [Activity];
+  /// Absent if nothing happened.
+  pulses: Pulses;
 }
 
 union Body {
