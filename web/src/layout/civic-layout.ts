@@ -89,7 +89,7 @@ function alongEdge({ x, z, width, depth }: Rect, share: number): { x: number; z:
 }
 
 /**
- * How many buildings (or people) a section has room for: up to a quarter more than it has, so that one building
+ * How many buildings a section has room for: up to a quarter more than it has, so that one building
  * more rarely moves the others. The treemap rounds up to powers of two, but that leaves up to half
  * of the ground empty, which shows when a section stands alone.
  */
@@ -227,9 +227,6 @@ function placeBuildings(
   const plates = buildings.filter(({ inside }) => inside !== undefined);
   const others = buildings.filter(({ inside }) => inside === undefined);
   const blocks = [...(others.length > 0 ? [others] : []), ...plates.map((plate) => [plate])];
-  if (blocks.length === 0) {
-    return; // a square for people, who are placed in people.ts
-  }
   split(blocks.map(groundFor), 0, blocks.length, rect, (index, part) => {
     const block = blocks[index] ?? [];
     const inside = block[0]?.inside;

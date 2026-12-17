@@ -12,9 +12,8 @@ import {
   type Mark,
 } from '../store/security';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
-import { roomFor } from './civic-layout';
 import { gates } from './gates';
-import type { Crowd } from './people';
+import { BLOCKS, type Crowd } from './people';
 import {
   building,
   clamp,
@@ -25,7 +24,6 @@ import {
   type Building,
   type GroupedFact,
   type Quarter,
-  type Section,
   type Shade,
 } from './quarter';
 import type { Registered } from './registry';
@@ -484,6 +482,19 @@ function weatherStation(desk: Desk): Quarter {
   };
 }
 
+/** Stands for processes that have no building of their own (ADR 0023). */
+const blockOf = (id: string, name: string, about: string, people: readonly number[]): Building =>
+  building({
+    id,
+    name,
+    height: 0.04 + 0.96 * logarithmic(people.length, 1000),
+    shade: people.length === 0 ? 'quiet' : 'info',
+    summary: formatPeople(people.length),
+    about,
+    facts: [],
+    people,
+  });
+
 function citadel(desk: Desk, crowd: Crowd): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
@@ -575,6 +586,18 @@ function citadel(desk: Desk, crowd: Crowd): Quarter {
             facts: desk.take('kernel', ''),
           }),
         ];
+  const threads = crowd.get(BLOCKS.staff) ?? [];
+  const staff =
+    threads.length === 0
+      ? []
+      : [
+          blockOf(
+            BLOCKS.staff,
+            'Kernel threads',
+            'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for.',
+            threads,
+          ),
+        ];
   const judged = [...wall, ...shields, ...options];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
@@ -590,14 +613,7 @@ function citadel(desk: Desk, crowd: Crowd): Quarter {
       { name: 'Guards', buildings: guards, weight: 15 },
       { name: 'Shields for the processor', buildings: shields },
       { name: 'Repairs', buildings: repairs },
-      {
-        name: 'Staff',
-        about:
-          'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for.',
-        buildings: [],
-        people: crowd.staff,
-        weight: crowd.staff.length > 0 ? 90 : 0,
-      },
+      { name: 'Staff', buildings: staff, weight: 15 },
     ],
   };
 }
@@ -639,39 +655,34 @@ function shipyard(desk: Desk): Quarter {
   };
 }
 
-/** Ground for this many, or a single guest would stand on a thin strip. */
-const SMALLEST_SQUARE = 20;
-
-function guestHouse(_desk: Desk, { hidden, homeless, foreign }: Crowd): Quarter {
-  const square = (name: string, about: string, people: readonly number[]): Section => ({
-    name,
-    about,
-    buildings: [],
-    people,
-    // Rounded, because people come and go all the time, and that must not move the others.
-    weight: Math.max(SMALLEST_SQUARE, roomFor(people.length)),
-  });
+function guestHouse(_desk: Desk, crowd: Crowd): Quarter {
+  const blocks = [
+    blockOf(
+      BLOCKS.foreign,
+      'From elsewhere',
+      'Their program is inside a container, or in a folder that the city doesn’t show.',
+      crowd.get(BLOCKS.foreign) ?? [],
+    ),
+    blockOf(
+      BLOCKS.hidden,
+      'Hidden',
+      'The kernel doesn’t tell us which program they run, because they belong to another user.',
+      crowd.get(BLOCKS.hidden) ?? [],
+    ),
+    blockOf(
+      BLOCKS.homeless,
+      'Program deleted',
+      'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
+      crowd.get(BLOCKS.homeless) ?? [],
+    ),
+  ];
+  const count = blocks.reduce((sum, { people }) => sum + (people?.length ?? 0), 0);
   return {
     name: 'Guest house',
     about: 'Running programs whose file has no building in the city.',
-    summary: formatPeople(hidden.length + homeless.length + foreign.length),
-    sections: [
-      square(
-        'From elsewhere',
-        'Their program is inside a container, or in a folder that the city doesn’t show.',
-        foreign,
-      ),
-      square(
-        'Hidden',
-        'The kernel doesn’t tell us which program they run, because they belong to another user.',
-        hidden,
-      ),
-      square(
-        'Program deleted',
-        'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
-        homeless,
-      ),
-    ],
+    summary: formatPeople(count),
+    // All three or none, so that they keep their places.
+    sections: [{ name: 'Guests', buildings: count === 0 ? [] : blocks }],
   };
 }
 
@@ -695,9 +706,9 @@ function unsorted(desk: Desk): Quarter {
   };
 }
 
-const NOBODY: Crowd = { atHome: new Map(), staff: [], hidden: [], homeless: [], foreign: [] };
+const NOBODY: Crowd = new Map();
 
-/** All quarters with at least one building or inhabitant, from west to east. */
+/** All quarters with at least one building, from west to east. */
 export function planQuarters(
   store: FactStore,
   crowd = NOBODY,
@@ -720,9 +731,7 @@ export function planQuarters(
     .map((plan) => plan(desk, crowd))
     .map((quarter) => ({
       ...quarter,
-      sections: quarter.sections.filter(
-        ({ buildings, people }) => buildings.length > 0 || (people?.length ?? 0) > 0,
-      ),
+      sections: quarter.sections.filter(({ buildings }) => buildings.length > 0),
     }))
     .filter(({ sections }) => sections.length > 0);
 }

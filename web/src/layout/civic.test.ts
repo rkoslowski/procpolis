@@ -5,6 +5,7 @@ import { FactStore, type FactGroup } from '../store/facts';
 import { facts } from '../store/testing';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
+import { BLOCKS, type Crowd, type Home } from './people';
 import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
 
@@ -203,25 +204,22 @@ describe('placeQuarters', () => {
   const buildings = places.filter(({ building }) => building !== null);
   const solid = places.filter((place) => !isGround(place));
 
-  it('has a square for everyone whose program has no building', () => {
-    const crowd = {
-      atHome: new Map([[5, [1]]]),
-      staff: [2],
-      hidden: [3, 4],
-      homeless: [],
-      foreign: [],
-    };
-    const quarters = planQuarters(new FactStore(), crowd);
-    const squares = quarters.flatMap(({ name, sections }) =>
-      sections.map((section) => [name, section.name, section.people]),
-    );
-    expect(squares).toEqual([
-      ['Citadel', 'Staff', [2]],
-      ['Guest house', 'Hidden', [3, 4]],
+  it('has a block for everyone whose program has no building', () => {
+    const crowd: Crowd = new Map<Home, number[]>([
+      [5, [1]],
+      [BLOCKS.staff, [2]],
+      [BLOCKS.hidden, [3, 4]],
     ]);
-    for (const { section, box } of placeQuarters(quarters).places) {
-      expect(section === null || Math.min(box.width, box.depth) > 0.05).toBe(true);
-    }
+    const blocks = buildingsOf(planQuarters(new FactStore(), crowd));
+    expect(blocks.map(({ id, people }) => [id, people])).toEqual([
+      [BLOCKS.staff, [2]],
+      [BLOCKS.foreign, []],
+      [BLOCKS.hidden, [3, 4]],
+      [BLOCKS.homeless, []],
+    ]);
+    const [, nobody, two] = blocks;
+    expect(two?.height).toBeGreaterThan(nobody?.height ?? 1);
+    expect(planQuarters(new FactStore())).toEqual([]); // an old recording without processes
   });
 
   it('keeps buildings inside their quarter, behind the files, and apart from each other', () => {

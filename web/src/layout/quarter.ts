@@ -36,11 +36,9 @@ export interface GroupedFact extends Fact {
 export interface Section {
   readonly name: string;
   readonly about?: string;
-  /** By default, how many buildings or people it has. */
+  /** By default, how many buildings it has. */
   readonly summary?: string;
   readonly buildings: readonly Building[];
-  /** IDs of the processes that stand here. Only in a section without buildings. */
-  readonly people?: readonly number[];
   /** How much ground it gets. By default, as much as it has buildings. */
   readonly weight?: number;
   /** The buildings stand along the edge of the quarter, as towers of its wall. */

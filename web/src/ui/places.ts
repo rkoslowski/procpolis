@@ -4,7 +4,7 @@ import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
 import type { Program } from '../store/programs';
 import type { ListItem } from './entity-list';
-import { formatCount, formatFact, formatPeople } from './format';
+import { formatCount, formatFact } from './format';
 
 // Places in words. Everything returned here is safe to display.
 
@@ -25,11 +25,7 @@ export function describePlace({ quarter, section, building }: Place): {
     ? { name: quarter.name, summary: quarter.summary, where: quarter.about }
     : {
         name: section.name,
-        summary:
-          section.summary ??
-          (section.people === undefined
-            ? `${formatCount(section.buildings.length)} buildings`
-            : formatPeople(section.people.length)),
+        summary: section.summary ?? `${formatCount(section.buildings.length)} buildings`,
         where: quarter.name,
       };
 }
@@ -112,10 +108,7 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
   );
   const inside = inQuarter.filter(
     ({ id, section, building }) =>
-      !nested.has(id) &&
-      (place.section === null
-        ? building !== null || section?.people !== undefined
-        : building !== null && section === place.section),
+      !nested.has(id) && building !== null && (place.section === null || section === place.section),
   );
   // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';
