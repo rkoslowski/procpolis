@@ -5,11 +5,13 @@
 #include <procpolis/sources/fs_source.hpp>
 #include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/mounts.hpp>
+#include <procpolis/sources/syscalls.hpp>
 
 #include <sys/types.h>
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,6 +24,12 @@ struct Files {
     sources::FileKeys excluded;
     /// The mount table: that of this process, or of the one whose view it took over.
     std::filesystem::path mount_table{sources::kOwnMountTable};
+};
+
+/// What the kernel tells by itself, through eBPF. Each is empty if it can't, or nobody asked.
+struct Reports {
+    std::optional<sources::LifeWatch> lives;
+    std::optional<sources::SyscallCounter> syscalls;
 };
 
 /// Opens everything that was named on the command line. Returns a message for the user.
@@ -38,7 +46,7 @@ open_files(std::span<const std::filesystem::path> roots,
 [[nodiscard]] common::UniqueFd accept_server(int listener, uid_t user);
 
 /// Sends everything that is to be seen, and then every change, until the server goes away. Throws
-/// what a source throws. `lives` is null if the kernel doesn't report who begins and ends.
-void observe(int server, Files files, sources::LifeWatch* lives);
+/// what a source throws.
+void observe(int server, Files files, Reports& reports);
 
 } // namespace procpolis::sensor

@@ -26,6 +26,8 @@ struct Options {
     std::optional<uid_t> user;
     /// See the files as this process does (view.hpp).
     std::optional<std::uint32_t> view_of;
+    /// Count all system calls, which makes each of them a little slower (syscalls.hpp).
+    bool syscalls{false};
     bool help{false};
 };
 

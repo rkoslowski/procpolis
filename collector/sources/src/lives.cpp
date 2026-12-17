@@ -1,5 +1,7 @@
 #include <procpolis/sources/lives.hpp>
 
+#include "bpf_errors.hpp"
+
 #include <bpf/libbpf.h>
 #include <life_record.h>
 #include <lives.skel.h>
@@ -9,15 +11,10 @@
 #include <sys/types.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cerrno>
-#include <cstdarg>
-#include <cstdio>
 #include <cstring>
-#include <format>
 #include <string_view>
-#include <system_error>
 
 namespace procpolis::sources {
 
@@ -27,23 +24,6 @@ namespace {
 constexpr std::size_t kMaxEvents = 1000;
 /// Threads that end at the same moment report at the same moment, so a few are enough.
 constexpr std::size_t kRememberedEnds = 64;
-
-/// What libbpf has to say while it loads a program. It only has functions without a context for
-/// this, and it is loaded once, at the start.
-std::string& complaints() {
-    static std::string text;
-    return text;
-}
-
-int collect_complaint(libbpf_print_level level, const char* format, va_list args) {
-    if (level != LIBBPF_WARN) {
-        return 0;
-    }
-    std::array<char, 1024> line{};
-    const int size = std::vsnprintf(line.data(), line.size(), format, args);
-    complaints().append(line.data());
-    return size;
-}
 
 } // namespace
 
@@ -98,14 +78,9 @@ std::expected<LifeWatch, std::string> LifeWatch::load() {
         return std::unexpected{std::string{"this is a container with processes of its own"}};
     }
     const auto failure = [](std::string_view what) {
-        const std::error_code error = common::last_os_error();
-        // Without the rights, what libbpf says is only noise: it is the normal case.
-        const bool forbidden = error == std::errc::operation_not_permitted;
-        return std::unexpected{
-            std::format("{}: {}{}{}", what, error.message(), forbidden ? "" : "\n",
-                        forbidden ? std::string{} : std::exchange(complaints(), {}))};
+        return std::unexpected{explain_bpf_failure(what)};
     };
-    libbpf_set_print(collect_complaint);
+    collect_bpf_complaints();
 
     LifeWatch watch;
     watch.program_.reset(lives_bpf::open_and_load());
