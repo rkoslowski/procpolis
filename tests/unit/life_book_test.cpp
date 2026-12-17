@@ -1,6 +1,7 @@
 #include <procpolis/sources/life_book.hpp>
 
 #include "fake_system.hpp"
+#include "must.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,6 +18,7 @@ using namespace procpolis;
 using sources::Exec;
 using sources::Exit;
 using sources::Fork;
+using test::must;
 
 namespace {
 
@@ -59,8 +61,7 @@ TEST_CASE("The life of a program is told with its file") {
     REQUIRE(started.starts.size() == 1);
     CHECK(started.starts[0].path == "/usr/bin/cc");
     CHECK(started.starts[0].parent_pid == 1);
-    REQUIRE(started.starts[0].program.has_value());
-    CHECK(started.starts[0].program->ino == inode);
+    CHECK(must(started.starts[0].program).ino == inode);
 
     const auto ended =
         scene.happens(10, Exit{.status = kFailed, .lasted = std::chrono::milliseconds{250}});
@@ -91,8 +92,7 @@ TEST_CASE("A file that isn't the one that was started is not mistaken for it") {
     system.link("proc/10/exe", "/elsewhere/cc");
     for (const std::string path : {"/usr/bin/cc", "./cc", ""}) {
         start = scene.happens(10, Exec{.inode = other, .path = path}).starts.at(0);
-        REQUIRE(start.program.has_value());
-        CHECK(start.program->ino == other);
+        CHECK(must(start.program).ino == other);
     }
 }
 

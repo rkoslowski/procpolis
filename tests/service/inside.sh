@@ -38,6 +38,8 @@ esac
 journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$expected" ||
     fail "it doesn't say: $expected"
 
+# Meanwhile, programs start that are much too short to be found by looking.
+(sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
 XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 4 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
 /files/procpolis-inspect --canonical /tmp/out/city.ppr > /tmp/out/city.txt || fail "no recording"
@@ -46,5 +48,10 @@ city() { grep -E "$1" /tmp/out/city.txt; }
 city '^[0-9]+ .* "hidden-file"$' > /dev/null || fail "a file that only root may see is missing"
 city '^process .* pid=1 .* exe="/usr/lib/systemd/systemd"' > /dev/null ||
     fail "the program of PID 1 is missing"
+started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
+case $1 in
+    with-ebpf) ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start" ;;
+    without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
+esac
 systemctl is-active --quiet procpolis-sensor || fail "it didn't outlive the server"
 echo "The sensor works as a service, $1: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files."

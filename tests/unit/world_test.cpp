@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -610,7 +611,7 @@ TEST_CASE("A look at some processes says nothing about the others") {
     (void)world.take_delta();
 
     auto renamed = process(10, 0);
-    renamed.info->name = "other";
+    renamed.info = proto::ProcessInfo{.name = "other"};
     renamed.usage.user = 3;
     look({renamed, process(12, 10)}, {});
     REQUIRE(world.has_changes());
@@ -696,11 +697,7 @@ TEST_CASE("World always knows who is there, however it gets to know") {
             }
         }
         if (pick(4) == 0) {
-            std::vector<model::ProcessSighting> all;
-            for (const auto& [pid, sighting] : truth) {
-                all.push_back(sighting);
-            }
-            pass(world, step, std::move(all));
+            pass(world, step, std::ranges::to<std::vector>(truth | std::views::values));
         } else {
             model::Batch batch;
             auto& look = batch.processes.emplace(
