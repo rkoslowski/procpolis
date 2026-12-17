@@ -276,6 +276,7 @@ table Process {
   /// ID of the process that watches it and can change it, such as a debugger. 0 if there is none.
   tracer: uint;
   /// The control group it is in, as a path below the root of all groups. Raw bytes. systemd names
+  /// groups after its units, so this also says which service or app it belongs to.
   cgroup: [ubyte];
   /// Shells put the processes of one command line into a group, and a terminal or a login has a
   /// session of groups. Both are named after the process that began them, by its PID, even when that
@@ -288,7 +289,6 @@ table Process {
   processors: [ubyte];
 }
 
-/// What changes all the time,
 /// What changes all the time, as columns of the same length: one pass over all processes. It has
 /// those that changed since the last pass, and a keyframe has all.
 table ProcessStats {
