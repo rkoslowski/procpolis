@@ -75,6 +75,8 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
   after a restart of the system. It runs as the user `procpolis-sensor`, which is locked and owns nothing.
 - `just run`, `run-dev` and `record` use that sensor as long as it runs. The server still runs with your
   rights, without sudo.
+- `just sensor-up syscalls` also counts the system calls of all programs, for the gates of the citadel. Each call then
+  takes about 50 nanoseconds longer ([ADR 0022](adr/0022-system-calls.md)).
 - After a change of the sensor or the schema, run `just sensor-up` again.
 - `just sensor-down` stops and removes it and its user; `journalctl -u procpolis-sensor` shows its log.
 

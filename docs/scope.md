@@ -97,10 +97,10 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Kernel threads | M3 | yes | Citadel staff |
 | ptrace relations | M3 ride | yes | Inspector, with a link to the debugger; part of the safety check |
 | seccomp and NoNewPrivs | M3 ride | yes | Inspector and safety check |
-| Lifecycle events live | M4 | | eBPF tracepoints |
-| Exit codes and crashes | M4 | | Exit codes from the exit tracepoint; core dumps in T3 |
+| Lifecycle events live | M4 | yes | eBPF: program starts are light from the citadel to the program, and the registry in the town hall counts them. Copies that never start a program (fork without exec) only show up as figures if they live long enough. Needs `just sensor-up` |
+| Exit codes and crashes | M4 | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in T3 |
 | Signals | T4 | | |
-| Syscalls live | M4 | | Stretch: system-wide counters; per process in T4 |
+| Syscalls live | M4 | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process in T4 |
 | Delay accounting | T4 | | |
 | Run queue per CPU | T4 | | |
 | Deleted executables | M3 ride | yes | A square of their own in the guest house |
@@ -267,7 +267,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Version and build config | M2 ride | yes | Citadel, the keep and the build options: those that protect or explain the kernel, not all of them |
 | Loaded modules | M2 ride | yes | Citadel: size, users, signed or not |
 | Taint flags | M2 ride | yes | Citadel, the keep: every reason in words |
-| Syscall gates | M4 | | Stretch |
+| Syscall gates | M4 | yes | Twelve gates in the wall of the citadel, by what the calls are for; the single calls are in the inspector |
 | Interrupts | M2 ride | yes | Bell tower: per device and per processor, but not which device rings which processor |
 | Softirqs | M2 ride | yes | Bell tower |
 | Kernel threads | M3 | yes | Citadel staff |

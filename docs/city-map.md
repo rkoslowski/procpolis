@@ -21,8 +21,9 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | Namespaces, containers, sandboxes | Town hall | Who shares a sandbox with whom | M3, later |
 | Terminals, shared memory (memfd), file locks | Town hall | One building per terminal, shared piece and locked file; a click leads to the processes | M3 |
 | Rights, state and disk use of processes | The inhabitants | Colors: safety, user, state, disk use. Everything else is in the inspector | M3 |
-| System calls | Gates in the wall of the citadel | How often each one opens | M4 |
-| Program starts and exits | Flashes from the citadel to the program | A build becomes a storm | M4 |
+| System calls | Gates in the front of the citadel’s wall | Twelve kinds: the wider, the more calls per second; the redder, the larger its share. Only with `just sensor-up syscalls` | M4 |
+| Program starts and exits | Light from the citadel to the program | The building glows blue for a start, green for a good end, red for a failure. A build becomes a storm | M4 |
+| Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Interfaces, sockets | City gates and the roads to them | Traffic; gates that are open to the world glow | M5 |
 | Pipes, Unix sockets | Roads and tunnels between inhabitants | Who talks to whom | M5, later |
 | Unit states, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |

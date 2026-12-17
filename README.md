@@ -8,7 +8,7 @@ A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one 
 world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
-**Status: M1 to M3 are done: the filesystem, the state of the system and everyone who lives in it, as a live city.** The server scans real directory trees (323,000 entries in about a
+**Status: M1 to M4 are done: the filesystem, the state of the system, everyone who lives in it and every program that starts, as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
 deleted files show up within a tenth of a second. Twelve lenses color the city, for example by setuid
@@ -30,8 +30,13 @@ server that can't open any file. With `just sensor-up` the sensor gets the right
 
 The town hall shows who belongs together: control groups (systemd units and apps), sandboxes, users, terminals, shared
 memory and file locks. People can be colored by load, safety, user, state or disk use. The safety check says in words what is risky
-about a process, for example full rights without a sandbox, or a program that was replaced while it runs. Next comes M4:
-programs that start and end, live through eBPF.
+about a process, for example full rights without a sandbox, or a program that was replaced while it runs.
+
+A build becomes a storm: for each program that starts, light goes from the citadel to its building, which then glows green if all went
+well, and red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
+that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
+hall counts who was started in the last minute. With `just sensor-up syscalls`, the gates of the citadel show how many
+system calls go through them. Next comes M5: the network.
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).
@@ -91,5 +96,5 @@ hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
 
 ## License
 
-[Apache-2.0](LICENSE). The eBPF programs (from M4) will be dual-licensed BSD/GPL, as the kernel
+[Apache-2.0](LICENSE). The eBPF programs are dual-licensed BSD/GPL, as the kernel
 requires for GPL-only helpers.
