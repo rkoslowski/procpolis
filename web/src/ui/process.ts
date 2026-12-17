@@ -15,6 +15,8 @@ import { inspectRights } from './rights';
 // Processes in words. Everything returned here is safe to display.
 
 const MAX_COMMAND = 1000;
+/** A browser has a hundred pieces of shared memory, and as many locks. The town hall shows them all. */
+const MAX_SHARED = 8;
 /** The kernel cuts off the names of programs here, but not those of its own threads. */
 const KERNEL_NAME_LENGTH = 15;
 
@@ -138,25 +140,26 @@ export function relatives(
   for (const child of processes.childrenOf(process.id)) {
     result.push(listItem(child, processes, 'Child: '));
   }
-  // A browser can have a hundred of these, so they come last.
-  for (const { id, name, size, people } of findSharedMemory(processes)) {
-    if (people.includes(process.id)) {
-      const others = formatPeople(people.length - 1);
-      result.push({
-        id,
-        name: `Shared memory: ${displayName(name, 60)}`,
-        detail: `${formatSize(size)}, with ${others}`,
-      });
-    }
+  const memory = findSharedMemory(processes)
+    .filter(({ people }) => people.includes(process.id))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, MAX_SHARED);
+  for (const { id, name, size, people } of memory) {
+    result.push({
+      id,
+      name: `Shared memory: ${displayName(name, 60)}`,
+      detail: `${formatSize(size)}, with ${formatPeople(people.length - 1)}`,
+    });
   }
-  for (const path of lockedFiles(facts)) {
-    if (holdersOf(path, facts, processes).includes(process.id)) {
-      result.push({
-        id: `file locks/${path}`,
-        name: `Lock: ${displayName(lastPart(path), 60)}`,
-        detail: displayName(path, 200),
-      });
-    }
+  const locks = lockedFiles(facts).filter((path) =>
+    holdersOf(path, facts, processes).includes(process.id),
+  );
+  for (const path of locks.slice(0, MAX_SHARED)) {
+    result.push({
+      id: `file locks/${path}`,
+      name: `Lock: ${displayName(lastPart(path), 60)}`,
+      detail: displayName(path, 200),
+    });
   }
   return result;
 }
