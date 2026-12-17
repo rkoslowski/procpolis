@@ -16,7 +16,10 @@ add_custom_command(
     OUTPUT ${gen_dir}/lives.skel.h
     COMMAND ${BPF_CLANG} -target bpf -mcpu=v3 -g -O2 -Wall -Werror
             -c ${CMAKE_CURRENT_SOURCE_DIR}/lives.bpf.c -o lives.bpf.o
-    COMMAND ${BPFTOOL} gen skeleton lives.bpf.o name lives_bpf > ${gen_dir}/lives.skel.h
+    # clang-tidy follows our calls into this header, and misjudges one of its functions.
+    COMMAND ${CMAKE_COMMAND} -E echo "// NOLINTBEGIN(clang-analyzer-unix.Malloc)" > ${gen_dir}/lives.skel.h
+    COMMAND ${BPFTOOL} gen skeleton lives.bpf.o name lives_bpf >> ${gen_dir}/lives.skel.h
+    COMMAND ${CMAKE_COMMAND} -E echo "// NOLINTEND(clang-analyzer-unix.Malloc)" >> ${gen_dir}/lives.skel.h
     DEPENDS lives.bpf.c life_record.h
     COMMENT "Building the eBPF program lives"
     VERBATIM)

@@ -78,7 +78,9 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
 - After a change of the sensor or the schema, run `just sensor-up` again.
 - `just sensor-down` stops and removes it and its user; `journalctl -u procpolis-sensor` shows its log.
 
-`just service-test` tries the same without sudo, in a container that has its own systemd.
+`just service-test` tries the same without sudo, in a container and in a virtual machine that have their own systemd.
+`just bpf-test` tests the eBPF programs, also in such a virtual machine. Both need `/dev/kvm`, and the toolchain image as
+`just devbox` builds it.
 
 While it runs, every program of yours can connect to it and see what it sees
 ([ADR 0019](adr/0019-the-view-of-pid-1.md)).

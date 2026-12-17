@@ -109,7 +109,7 @@ sensor-down: _on-host
     sudo systemctl daemon-reload
     if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
 
-# Test the sensor as a service, with its real user and rights, in a container with systemd (host only)
+# Test the sensor as a service, with its real user and rights, in a container and a virtual machine (host only)
 service-test: _on-host (build "release")
     tests/service/run.sh
 

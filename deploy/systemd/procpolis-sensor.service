@@ -14,20 +14,22 @@ RestartSec=2
 #                         as root. That is why this program has no network and takes no input.
 #   CAP_DAC_READ_SEARCH   read files and folders that only root may read
 #   CAP_SYS_CHROOT        see the files as PID 1 does; given up right after that
+#   CAP_BPF, CAP_PERFMON  put its program into the kernel, which reports every process that begins and
+#                         ends (bpf/lives.bpf.c); given up right after that
 User=procpolis-sensor
-CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT
-AmbientCapabilities=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON
+AmbientCapabilities=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON
 NoNewPrivileges=yes
 
 # /run/procpolis, with the socket on which it waits for the server.
 RuntimeDirectory=procpolis
 
 # No way out: no network (until M5 reads the sockets of the system), only Unix sockets, and only the
-# system calls that a service needs.
+# system calls that a service needs. Without its right, bpf() does nothing any more.
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native
-SystemCallFilter=@system-service chroot
+SystemCallFilter=@system-service chroot bpf
 SystemCallErrorNumber=EPERM
 
 # What can be closed, is. But --view-of looks past all that concerns mounts: then only the missing

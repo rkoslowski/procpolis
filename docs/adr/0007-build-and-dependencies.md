@@ -22,7 +22,8 @@ happens on an image-based Fedora host; CI runs on GitHub Actions.
   and two C++ runtimes in one process can't catch each other's exceptions.
 - **All dependencies are Fedora 44 packages**, installed into one image built from
   `containers/dev.Containerfile`. The same image is the local distrobox (ADR 0012) and the CI
-  container. Nothing is vendored except a pinned `bpf/vmlinux.h`.
+  container. Nothing is vendored. (The first plan had a pinned
+  `bpf/vmlinux.h`; [ADR 0020](0020-ebpf.md) does without it.)
 - Versions at the time of writing: GCC 16.2, Clang 22.1, CMake 4.3, Boost 1.90, FlatBuffers 25.12,
   Catch2 3.13 (Fedora package `catch-devel`; `catch2-devel` is the old v2), libbpf 1.6.3, Node 24,
   pnpm 10.33.

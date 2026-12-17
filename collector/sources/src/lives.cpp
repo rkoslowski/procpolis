@@ -5,6 +5,8 @@
 #include <lives.skel.h>
 
 #include <poll.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #include <algorithm>
 #include <array>
@@ -89,6 +91,12 @@ void LifeWatch::Free::operator()(ring_buffer* buffer) const {
 }
 
 std::expected<LifeWatch, std::string> LifeWatch::load() {
+    // The kernel counts processes for the whole system. In a container, /proc has other numbers.
+    constexpr ino_t kPidsOfTheSystem = 0xeffffffc; // PROC_PID_INIT_INO
+    struct stat pids{};
+    if (::stat("/proc/self/ns/pid", &pids) != 0 || pids.st_ino != kPidsOfTheSystem) {
+        return std::unexpected{std::string{"this is a container with processes of its own"}};
+    }
     const auto failure = [](std::string_view what) {
         const std::error_code error = common::last_os_error();
         // Without the rights, what libbpf says is only noise: it is the normal case.

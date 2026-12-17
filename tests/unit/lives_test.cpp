@@ -2,6 +2,8 @@
 
 #include <life_record.h>
 
+#include "must.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -38,9 +40,7 @@ std::vector<std::byte> exec(std::string path, std::uint32_t path_size) {
 }
 
 std::string path_of(const std::vector<std::byte>& record) {
-    const auto life = parse_life(record);
-    REQUIRE(life);
-    return std::get<Exec>(life->event).path;
+    return std::get<Exec>(procpolis::test::must(parse_life(record)).event).path;
 }
 
 } // namespace

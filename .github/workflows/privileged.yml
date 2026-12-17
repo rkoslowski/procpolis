@@ -1,14 +1,15 @@
 name: privileged
 
-# Runs the sensor as the service that `just sensor-up` installs, with its real user, rights and
-# protections (ADR 0019). That needs a systemd, so this job is not in a container like the others: it
-# starts one itself. It also shows that the sensor works on a kernel that isn't Fedora's.
+# What needs more rights than the other jobs have, on a kernel that isn't Fedora's:
+#   - the sensor as the service that `just sensor-up` installs, with its real user, rights and
+#     protections (ADR 0019). That needs a systemd, so this job starts a container itself.
+#   - the eBPF programs (ADR 0020), as root of the runner. It is a virtual machine of its own.
 
 on:
   push:
     branches: [main]
   pull_request:
-    paths: [collector/**, schema/**, deploy/**, tests/service/**, CMake*, .github/workflows/privileged.yml]
+    paths: [bpf/**, collector/**, schema/**, deploy/**, tests/bpf/**, tests/service/**, CMake*, .github/workflows/privileged.yml]
 
 permissions: {}
 
@@ -43,4 +44,12 @@ jobs:
         run: podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
       - name: Build
         run: podman run --rm --volume "$PWD:/src" --workdir /src "$PROCPOLIS_IMAGE" just build release
-      - run: tests/service/run.sh
+      - run: tests/service/run.sh container
+      - name: eBPF in the kernel of the runner
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uname -r
+          sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          sudo podman run --rm --privileged --pid=host --env PRESET=release --volume "$PWD:/src" --workdir /src \
+              "$PROCPOLIS_IMAGE" tests/bpf/run.sh --here

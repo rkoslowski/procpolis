@@ -16,7 +16,7 @@
 #include <vector>
 
 // From libbpf and the generated lives.skel.h, which only lives.cpp needs to know.
-struct lives_bpf;
+struct lives_bpf; // NOLINT(readability-identifier-naming)
 struct ring_buffer;
 
 namespace procpolis::sources {

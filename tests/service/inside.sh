@@ -1,4 +1,5 @@
-# The part of run.sh that runs in the container, as its root.
+# The part of run.sh that runs in the container or the virtual machine, as its root. The argument says
+# whether the kernel there lets the sensor load eBPF programs.
 set -euo pipefail
 
 fail() {
@@ -11,8 +12,7 @@ fail() {
 mkdir /tmp/secret
 chmod 700 /tmp/secret
 touch /tmp/secret/hidden-file
-useradd --uid 1000 tester
-install -d -o tester /tmp/out
+install -d -o 1000 /tmp/out
 
 install -D -m 0755 /files/procpolis-sensor /usr/local/libexec/procpolis/procpolis-sensor
 install -D -m 0644 /files/procpolis-sensor.service /run/systemd/system/procpolis-sensor.service
@@ -27,10 +27,18 @@ systemctl is-active --quiet procpolis-sensor || fail "the service doesn't run"
 
 pid=$(systemctl show procpolis-sensor --property MainPID --value)
 [[ $(stat -c %U "/proc/$pid") == procpolis-sensor ]] || fail "it runs as another user"
-# CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH, and no longer CAP_SYS_CHROOT.
-grep -qx $'CapEff:\t0000000000080004' "/proc/$pid/status" || fail "it has other rights"
+# CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH, and no longer those it only needed at the start.
+for set in CapEff CapPrm CapAmb; do
+    grep -qx "$set:"$'\t0000000000080004' "/proc/$pid/status" || fail "it has other rights"
+done
+case $1 in
+    with-ebpf) expected="the kernel reports every program that starts" ;;
+    without-ebpf) expected="programs that end at once can't be seen" ;;
+esac
+journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$expected" ||
+    fail "it doesn't say: $expected"
 
-runuser -u tester -- timeout --signal INT 4 /files/procpolis-server --port 0 \
+XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 4 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
 /files/procpolis-inspect --canonical /tmp/out/city.ppr > /tmp/out/city.txt || fail "no recording"
 
@@ -39,4 +47,4 @@ city '^[0-9]+ .* "hidden-file"$' > /dev/null || fail "a file that only root may 
 city '^process .* pid=1 .* exe="/usr/lib/systemd/systemd"' > /dev/null ||
     fail "the program of PID 1 is missing"
 systemctl is-active --quiet procpolis-sensor || fail "it didn't outlive the server"
-echo "The sensor works as a service: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files."
+echo "The sensor works as a service, $1: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files."

@@ -4,8 +4,8 @@
 
 #include <procpolis/sources/process_parsers.hpp>
 
-#include <must.hpp>
-#include <temp_dir.hpp>
+#include "must.hpp"
+#include "temp_dir.hpp"
 
 #include <sys/stat.h>
 #include <sys/syscall.h>
