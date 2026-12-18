@@ -289,4 +289,27 @@ std::optional<std::vector<Acl::Entry>> read_acl_entries(const AclEntries* entrie
     return result;
 }
 
+flatbuffers::Offset<AccessDenial> create_denial(flatbuffers::FlatBufferBuilder& fbb,
+                                                const proto::Denial& denial) {
+    const auto text = [&](const std::string& bytes) { return create_optional_bytes(fbb, bytes); };
+    return CreateAccessDenial(fbb, denial.process, denial.pid, text(denial.command),
+                              text(denial.permissions), text(denial.target_class),
+                              text(denial.source), text(denial.target), text(denial.name),
+                              denial.permissive, denial.from_program);
+}
+
+proto::Denial read_denial(const AccessDenial& denial) {
+    const auto text = [](const ByteVector* bytes) { return std::string{read_bytes(bytes)}; };
+    return {.process = denial.process(),
+            .pid = denial.pid(),
+            .command = text(denial.command()),
+            .permissions = text(denial.permissions()),
+            .target_class = text(denial.target_class()),
+            .source = text(denial.source()),
+            .target = text(denial.target()),
+            .name = text(denial.name()),
+            .permissive = denial.permissive(),
+            .from_program = denial.from_program()};
+}
+
 } // namespace procpolis::proto

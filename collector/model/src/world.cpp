@@ -71,7 +71,9 @@ void World::apply(proto::Facts facts) {
 void World::apply(Pulses pulses) {
     happened_.lost += pulses.lost;
     const auto is_full = [&] {
-        const bool full = happened_.starts.size() + happened_.ends.size() >= kMaxPulses;
+        const bool full =
+            happened_.starts.size() + happened_.ends.size() + happened_.denials.size() >=
+            kMaxPulses;
         happened_.lost += full ? 1 : 0;
         return full;
     };
@@ -99,6 +101,12 @@ void World::apply(Pulses pulses) {
                                       .process = id_of_process(exit.pid),
                                       .status = exit.status,
                                       .lasted = exit.lasted});
+        }
+    }
+    for (proto::Denial& denial : pulses.denials) {
+        if (!is_full()) {
+            denial.process = id_of_process(denial.pid);
+            happened_.denials.push_back(std::move(denial));
         }
     }
 }

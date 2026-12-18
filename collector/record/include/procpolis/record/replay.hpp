@@ -37,6 +37,7 @@ struct Summary {
     std::size_t starts{};
     std::size_t ends{};
     std::size_t lost{};
+    std::size_t denials{};
     /// Keyframes that jump over ticks, because the recorder had fallen behind.
     std::size_t gaps{};
     /// Keyframes that contradict the state built from the frames before them. Always a bug.

@@ -44,9 +44,10 @@ void raise_descriptor_limit() {
     }
 }
 
-/// Puts our programs into the kernel and gives up the rights for that, before anybody connects and
-/// before anything is read. So no mistake in what comes later can put another program there.
-/// Without those rights, the city has everything except who lives too short to be found in /proc.
+/// Puts our programs into the kernel, opens the copy of the audit log, and gives up the rights for
+/// both, before anybody connects and before anything is read. So no mistake in what comes later can
+/// put another program there. Without those rights, the city has everything except who lives too
+/// short to be found in /proc.
 sensor::Reports ask_kernel(bool for_syscalls) {
     sensor::Reports reports;
     auto lives = sources::LifeWatch::load();
@@ -65,7 +66,14 @@ sensor::Reports ask_kernel(bool for_syscalls) {
             common::log_error("system calls can't be counted: {}", syscalls.error());
         }
     }
-    for (const unsigned right : std::array<unsigned, 2>{CAP_BPF, CAP_PERFMON}) {
+    auto audit = sources::AuditWatch::open();
+    if (audit) {
+        reports.audit = std::move(*audit);
+        common::log_info("the kernel copies every audit record, such as SELinux denials");
+    } else {
+        common::log_info("SELinux denials can't be seen: {}", audit.error().message());
+    }
+    for (const unsigned right : std::array<unsigned, 3>{CAP_BPF, CAP_PERFMON, CAP_AUDIT_READ}) {
         if (const auto gone = sensor::give_up(right); !gone) {
             throw std::system_error{gone.error(), "giving up a right"};
         }

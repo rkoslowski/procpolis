@@ -1,5 +1,6 @@
 add_library(procpolis_sources
     src/bpf_errors.cpp
+    src/audit.cpp
     src/capabilities.cpp
     src/fact_parsers.cpp
     src/facts.cpp

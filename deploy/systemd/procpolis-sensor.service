@@ -16,9 +16,11 @@ RestartSec=2
 #   CAP_SYS_CHROOT        see the files as PID 1 does; given up right after that
 #   CAP_BPF, CAP_PERFMON  put its program into the kernel, which reports every process that begins and
 #                         ends (bpf/lives.bpf.c); given up right after that
+#   CAP_AUDIT_READ        receive a copy of the audit log, with every SELinux denial (ADR 0027); given
+#                         up right after the socket is open
 User=procpolis-sensor
-CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON
-AmbientCapabilities=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON CAP_AUDIT_READ
+AmbientCapabilities=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SYS_CHROOT CAP_BPF CAP_PERFMON CAP_AUDIT_READ
 NoNewPrivileges=yes
 
 # /run/procpolis, with the socket on which it waits for the server.

@@ -213,7 +213,12 @@ std::optional<UsagePass> read_stats(const ProcessStats& stats) {
 }
 
 std::optional<Happened> read_pulses(const Pulses& pulses) {
-    Happened happened{.starts = {}, .ends = {}, .lost = pulses.lost()};
+    Happened happened{.starts = {}, .ends = {}, .lost = pulses.lost(), .denials = {}};
+    if (pulses.denials() != nullptr) {
+        for (const AccessDenial* denial : *pulses.denials()) {
+            happened.denials.push_back(read_denial(*denial));
+        }
+    }
     if (pulses.starts() != nullptr) {
         happened.starts.reserve(pulses.starts()->size());
         for (const ProgramStart* start : *pulses.starts()) {

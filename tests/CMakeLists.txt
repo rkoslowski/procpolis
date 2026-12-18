@@ -8,6 +8,7 @@ target_compile_options(procpolis_test_support INTERFACE
     $<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>)
 
 add_executable(procpolis_unit_tests
+    unit/audit_test.cpp
     unit/capabilities_test.cpp
     unit/confinement_test.cpp
     unit/fact_parsers_test.cpp
@@ -71,6 +72,7 @@ if(PROCPOLIS_FUZZ)
         target_compile_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
         target_link_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
     endfunction()
+    procpolis_fuzz_target(audit procpolis::sources)
     procpolis_fuzz_target(capabilities procpolis::sources)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(facts procpolis::sources)
