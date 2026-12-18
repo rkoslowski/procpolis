@@ -305,6 +305,10 @@ std::optional<model::Batch> read_batch(const wire::Batch& table) {
     if (table.pulses() != nullptr && !read_pulses(*table.pulses(), batch.pulses)) {
         return std::nullopt;
     }
+    if (table.sockets() != nullptr &&
+        !read_tables(table.sockets(), batch.sockets.emplace(), proto::read_socket)) {
+        return std::nullopt;
+    }
     return batch;
 }
 
@@ -342,8 +346,17 @@ proto::Bytes encode(const model::Batch& batch) {
                                     gone.empty() ? 0 : fbb.CreateVector(gone));
     }
     const auto pulses = batch.pulses == model::Pulses{} ? 0 : create_pulses(fbb, batch.pulses);
+    Offset<Tables<proto::Socket>> sockets;
+    if (batch.sockets) {
+        std::vector<Offset<proto::Socket>> tables;
+        tables.reserve(batch.sockets->size());
+        for (const proto::SocketInfo& socket : *batch.sockets) {
+            tables.push_back(proto::create_socket(fbb, socket));
+        }
+        sockets = fbb.CreateVector(tables); // even if empty: then there are none
+    }
     const auto table = wire::CreateBatch(fbb, roots, sightings, listings, coverage, mounts, facts,
-                                         processes, pulses);
+                                         processes, pulses, sockets);
     return finish(fbb, wire::Body::Batch, table.Union());
 }
 

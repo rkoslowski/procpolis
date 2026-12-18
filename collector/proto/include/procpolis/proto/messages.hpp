@@ -229,9 +229,38 @@ struct ProcessActivity {
     std::vector<std::uint32_t> open{};
     std::vector<MemoryFile> memory{};
     std::string thread_names{};
+    /// Inodes, each once, sorted.
+    std::vector<std::uint64_t> sockets{};
+    std::vector<std::uint64_t> pipes{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;
+};
+
+/// One socket (schema: Socket). The addresses are raw bytes: 4 or 16 for IP, a name for Unix.
+struct SocketInfo {
+    /// 0 where it comes from the sensor: only the model hands out IDs.
+    std::uint32_t id{};
+    std::uint64_t inode{};
+    SocketKind kind{};
+    std::uint8_t state{};
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::string local{};
+    std::uint16_t local_port{};
+    std::string remote{};
+    std::uint16_t remote_port{};
+    std::string path{};
+    // NOLINTEND(readability-redundant-member-init)
+    std::uint64_t peer{};
+    std::uint32_t user{};
+    std::uint32_t receive_queue{};
+    std::uint32_t send_queue{};
+    std::uint32_t rtt{};
+    std::uint32_t retransmits{};
+    std::uint64_t sent{};
+    std::uint64_t received{};
+
+    bool operator==(const SocketInfo&) const = default;
 };
 
 /// A process started a program (schema: ProgramStart).
@@ -276,6 +305,7 @@ struct Snapshot {
     /// Of every process. Nothing if nobody looked for processes yet.
     std::optional<UsagePass> usage;
     std::vector<ProcessActivity> activities;
+    std::vector<SocketInfo> sockets;
 };
 
 /// Everything that changed in one tick.
@@ -293,6 +323,9 @@ struct Delta {
     std::optional<UsagePass> usage;
     std::vector<ProcessActivity> activities;
     Happened happened;
+    /// New or different.
+    std::vector<SocketInfo> sockets;
+    std::vector<std::uint32_t> closed;
 
     bool operator==(const Delta&) const = default;
 };

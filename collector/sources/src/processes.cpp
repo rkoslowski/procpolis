@@ -159,6 +159,12 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
             }
             const std::string_view target{buffer.data(), static_cast<std::size_t>(length)};
             kind = parse_open_kind(target);
+            if (kind == proto::OpenKind::Socket || kind == proto::OpenKind::Pipe) {
+                if (const auto inode = parse_link_inode(target)) {
+                    (kind == proto::OpenKind::Socket ? activity.sockets : activity.pipes)
+                        .push_back(*inode);
+                }
+            }
             struct statx file{};
             if (kind == proto::OpenKind::Memory && activity.memory.size() < kMaxMemory &&
                 ::statx(fds.get(), name.c_str(), AT_NO_AUTOMOUNT, STATX_INO | STATX_SIZE, &file) ==
@@ -170,6 +176,12 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
             }
         }
         ++activity.open[static_cast<std::size_t>(kind)];
+    }
+    // A pipe has two ends, and a process can have both, or the same end twice.
+    for (auto* inodes : {&activity.sockets, &activity.pipes}) {
+        std::ranges::sort(*inodes);
+        const auto [first, last] = std::ranges::unique(*inodes);
+        inodes->erase(first, last);
     }
 }
 

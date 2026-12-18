@@ -90,7 +90,19 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
                           activity.processor,
                           activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
                           memory.empty() ? 0 : fbb.CreateVector(memory),
-                          create_optional_bytes(fbb, activity.thread_names));
+                          create_optional_bytes(fbb, activity.thread_names),
+                          activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
+                          activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes));
+}
+
+flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
+                                          const SocketInfo& socket) {
+    return CreateSocket(fbb, socket.id, socket.inode, socket.kind, socket.state,
+                        create_optional_bytes(fbb, socket.local), socket.local_port,
+                        create_optional_bytes(fbb, socket.remote), socket.remote_port,
+                        create_optional_bytes(fbb, socket.path), socket.peer, socket.user,
+                        socket.receive_queue, socket.send_queue, socket.rtt, socket.retransmits,
+                        socket.sent, socket.received);
 }
 
 std::string_view read_bytes(const ByteVector* bytes) {
@@ -186,6 +198,12 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
     if (table.open() != nullptr) {
         activity.open.assign(table.open()->begin(), table.open()->end());
     }
+    if (table.sockets() != nullptr) {
+        activity.sockets.assign(table.sockets()->begin(), table.sockets()->end());
+    }
+    if (table.pipes() != nullptr) {
+        activity.pipes.assign(table.pipes()->begin(), table.pipes()->end());
+    }
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
             if (!std::isfinite(file->size())) {
@@ -197,6 +215,33 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
         }
     }
     return activity;
+}
+
+std::optional<SocketInfo> read_socket(const Socket& table) {
+    SocketInfo socket{.id = table.id(),
+                      .inode = table.inode(),
+                      .kind = table.kind(),
+                      .state = table.state(),
+                      .local = std::string{read_bytes(table.local())},
+                      .local_port = table.local_port(),
+                      .remote = std::string{read_bytes(table.remote())},
+                      .remote_port = table.remote_port(),
+                      .path = std::string{read_bytes(table.path())},
+                      .peer = table.peer(),
+                      .user = table.user(),
+                      .receive_queue = table.receive_queue(),
+                      .send_queue = table.send_queue(),
+                      .rtt = table.rtt(),
+                      .retransmits = table.retransmits(),
+                      .sent = table.sent(),
+                      .received = table.received()};
+    const auto is_address = [](std::string_view bytes) {
+        return bytes.empty() || bytes.size() == 4 || bytes.size() == 16;
+    };
+    if (!is_address(socket.local) || !is_address(socket.remote) || socket.kind > SocketKind::MAX) {
+        return std::nullopt;
+    }
+    return socket;
 }
 
 } // namespace procpolis::proto

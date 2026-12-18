@@ -78,6 +78,10 @@ struct ProcessTraffic {
 /// What an open file is, from the target of /proc/PID/fd/*: a path, or words like "socket:[4711]".
 [[nodiscard]] proto::OpenKind parse_open_kind(std::string_view target);
 
+/// The 4711 in "socket:[4711]" and "pipe:[4711]": the inode, which is the same in every process
+/// that has it open. Nothing for anything else.
+[[nodiscard]] std::optional<std::uint64_t> parse_link_inode(std::string_view target);
+
 /// The name in "/memfd:name (deleted)", the target for memory without a file.
 [[nodiscard]] std::string_view parse_memory_name(std::string_view target);
 

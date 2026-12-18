@@ -69,6 +69,13 @@ void Replay::State::apply(proto::Delta delta) {
         usage.erase(id);
         activities.erase(id);
     }
+    for (proto::SocketInfo& socket : delta.sockets) {
+        const std::uint32_t id = socket.id;
+        sockets.insert_or_assign(id, std::move(socket));
+    }
+    for (const std::uint32_t id : delta.closed) {
+        sockets.erase(id);
+    }
 }
 
 std::expected<void, ReplayError> Replay::apply(std::span<const std::uint8_t> message) {
@@ -163,6 +170,7 @@ proto::Snapshot Replay::snapshot() const {
             }
         }
         snapshot.activities.assign_range(state_->activities | std::views::values);
+        snapshot.sockets.assign_range(state_->sockets | std::views::values);
     }
     return snapshot;
 }

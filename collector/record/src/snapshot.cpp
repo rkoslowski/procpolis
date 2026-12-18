@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -68,9 +69,9 @@ std::string line(const proto::FsEntity& entity) {
     return result += '\n';
 }
 
-std::string numbers(std::span<const std::uint32_t> values) {
+std::string numbers(const std::ranges::input_range auto& values) {
     std::string result;
-    for (const std::uint32_t value : values) {
+    for (const auto value : values) {
         std::format_to(std::back_inserter(result), "{}{}", result.empty() ? "" : ",", value);
     }
     return result;
@@ -131,7 +132,31 @@ std::string line(const proto::ProcessActivity& activity) {
         std::format_to(std::back_inserter(result), "memory {} of={} size={} {}\n", file.inode,
                        activity.id, whole(file.size), quote(file.name));
     }
+    // Only if there is something to say: older recordings have none.
+    if (!activity.sockets.empty() || !activity.pipes.empty()) {
+        std::format_to(std::back_inserter(result), "channels {} sockets={} pipes={}\n", activity.id,
+                       numbers(activity.sockets), numbers(activity.pipes));
+    }
     return result;
+}
+
+/// An address as bytes in hex, which is what the kernel gives: 7f000001 is 127.0.0.1.
+std::string hex(std::string_view bytes) {
+    std::string result;
+    for (const char c : bytes) {
+        std::format_to(std::back_inserter(result), "{:02x}", static_cast<unsigned char>(c));
+    }
+    return result;
+}
+
+std::string line(const proto::SocketInfo& socket) {
+    return std::format("socket {} inode={} kind={} state={} local={}:{} remote={}:{} path={} "
+                       "peer={} user={} queues={}/{} rtt={} retransmits={} sent={} received={}\n",
+                       socket.id, socket.inode, std::to_underlying(socket.kind), socket.state,
+                       hex(socket.local), socket.local_port, hex(socket.remote), socket.remote_port,
+                       quote(socket.path), socket.peer, socket.user, socket.receive_queue,
+                       socket.send_queue, socket.rtt, socket.retransmits, socket.sent,
+                       socket.received);
 }
 
 std::string line(const proto::Facts& group, const proto::FactEntry& fact) {
@@ -174,6 +199,10 @@ void write_canonical(proto::Snapshot snapshot, const std::function<void(std::str
     std::ranges::sort(snapshot.activities, {}, &proto::ProcessActivity::id);
     for (const proto::ProcessActivity& activity : snapshot.activities) {
         sink(line(activity));
+    }
+    std::ranges::sort(snapshot.sockets, {}, &proto::SocketInfo::id);
+    for (const proto::SocketInfo& socket : snapshot.sockets) {
+        sink(line(socket));
     }
 }
 

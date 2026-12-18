@@ -38,7 +38,8 @@ public:
 
     [[nodiscard]] bool has_changes() const noexcept {
         return !dirty_.empty() || !deleted_.empty() || coverage_changed_ || mounts_changed_ ||
-               !dirty_facts_.empty() || usage_changed_ || processes_changed_ || !happened_.empty();
+               !dirty_facts_.empty() || usage_changed_ || processes_changed_ ||
+               !happened_.empty() || !dirty_sockets_.empty() || !closed_.empty();
     }
 
     /// Everything that changed since the last call. The names point into the model, as above.
@@ -98,6 +99,8 @@ private:
     void apply(proto::Facts facts);
     void apply(Pulses pulses);
     void apply(ProcessPass pass);
+    /// All sockets there are: those missing are closed.
+    void apply(std::vector<proto::SocketInfo> sockets);
     /// What was known about a process that has ended or changed its PID's owner.
     void end(const Process& process);
     /// The entities that a process refers to right now. Looked up each time instead of kept up to
@@ -143,6 +146,17 @@ private:
     /// Something is different that only a partial pass noticed.
     bool processes_changed_{false};
     proto::Happened happened_;
+
+    struct Socket {
+        proto::SocketInfo info;
+        bool announced{false};
+    };
+    /// Inodes of sockets are unique while they exist, and come from a counter that only wraps after
+    /// four billion. The model checks the kind all the same.
+    boost::unordered_flat_map<std::uint64_t, Socket> socket_by_inode_;
+    /// Inodes of those that are new or different. A set, because two passes can come in one tick.
+    boost::container::flat_set<std::uint64_t> dirty_sockets_;
+    std::vector<std::uint32_t> closed_;
 };
 
 } // namespace procpolis::model

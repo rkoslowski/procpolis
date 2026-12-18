@@ -272,6 +272,19 @@ std::optional<FrameContent> read_frame(const Frame& frame) {
         }
         content.delta.happened = std::move(*happened);
     }
+    if (frame.sockets() != nullptr) {
+        content.delta.sockets.reserve(frame.sockets()->size());
+        for (const Socket* table : *frame.sockets()) {
+            auto socket = read_socket(*table);
+            if (!socket) {
+                return std::nullopt;
+            }
+            content.delta.sockets.push_back(std::move(*socket));
+        }
+    }
+    if (frame.socket_ends() != nullptr) {
+        content.delta.closed.assign(frame.socket_ends()->begin(), frame.socket_ends()->end());
+    }
     return content;
 }
 

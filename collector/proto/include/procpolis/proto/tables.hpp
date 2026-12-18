@@ -29,6 +29,8 @@ create_optional_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text
                                                         const std::optional<ProcessRights>& rights);
 [[nodiscard]] flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fbb,
                                                             const ProcessActivity& activity);
+[[nodiscard]] flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
+                                                        const SocketInfo& socket);
 
 /// Empty if it is missing. Points into the message.
 [[nodiscard]] std::string_view read_bytes(const ByteVector* bytes);
@@ -40,5 +42,7 @@ create_optional_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text
 [[nodiscard]] std::optional<ProcessRights> read_rights(const Rights& rights);
 /// Returns nothing if a number isn't one.
 [[nodiscard]] std::optional<ProcessActivity> read_activity(const Activity& activity);
+/// Returns nothing if an address has a length that no address has.
+[[nodiscard]] std::optional<SocketInfo> read_socket(const Socket& socket);
 
 } // namespace procpolis::proto

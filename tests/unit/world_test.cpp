@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <ranges>
 #include <string>
@@ -767,4 +768,74 @@ TEST_CASE("Invariants of ADR 0003 hold for random changes") {
     const auto delta = world.take_delta();
     CHECK(delta.changed.empty());
     CHECK(delta.deleted.empty());
+}
+
+TEST_CASE("World knows which sockets are open, from the start and from a keyframe") {
+    const auto seed = GENERATE(range(1U, 40U));
+    CAPTURE(seed);
+    std::mt19937 rng{seed};
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    model::World world;
+    std::map<std::uint64_t, proto::SocketInfo> truth;          // by inode
+    using Client = std::map<std::uint32_t, proto::SocketInfo>; // by ID
+    const auto follow = [](Client& client, const proto::Delta& delta) {
+        for (const auto& socket : delta.sockets) {
+            client.insert_or_assign(socket.id, socket);
+        }
+        for (const auto id : delta.closed) {
+            REQUIRE(client.erase(id) == 1); // only what it heard of
+        }
+    };
+    const auto by_inode = [](const Client& client) {
+        std::map<std::uint64_t, proto::SocketInfo> result;
+        for (auto socket : client | std::views::values) {
+            const auto inode = socket.inode;
+            socket.id = 0;
+            REQUIRE(result.emplace(inode, socket).second);
+        }
+        return result;
+    };
+    Client from_start;
+    std::optional<Client> joined_later;
+    for (int step = 0; step < 200; ++step) {
+        for (std::uint32_t i = pick(4); i > 0; --i) { // few inodes, so that they are used again
+            const std::uint64_t inode = 1 + pick(10);
+            if (truth.erase(inode) == 0 || pick(3) == 0) {
+                truth[inode] = {.inode = inode,
+                                .kind = static_cast<proto::SocketKind>(pick(3)),
+                                .state = static_cast<std::uint8_t>(pick(12)),
+                                .sent = pick(3)};
+            }
+        }
+        std::vector<proto::SocketInfo> pass;
+        for (const auto& socket : truth | std::views::values) {
+            pass.insert(pass.begin() + pick(static_cast<std::uint32_t>(pass.size()) + 1), socket);
+        }
+        if (pick(5) == 0 && !pass.empty()) {
+            pass.push_back(pass.front()); // the first one counts
+        }
+        model::Batch batch;
+        batch.sockets = std::move(pass);
+        world.apply(std::move(batch));
+        if (pick(2) == 0) {
+            const auto delta = world.take_delta();
+            follow(from_start, delta);
+            if (joined_later) {
+                follow(*joined_later, delta);
+            }
+            REQUIRE(by_inode(from_start) == truth);
+            const auto snapshot = world.snapshot();
+            Client now;
+            for (const auto& socket : snapshot.sockets) {
+                now.emplace(socket.id, socket);
+            }
+            REQUIRE(now == from_start);
+            if (joined_later) {
+                REQUIRE(*joined_later == from_start);
+            } else if (step > 100) {
+                joined_later = now;
+            }
+            CHECK_FALSE(world.has_changes());
+        }
+    }
 }
