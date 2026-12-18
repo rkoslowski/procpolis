@@ -31,6 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)parse_cgroup(text);
     (void)parse_process_io(text);
     (void)parse_open_kind(text);
+    (void)parse_link_inode(text);
     if (parse_memory_name(text).size() > size) {
         std::abort();
     }

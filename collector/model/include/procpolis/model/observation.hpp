@@ -145,6 +145,8 @@ struct Batch {
     /// What happened before `processes` was read.
     Pulses pulses;
     std::optional<ProcessPass> processes;
+    /// All sockets there are, without IDs. Those the model knows but this lacks are closed.
+    std::optional<std::vector<proto::SocketInfo>> sockets;
 
     bool operator==(const Batch&) const = default;
 };

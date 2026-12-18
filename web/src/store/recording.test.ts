@@ -6,6 +6,8 @@ import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
 import processesRecording from '../../../tests/fixtures/processes.ppr?inline';
+import networkGolden from '../../../tests/fixtures/network.txt?raw';
+import networkRecording from '../../../tests/fixtures/network.ppr?inline';
 import stormGolden from '../../../tests/fixtures/storm.txt?raw';
 import stormRecording from '../../../tests/fixtures/storm.ppr?inline';
 import smallGolden from '../../../tests/fixtures/small.txt?raw';
@@ -18,6 +20,7 @@ import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 import { ProcessStore } from './processes';
 import { ProgramStore } from './programs';
+import { SocketStore } from './sockets';
 
 // The C++ replay and these stores read the same recordings and must end in the same state (ADR 0014).
 // The expected text comes from procpolis-inspect --canonical; see tests/unit/golden_test.cpp.
@@ -72,6 +75,7 @@ function canonical(
   mounts: readonly Mount[],
   known: FactStore,
   processes: ProcessStore,
+  sockets: SocketStore,
 ): string {
   const lines = [
     `coverage scanning=${flag(coverage.scanning)} unwatched=${String(coverage.unwatched)}`,
@@ -176,7 +180,24 @@ function canonical(
             `memory ${String(m.inode)} of=${String(id)} size=${whole(m.size)} ${quote(m.name)}`,
         ),
       );
+      if (a.sockets.length > 0 || a.pipes.length > 0) {
+        lines.push(
+          `channels ${String(id)} sockets=${a.sockets.join(',')} pipes=${a.pipes.join(',')}`,
+        );
+      }
     }
+  }
+  const hex = (bytes: Uint8Array) =>
+    [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  for (const s of [...sockets.byId.values()].sort((a, b) => a.id - b.id)) {
+    lines.push(
+      `socket ${String(s.id)} inode=${String(s.inode)} kind=${String(s.kind)} ` +
+        `state=${String(s.state)} local=${hex(s.local)}:${String(s.localPort)} ` +
+        `remote=${hex(s.remote)}:${String(s.remotePort)} path=${quote(s.path)} ` +
+        `peer=${String(s.peer)} user=${String(s.user)} ` +
+        `queues=${String(s.receiveQueue)}/${String(s.sendQueue)} rtt=${String(s.rtt)} ` +
+        `retransmits=${String(s.retransmits)} sent=${String(s.sent)} received=${String(s.received)}`,
+    );
   }
   return `${lines.join('\n')}\n`;
 }
@@ -187,6 +208,7 @@ it.each([
   ['processes', processesRecording, processesGolden],
   ['rights and activities', livesRecording, livesGolden],
   ['programs that start', stormRecording, stormGolden],
+  ['sockets and pipes', networkRecording, networkGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -199,6 +221,7 @@ it.each([
   const known = new FactStore();
   const processes = new ProcessStore();
   const programs = new ProgramStore();
+  const sockets = new SocketStore();
   let inKeyframe = false;
   for (const frame of frames) {
     if (frame?.kind !== 'frame') {
@@ -210,12 +233,14 @@ it.each([
       store.clear();
       known.clear();
       processes.clear();
+      sockets.clear();
     }
     log.apply(store, frame.fsCreates, frame.fsDeletes, 0);
     coverage = frame.coverage ?? coverage;
     mounts = frame.mounts ?? mounts;
     known.apply(frame.facts);
     processes.apply(frame.processes, frame.usage, frame.processEnds, frame.activities);
+    sockets.apply(frame.sockets, frame.socketEnds);
     if (frame.pulses !== null) {
       programs.apply(frame.pulses, 0);
     }
@@ -224,7 +249,7 @@ it.each([
     }
   }
   expect(frames.length).toBeGreaterThan(4);
-  expect(canonical(store, coverage, mounts, known, processes)).toBe(asDecoded(golden));
+  expect(canonical(store, coverage, mounts, known, processes, sockets)).toBe(asDecoded(golden));
   if (recording === stormRecording) {
     // This is no state, so the text doesn't have it. See record_small_storm().
     expect(programs.get(2)).toMatchObject({ starts: 2, ends: 1, failures: 1, lastParent: 0 });

@@ -236,6 +236,13 @@ TEST_CASE("parse_open_kind tells open files apart") {
     for (const std::string_view other : {"", "net:[1]", "anon_inode:[new]", "socket", "etc/x"}) {
         CHECK(kind(other) == OpenKind::Other);
     }
+    CHECK(sources::parse_link_inode("socket:[4711]") == 4711);
+    CHECK(sources::parse_link_inode("pipe:[18446744073709551615]") == 18446744073709551615U);
+    for (const std::string_view other :
+         {"socket:[]", "socket:[1", "pipe:[-1]", "pipe:[1x]", "socket:[18446744073709551616]",
+          "/socket:[1]", "net:[1]", "anon_inode:[eventfd]"}) {
+        CHECK_FALSE(sources::parse_link_inode(other));
+    }
     CHECK(sources::parse_memory_name("/memfd:a (deleted) (deleted)") == "a (deleted)");
     CHECK(sources::parse_memory_name("/memfd:").empty());
     CHECK(sources::parse_memory_name("/etc/passwd").empty());
@@ -249,8 +256,10 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     system.write("proc/42/oom_score", "667\n");
     system.write("proc/42/task/42/comm", "worker\n");
     system.link("proc/42/fd/0", "/dev/null");
-    system.link("proc/42/fd/1", "socket:[1]");
-    system.link("proc/42/fd/2", "socket:[2]");
+    system.link("proc/42/fd/1", "socket:[2]");
+    system.link("proc/42/fd/2", "socket:[1]");
+    system.link("proc/42/fd/3", "pipe:[9]");
+    system.link("proc/42/fd/4", "pipe:[9]"); // both ends
     const auto root = system.root();
     sources::ProcessSource source{root};
 
@@ -267,7 +276,10 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     };
     CHECK(count(proto::OpenKind::Device) == 1);
     CHECK(count(proto::OpenKind::Socket) == 2);
+    CHECK(count(proto::OpenKind::Pipe) == 2);
     CHECK(count(proto::OpenKind::File) == 0);
+    CHECK(activity.sockets == std::vector<std::uint64_t>{1, 2});
+    CHECK(activity.pipes == std::vector<std::uint64_t>{9});
 
     // It does nothing more. One more look says so, and then there is nothing new to say.
     int looks = 0;

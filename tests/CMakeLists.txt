@@ -23,6 +23,7 @@ add_executable(procpolis_unit_tests
     unit/messages_test.cpp
     unit/mounts_test.cpp
     unit/network_test.cpp
+    unit/sockets_test.cpp
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp

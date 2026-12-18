@@ -89,7 +89,9 @@ model::Batch full_batch() {
                                                  .processor = 9,
                                                  .open = {1, 2, 3},
                                                  .memory = {{.inode = 4, .size = 5, .name = "m"}},
-                                                 .thread_names = std::string{"a\0b\0", 4}}},
+                                                 .thread_names = std::string{"a\0b\0", 4},
+                                                 .sockets = {11, 12},
+                                                 .pipes = {13}}},
              {.pid = 2,
               .started = 1.0,
               .usage = {},
@@ -109,6 +111,20 @@ model::Batch full_batch() {
                                .lasted = 0.25},
                               {.program = std::nullopt, .path = "", .pid = 9}},
                     .lost = 10};
+    batch.sockets = {{.inode = 11,
+                      .kind = proto::SocketKind::Tcp,
+                      .state = 10,
+                      .local = std::string(16, '\0'),
+                      .local_port = 22,
+                      .user = 0,
+                      .receive_queue = 1,
+                      .send_queue = 128,
+                      .rtt = 0},
+                     {.inode = 12,
+                      .kind = proto::SocketKind::Unix,
+                      .state = 1,
+                      .path = std::string{"\0@bus\xff", 6},
+                      .peer = 99}};
     return batch;
 }
 
@@ -138,9 +154,11 @@ TEST_CASE("nothing seen is not the same as nothing there") {
     model::Batch batch;
     batch.mounts.emplace();
     batch.processes.emplace();
+    batch.sockets.emplace();
     const auto after = round_trip(batch);
     CHECK(after.mounts.has_value());
     CHECK(after.processes.has_value());
+    CHECK(after.sockets.has_value());
 }
 
 TEST_CASE("the first message names the schema") {

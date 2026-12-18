@@ -44,6 +44,9 @@ void World::apply(Batch batch) {
     if (batch.processes) {
         apply(std::move(*batch.processes));
     }
+    if (batch.sockets) {
+        apply(std::move(*batch.sockets));
+    }
     // Only now, after the whole batch: an entity without a name in the middle of it may just be
     // moving.
     delete_orphans();
@@ -170,6 +173,42 @@ void World::apply(ProcessPass pass) {
     // Even if no process used anything: that is news about those that did before.
     usage_ns_ = pass.read_ns;
     usage_changed_ = true;
+}
+
+void World::apply(std::vector<proto::SocketInfo> sockets) {
+    boost::unordered_flat_map<std::uint64_t, Socket> now;
+    now.reserve(sockets.size());
+    for (proto::SocketInfo& info : sockets) {
+        const std::uint64_t inode = info.inode;
+        if (now.contains(inode)) {
+            continue; // the sensor sends each once; if not, the first one counts
+        }
+        std::optional<Socket> known;
+        if (const auto found = socket_by_inode_.find(inode); found != socket_by_inode_.end()) {
+            known = std::move(found->second);
+            socket_by_inode_.erase(found);
+        }
+        if (known && known->info.kind != info.kind) {
+            if (known->announced) {
+                closed_.push_back(known->info.id); // another one with the same number
+            }
+            known.reset();
+        }
+        info.id = known ? known->info.id : next_id();
+        if (known && known->info == info) {
+            now.emplace(inode, std::move(*known));
+            continue;
+        }
+        now.emplace(inode, Socket{.info = std::move(info), .announced = known && known->announced});
+        dirty_sockets_.insert(inode);
+    }
+    for (const auto& [inode, socket] : socket_by_inode_) {
+        if (socket.announced) {
+            closed_.push_back(socket.info.id);
+        }
+        dirty_sockets_.erase(inode);
+    }
+    socket_by_inode_ = std::move(now);
 }
 
 World::Links World::links_of(const Process& process) const {
@@ -370,7 +409,8 @@ proto::Snapshot World::snapshot() const {
                            .facts = facts_,
                            .processes = {},
                            .usage = {},
-                           .activities = {}};
+                           .activities = {},
+                           .sockets = {}};
     result.entities.reserve(size());
     for (const Entity& entity : entities_) {
         if (entity.id != 0) {
@@ -392,6 +432,10 @@ proto::Snapshot World::snapshot() const {
                 result.activities.push_back(*process.activity);
             }
         }
+    }
+    result.sockets.reserve(socket_by_inode_.size());
+    for (const auto& [inode, socket] : socket_by_inode_) {
+        result.sockets.push_back(socket.info);
     }
     return result;
 }
@@ -424,6 +468,13 @@ proto::Delta World::take_delta() {
     dirty_facts_.clear();
     take_processes(delta);
     delta.happened = std::exchange(happened_, {});
+    for (const std::uint64_t inode : dirty_sockets_) {
+        Socket& socket = socket_by_inode_.at(inode);
+        socket.announced = true;
+        delta.sockets.push_back(socket.info);
+    }
+    dirty_sockets_.clear();
+    delta.closed = std::exchange(closed_, {});
     return delta;
 }
 

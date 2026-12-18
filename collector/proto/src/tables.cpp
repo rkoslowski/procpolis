@@ -1,6 +1,7 @@
 #include <procpolis/proto/tables.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -90,7 +91,19 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
                           activity.processor,
                           activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
                           memory.empty() ? 0 : fbb.CreateVector(memory),
-                          create_optional_bytes(fbb, activity.thread_names));
+                          create_optional_bytes(fbb, activity.thread_names),
+                          activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
+                          activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes));
+}
+
+flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
+                                          const SocketInfo& socket) {
+    return CreateSocket(fbb, socket.id, socket.inode, socket.kind, socket.state,
+                        create_optional_bytes(fbb, socket.local), socket.local_port,
+                        create_optional_bytes(fbb, socket.remote), socket.remote_port,
+                        create_optional_bytes(fbb, socket.path), socket.peer, socket.user,
+                        socket.receive_queue, socket.send_queue, socket.rtt, socket.retransmits,
+                        socket.sent, socket.received);
 }
 
 std::string_view read_bytes(const ByteVector* bytes) {
@@ -169,6 +182,17 @@ std::optional<ProcessRights> read_rights(const Rights& table) {
     return rights;
 }
 
+namespace {
+
+/// The Verifier checks the alignment of a vector's length, but not of 8-byte elements after it:
+/// reading those would be undefined behavior. read_frame.cpp checks columns the same way.
+template <typename T>
+bool is_aligned(const flatbuffers::Vector<T>* vector) {
+    return vector == nullptr || std::bit_cast<std::uintptr_t>(vector->data()) % alignof(T) == 0;
+}
+
+} // namespace
+
 std::optional<ProcessActivity> read_activity(const Activity& table) {
     ProcessActivity activity{.id = table.id(),
                              .read_ns = table.read_ns(),
@@ -180,11 +204,18 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
                              .processor = table.processor(),
                              .thread_names = std::string{read_bytes(table.thread_names())}};
     if (!std::isfinite(activity.read.value_or(0)) || !std::isfinite(activity.written.value_or(0)) ||
-        !std::isfinite(activity.yielded) || !std::isfinite(activity.preempted)) {
+        !std::isfinite(activity.yielded) || !std::isfinite(activity.preempted) ||
+        !is_aligned(table.sockets()) || !is_aligned(table.pipes())) {
         return std::nullopt;
     }
     if (table.open() != nullptr) {
         activity.open.assign(table.open()->begin(), table.open()->end());
+    }
+    if (table.sockets() != nullptr) {
+        activity.sockets.assign(table.sockets()->begin(), table.sockets()->end());
+    }
+    if (table.pipes() != nullptr) {
+        activity.pipes.assign(table.pipes()->begin(), table.pipes()->end());
     }
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
@@ -197,6 +228,33 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
         }
     }
     return activity;
+}
+
+std::optional<SocketInfo> read_socket(const Socket& table) {
+    SocketInfo socket{.id = table.id(),
+                      .inode = table.inode(),
+                      .kind = table.kind(),
+                      .state = table.state(),
+                      .local = std::string{read_bytes(table.local())},
+                      .local_port = table.local_port(),
+                      .remote = std::string{read_bytes(table.remote())},
+                      .remote_port = table.remote_port(),
+                      .path = std::string{read_bytes(table.path())},
+                      .peer = table.peer(),
+                      .user = table.user(),
+                      .receive_queue = table.receive_queue(),
+                      .send_queue = table.send_queue(),
+                      .rtt = table.rtt(),
+                      .retransmits = table.retransmits(),
+                      .sent = table.sent(),
+                      .received = table.received()};
+    const auto is_address = [](std::string_view bytes) {
+        return bytes.empty() || bytes.size() == 4 || bytes.size() == 16;
+    };
+    if (!is_address(socket.local) || !is_address(socket.remote) || socket.kind > SocketKind::MAX) {
+        return std::nullopt;
+    }
+    return socket;
 }
 
 } // namespace procpolis::proto

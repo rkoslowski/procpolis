@@ -1,6 +1,7 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import type { FactStore } from '../store/facts';
 import { ProcessStore } from '../store/processes';
+import { SocketStore } from '../store/sockets';
 import {
   aboutGuard,
   checkModule,
@@ -715,6 +716,7 @@ export function planQuarters(
   crowd = NOBODY,
   processes = new ProcessStore(),
   programs: readonly Registered[] = [],
+  sockets = new SocketStore(),
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
@@ -726,7 +728,7 @@ export function planQuarters(
     weatherStation,
     shipyard,
     guestHouse,
-    cityGates,
+    (d: Desk) => cityGates(d, { sockets, processes }),
     (d: Desk) => townHall(d, processes, programs),
     unsorted,
   ]

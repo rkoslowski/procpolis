@@ -216,6 +216,16 @@ proto::OpenKind parse_open_kind(std::string_view target) {
     return kind == kKinds.end() ? OpenKind::Other : kind->second;
 }
 
+std::optional<std::uint64_t> parse_link_inode(std::string_view target) {
+    for (const std::string_view kind : {"socket:[", "pipe:["}) {
+        if (target.starts_with(kind) && target.ends_with(']')) {
+            return common::parse_decimal<std::uint64_t>(
+                target.substr(kind.size(), target.size() - kind.size() - 1));
+        }
+    }
+    return std::nullopt;
+}
+
 std::string_view parse_memory_name(std::string_view target) {
     constexpr std::string_view kMark = " (deleted)"; // always there: it never had a place
     if (!target.starts_with(kMemory)) {

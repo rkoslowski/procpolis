@@ -364,6 +364,52 @@ table Activity {
   memory: [SharedMemory];
   /// The names of all threads, with a NUL byte after each. Absent if there is only one.
   thread_names: [ubyte];
+  /// The inodes of the sockets and pipes it has open, each once, sorted. A socket with the same inode
+  /// is in Frame.sockets; two processes with the same pipe can talk through it (ADR 0025).
+  sockets: [ulong];
+  pipes: [ulong];
+}
+
+/// What kind of socket. Values are stable forever.
+enum SocketKind : ubyte {
+  Tcp,
+  Udp,
+  /// Between programs of this computer, through the kernel (AF_UNIX).
+  Unix,
+}
+
+/// One end of a connection, or a door that waits for them (ADR 0025). One that the client knows is
+/// replaced.
+table Socket {
+  id: uint;
+  /// The same number as in Activity.sockets of the processes that have it open.
+  inode: ulong;
+  kind: SocketKind;
+  /// The kernel's numbers for the states of TCP, which it also uses for the others: 1 connected,
+  /// 7 closed (for UDP: not connected), 10 listening, ...
+  state: ubyte;
+  /// TCP and UDP: 4 bytes for IPv4, 16 for IPv6, all zeros for any address. Absent for Unix sockets.
+  local: [ubyte];
+  local_port: ushort;
+  remote: [ubyte];
+  remote_port: ushort;
+  /// Unix sockets: the name in the filesystem, or after "@" a name that only the kernel knows. Raw
+  /// bytes. Absent if it has none. A connection that a listening socket accepted has its name too.
+  path: [ubyte];
+  /// Unix sockets: the inode of the other end. 0 if there is none.
+  peer: ulong;
+  /// Who made it.
+  user: uint;
+  /// TCP and UDP: bytes that wait to be read and to be sent. When listening: connections that wait to
+  /// be accepted, and how many may.
+  receive_queue: uint;
+  send_queue: uint;
+  /// TCP: how long a packet takes there and back, in microseconds; how many were sent again because
+  /// they got lost; bytes that arrived at the other end, and bytes received.
+  rtt: uint;
+  retransmits: uint;
+  sent: ulong;
+  received: ulong;
 }
 
 /// One model tick (ADR 0003).
@@ -432,6 +478,10 @@ table Frame {
   activities: [Activity];
   /// Absent if nothing happened.
   pulses: Pulses;
+  /// Sockets that are new or different. A keyframe has all.
+  sockets: [Socket];
+  /// IDs of sockets that are closed.
+  socket_ends: [uint];
 }
 
 union Body {

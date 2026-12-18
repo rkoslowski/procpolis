@@ -75,7 +75,14 @@ std::size_t encoded_size(const ProcessActivity& activity) {
     for (const MemoryFile& file : activity.memory) {
         bytes += kCapabilitiesBytes + file.name.size();
     }
-    return bytes;
+    return bytes + (activity.sockets.size() + activity.pipes.size()) * sizeof(std::uint64_t);
+}
+
+/// One Socket table with the offsets and lengths of its texts, rounded up.
+constexpr std::size_t kSocketBytes = 128;
+
+std::size_t encoded_size(const SocketInfo& socket) {
+    return kSocketBytes + socket.local.size() + socket.remote.size() + socket.path.size();
 }
 
 /// What one frame holds. Any of it may be empty.
@@ -92,6 +99,8 @@ struct Parts {
     const UsagePass* usage{};
     std::span<const ProcessActivity> activities{};
     const Happened* happened{};
+    std::span<const SocketInfo> sockets{};
+    std::span<const std::uint32_t> closed{};
     // NOLINTEND(readability-redundant-member-init)
 };
 
@@ -238,9 +247,11 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
     const auto pulses = parts.happened == nullptr || parts.happened->empty()
                             ? flatbuffers::Offset<Pulses>{}
                             : create_pulses(fbb, *parts.happened);
-    const auto frame =
-        CreateFrame(fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates,
-                    deletes, coverage, mounts, facts, processes, ends, stats, activities, pulses);
+    const auto sockets = create_tables(fbb, parts.sockets, create_socket);
+    const auto closed = create_ids(fbb, parts.closed);
+    const auto frame = CreateFrame(
+        fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates, deletes,
+        coverage, mounts, facts, processes, ends, stats, activities, pulses, sockets, closed);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
@@ -297,6 +308,9 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state) {
     for (std::span rest{state.activities}; !rest.empty();) {
         chunks.push_back({.activities = take_chunk(rest)});
     }
+    for (std::span rest{state.sockets}; !rest.empty();) {
+        chunks.push_back({.sockets = take_chunk(rest)});
+    }
     if (state.usage || chunks.empty()) {
         chunks.push_back({.usage = state.usage ? &*state.usage : nullptr});
     }
@@ -323,7 +337,9 @@ Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
          .ended = delta.ended,
          .usage = delta.usage ? &*delta.usage : nullptr,
          .activities = delta.activities,
-         .happened = &delta.happened});
+         .happened = &delta.happened,
+         .sockets = delta.sockets,
+         .closed = delta.closed});
 }
 
 std::string_view to_string(DecodeError error) noexcept {

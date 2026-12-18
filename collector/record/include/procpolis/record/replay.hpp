@@ -75,6 +75,7 @@ private:
         std::optional<std::uint64_t> usage_ns;
         boost::unordered_flat_map<std::uint32_t, proto::Usage> usage;
         boost::unordered_flat_map<std::uint32_t, proto::ProcessActivity> activities;
+        boost::unordered_flat_map<std::uint32_t, proto::SocketInfo> sockets;
 
         void apply(proto::Delta delta);
         bool operator==(const State&) const = default;

@@ -138,6 +138,8 @@ table Batch {
   facts: [procpolis.proto.FactGroup];
   processes: ProcessPass;
   pulses: Pulses;
+  /// All sockets of the system, without IDs. Absent if nobody looked.
+  sockets: [procpolis.proto.Socket];
 }
 
 union Body {

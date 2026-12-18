@@ -11,6 +11,8 @@
 #include <linux/rtnetlink.h>
 #include <sys/socket.h>
 
+#include "netlink_answer.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -29,34 +31,10 @@ using sources::FactList;
 
 namespace {
 
-using Bytes = std::vector<std::byte>;
-
-void pad(Bytes& bytes) {
-    bytes.resize((bytes.size() + 3) / 4 * 4);
-}
-
-template <typename T>
-Bytes raw(const T& value) {
-    const auto view = sources::bytes_of(value);
-    return {view.begin(), view.end()};
-}
-
-Bytes attribute(std::uint16_t type, const Bytes& data) {
-    Bytes bytes = raw(nlattr{.nla_len = static_cast<std::uint16_t>(sizeof(nlattr) + data.size()),
-                             .nla_type = type});
-    bytes.insert(bytes.end(), data.begin(), data.end());
-    pad(bytes);
-    return bytes;
-}
-
-Bytes text(std::string_view value) {
-    Bytes bytes;
-    for (const char c : value) {
-        bytes.push_back(static_cast<std::byte>(c));
-    }
-    bytes.push_back(std::byte{0});
-    return bytes;
-}
+using test::attribute;
+using test::Bytes;
+using test::raw;
+using test::text;
 
 Bytes ipv4(const char* address) {
     in_addr parsed{};
@@ -64,31 +42,7 @@ Bytes ipv4(const char* address) {
     return raw(parsed);
 }
 
-/// What the kernel would answer: messages one after the other.
-class Answer {
-public:
-    template <typename T>
-    Answer& add(std::uint16_t type, const T& header, std::initializer_list<Bytes> attributes = {}) {
-        Bytes body = raw(header);
-        pad(body);
-        for (const Bytes& one : attributes) {
-            body.insert(body.end(), one.begin(), one.end());
-        }
-        Bytes message =
-            raw(nlmsghdr{.nlmsg_len = static_cast<std::uint32_t>(sizeof(nlmsghdr) + body.size()),
-                         .nlmsg_type = type,
-                         .nlmsg_flags = 0,
-                         .nlmsg_seq = 1,
-                         .nlmsg_pid = 0});
-        message.insert(message.end(), body.begin(), body.end());
-        bytes_.insert(bytes_.end(), message.begin(), message.end());
-        return *this;
-    }
-    [[nodiscard]] std::span<const std::byte> bytes() const { return bytes_; }
-
-private:
-    Bytes bytes_;
-};
+using test::Answer;
 
 /// The facts, as item → key → text or number.
 std::map<std::string, std::map<std::string, std::string>> table(FactList facts) {

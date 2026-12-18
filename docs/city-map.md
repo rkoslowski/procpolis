@@ -25,8 +25,8 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | Program starts and exits | The building of the program | It glows blue for a start, green for a good end, red for a failure. A build becomes a storm | M4 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Interfaces, addresses, routes, rules, neighbors | City gates, east of the guest house | One gate per interface: the taller, the more traffic; green when it works, red when packets fail. Behind them a block for each address, route, rule and neighbor | M5 |
-| Sockets | City gates; the roads to them with M6 | Gates that are open to the world stand out | M5 |
-| Pipes, Unix sockets | Blocks in M5; roads and tunnels with M6 | Who talks to whom | M5, later |
+| Sockets | City gates: doors, connections, local sockets; roads with M6 | A door open to every network is red, one only for this computer green. Connections are as tall as what they carried. The people of a block are the processes that hold it, or, for a local socket, those connected to it | M5 |
+| Pipes | City gates, one block per group of processes that share pipes; roads and tunnels with M6 | Who talks to whom | M5, later |
 | Unit states, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |
 | Devices, GPU, storage health | Harbor | One dock per device | later |
 

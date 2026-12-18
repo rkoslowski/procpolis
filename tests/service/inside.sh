@@ -55,6 +55,9 @@ if [[ $1 == without-ebpf ]]; then
     city '^fact "interfaces" "[^"]+" "state" ' | grep -qv '^fact "interfaces" "lo" ' ||
         fail "it sees no network but its own"
 fi
+# Sockets, and who holds them: systemd listens on Unix sockets, and the sensor may look into it (ADR 0025).
+city '^socket .* kind=2 state=10 ' > /dev/null || fail "no listening Unix socket was seen"
+city '^channels [0-9]+ sockets=[0-9]' > /dev/null || fail "nobody seems to hold a socket"
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
 case $1 in
     with-ebpf)

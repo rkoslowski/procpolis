@@ -360,6 +360,8 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.written = pick(2);
                 activity.open = {pick(9), 0, pick(9)};
                 activity.memory = {{.inode = rng(), .size = 4096, .name = random_text()}};
+                activity.sockets = {rng(), rng()};
+                activity.pipes = {rng()};
             }
             delta.activities.push_back(std::move(activity));
         }
@@ -387,6 +389,27 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                            .lasted = static_cast<double>(rng()) / 1e6});
         }
         delta.happened.lost = pick(3);
+        for (std::uint32_t i = pick(4); i > 0; --i) {
+            const std::size_t length = std::array<std::size_t, 3>{0, 4, 16}.at(pick(3));
+            delta.sockets.push_back({.id = pick(1U << 31U),
+                                     .inode = rng(),
+                                     .kind = static_cast<proto::SocketKind>(pick(3)),
+                                     .state = static_cast<std::uint8_t>(pick(12)),
+                                     .local = std::string(length, '\x7f'),
+                                     .local_port = static_cast<std::uint16_t>(pick(65536)),
+                                     .remote = std::string(length, '\0'),
+                                     .remote_port = static_cast<std::uint16_t>(pick(65536)),
+                                     .path = length == 0 ? random_text() : "",
+                                     .peer = rng(),
+                                     .user = pick(70000),
+                                     .receive_queue = pick(9),
+                                     .send_queue = pick(9),
+                                     .rtt = pick(100000),
+                                     .retransmits = pick(9),
+                                     .sent = rng(),
+                                     .received = rng()});
+            delta.closed.push_back(pick(1U << 31U));
+        }
         const auto encoded = proto::encode_delta(round, delta);
         const auto content = content_of(encoded);
         CHECK(content.tick == round);
@@ -464,6 +487,15 @@ TEST_CASE("read_frame rejects columns that don't fit together") {
     CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 8}; }));   // not all bytes
     CHECK(rejected([](Columns& c) { c.name_offsets = {}; }));          // present, but empty
     CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
+}
+
+TEST_CASE("read_frame rejects an address that no address family has") {
+    proto::Delta delta;
+    delta.sockets = {{.id = 1, .local = "12345"}};
+    const auto encoded = proto::encode_delta(1, delta);
+    const auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    CHECK_FALSE(proto::read_frame(*(*message)->body_as_Frame()).has_value());
 }
 
 TEST_CASE("read_frame rejects facts whose number is none") {
@@ -577,6 +609,35 @@ TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets throug
     };
     CHECK(is_accepted({1, 0, 0}));
     CHECK_FALSE(is_accepted({1, 0, 0, 0}));
+}
+
+TEST_CASE("read_frame rejects misaligned inodes of sockets and pipes") {
+    // The same trick for a vector of 64-bit inodes in an activity. Found by the fuzzer.
+    const auto is_accepted = [](const std::vector<std::uint32_t>& integers, bool as_pipes) {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto disguised = fbb.CreateVector(integers);
+        const flatbuffers::Offset<flatbuffers::Vector<std::uint64_t>> inodes{
+            disguised.o - static_cast<flatbuffers::uoffset_t>(sizeof(std::uint32_t))};
+        proto::ActivityBuilder activity{fbb};
+        if (as_pipes) {
+            activity.add_pipes(inodes);
+        } else {
+            activity.add_sockets(inodes);
+        }
+        const auto activities = fbb.CreateVector(std::vector{activity.Finish()});
+        proto::FrameBuilder frame{fbb};
+        frame.add_activities(activities);
+        const auto finished = frame.Finish();
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, finished.Union()));
+        const auto message = proto::decode(fbb.GetBufferSpan(), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    for (const bool as_pipes : {false, true}) {
+        CHECK(is_accepted({1, 0, 0}, as_pipes));
+        CHECK_FALSE(is_accepted({1, 0, 0, 0}, as_pipes));
+    }
 }
 
 TEST_CASE("decode rejects hostile input") {
