@@ -437,6 +437,56 @@ void record_small_storm(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_labels(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    const auto bin = proto::Label::of("system_u:object_r:bin_t:s0");
+    const auto exec = proto::Label::of("system_u:object_r:sshd_exec_t:s0");
+    const auto container = proto::Label::of("system_u:object_r:container_file_t:s0:c1,c2");
+    using Entry = proto::Acl::Entry;
+    const std::vector<Entry> shared{{.tag = proto::AclTag::UserObj, .permissions = 6, .id = 0},
+                                    {.tag = proto::AclTag::User, .permissions = 4, .id = 1001},
+                                    {.tag = proto::AclTag::GroupObj, .permissions = 4, .id = 0},
+                                    {.tag = proto::AclTag::Group, .permissions = 6, .id = 10},
+                                    {.tag = proto::AclTag::Mask, .permissions = 6, .id = 0},
+                                    {.tag = proto::AclTag::Other, .permissions = 0, .id = 0}};
+    auto root = dir("/demo", 1);
+    root.meta.label = proto::Label::of("system_u:object_r:usr_t:s0");
+    model::Batch first;
+    first.roots = {root};
+    world.apply(std::move(first));
+    auto ls = file("ls", 10, 100);
+    ls.meta.label = bin;
+    auto cat = file("cat", 11, 100);
+    cat.meta.label = bin;
+    auto sshd = file("sshd", 12, 100);
+    sshd.meta.label = exec;
+    auto notes = file("notes", 13, 5);
+    notes.meta.acl.access = shared;
+    notes.meta.xattrs = std::string{"user.xdg.origin.url\0user.checksum\0", 34};
+    auto team = dir("team", 14);
+    team.meta.acl.defaults = shared;
+    see(world, {found(1, ls), found(1, std::move(cat)), found(1, sshd), found(1, notes),
+                found(1, std::move(team))});
+    (void)world.take_delta();
+    studio.keyframe();
+
+    // Relabeled, an ACL taken away, and a file with a label that no other file has.
+    sshd.meta.label = bin;
+    notes.meta.acl = {};
+    auto layer = file("layer", 15, 1);
+    layer.meta.label = container;
+    see(world, {found(1, std::move(sshd)), found(1, notes), found(1, std::move(layer))});
+    studio.live();
+    studio.keyframe();
+    ls.meta.label = {};
+    see(world, {found(1, std::move(ls))});
+    studio.live();
+    notes.meta.acl.access = {shared.front(), shared.back()};
+    see(world, {found(1, std::move(notes))});
+    studio.live();
+}
+
 void record_small_network(const std::filesystem::path& path) {
     Studio studio{path};
     model::World& world = studio.world();
@@ -531,7 +581,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"processes", {.live_frames = 4, .keyframes = 2}},
         Golden{"lives", {.live_frames = 4, .keyframes = 2}},
         Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}},
-        Golden{"network", {.live_frames = 3, .keyframes = 2}});
+        Golden{"network", {.live_frames = 3, .keyframes = 2}},
+        Golden{"labels", {.live_frames = 3, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -560,6 +611,9 @@ TEST_CASE("Record small.ppr again", "[.][record-golden-small]") {
 }
 TEST_CASE("Record network.ppr again", "[.][record-golden-network]") {
     record_small_network(fixture("network.ppr"));
+}
+TEST_CASE("Record labels.ppr again", "[.][record-golden-labels]") {
+    record_small_labels(fixture("labels.ppr"));
 }
 TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
     record_small_facts(fixture("facts.ppr"));
