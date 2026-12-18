@@ -22,6 +22,7 @@ add_executable(procpolis_unit_tests
     unit/lives_test.cpp
     unit/messages_test.cpp
     unit/mounts_test.cpp
+    unit/network_test.cpp
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
@@ -74,6 +75,7 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(inotify_events procpolis::sources)
     procpolis_fuzz_target(lives procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
+    procpolis_fuzz_target(netlink procpolis::sources)
     procpolis_fuzz_target(process_files procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)
     procpolis_fuzz_target(sensor_message procpolis::ipc)

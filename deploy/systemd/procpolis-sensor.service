@@ -11,7 +11,7 @@ RestartSec=2
 
 # A user that can't log in and owns nothing (deploy/sysusers.d). All it can do comes from here:
 #   CAP_SYS_PTRACE        look into the processes of other users, but not only look: it is as good
-#                         as root. That is why this program has no network and takes no input.
+#                         as root. That is why this program has no IP socket and takes no input.
 #   CAP_DAC_READ_SEARCH   read files and folders that only root may read
 #   CAP_SYS_CHROOT        see the files as PID 1 does; given up right after that
 #   CAP_BPF, CAP_PERFMON  put its program into the kernel, which reports every process that begins and
@@ -24,10 +24,13 @@ NoNewPrivileges=yes
 # /run/procpolis, with the socket on which it waits for the server.
 RuntimeDirectory=procpolis
 
-# No way out: no network (until M5 reads the sockets of the system), only Unix sockets, and only the
-# system calls that a service needs. Without its right, bpf() does nothing any more.
-PrivateNetwork=yes
-RestrictAddressFamilies=AF_UNIX
+# No way out: Unix sockets, and netlink to ask the kernel about the network of the system (ADR 0024),
+# which needs the namespace of the system. No IP socket, so not a single packet; changing the network
+# over netlink needs CAP_NET_ADMIN, which it doesn't have. Only the system calls that a service needs.
+# Without its right, bpf() does nothing any more.
+PrivateNetwork=no
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
 SystemCallArchitectures=native
 SystemCallFilter=@system-service chroot bpf
 SystemCallErrorNumber=EPERM

@@ -4,6 +4,7 @@
 #include <procpolis/ipc/messages.hpp>
 #include <procpolis/sources/facts.hpp>
 #include <procpolis/sources/mounts.hpp>
+#include <procpolis/sources/network.hpp>
 #include <procpolis/sources/processes.hpp>
 
 #include <boost/asio/co_spawn.hpp>
@@ -206,6 +207,7 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(facts(sources::vital_facts(), kVitalInterval));
         threads.push_back(facts(sources::group_facts(), kGroupInterval));
         threads.push_back(facts(sources::slow_facts(), kSlowInterval));
+        threads.push_back(facts(sources::network_facts(), kVitalInterval));
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));
