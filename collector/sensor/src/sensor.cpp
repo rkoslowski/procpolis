@@ -217,6 +217,8 @@ void observe(int server, Files files, Reports& reports) {
         }));
         if (reports.audit) {
             threads.push_back(thread([&] { sources::follow_audit(*reports.audit, sink, stop); }));
+        } else {
+            sink(sources::audit_unwatched());
         }
         if (reports.syscalls) {
             threads.push_back(thread(

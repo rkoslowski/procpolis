@@ -36,8 +36,13 @@ private:
     common::UniqueFd fd_;
 };
 
+/// What the sensor says if it may not read the audit log: the facts group "audit" with "watched" 0.
+/// Without it, a city without denials would look like one where nothing was refused.
+[[nodiscard]] model::Batch audit_unwatched();
+
 /// Reads records until a stop is requested. Sends the denials as pulses, and how many records of
-/// each type came as the facts group "audit", at most once a second. Blocks.
+/// each type came as the facts group "audit", with "watched" 1, at once and then at most once a
+/// second. Blocks.
 void follow_audit(const AuditWatch& watch, const std::function<void(model::Batch)>& sink,
                   const std::stop_token& stop);
 

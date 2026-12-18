@@ -181,11 +181,31 @@ common::Result<AuditWatch> AuditWatch::open() {
     return AuditWatch{std::move(fd)};
 }
 
+namespace {
+
+proto::FactEntry watched(bool yes) {
+    return {.item = "", .key = "watched", .number = yes ? 1.0 : 0.0, .text = ""};
+}
+
+std::uint64_t now_ns() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
+
+} // namespace
+
+model::Batch audit_unwatched() {
+    model::Batch batch;
+    batch.facts.push_back({.name = "audit", .read_ns = now_ns(), .entries = {watched(false)}});
+    return batch;
+}
+
 void follow_audit(const AuditWatch& watch, const std::function<void(model::Batch)>& sink,
                   const std::stop_token& stop) {
     std::map<std::string, double> counts; // sorted, so the facts come in the same order each time
     model::Pulses pulses;
-    bool changed = false;
+    bool changed = true; // so that the city learns at once that the log is watched
     auto due = std::chrono::steady_clock::now();
     // A record has at most 8970 bytes (MAX_AUDIT_MESSAGE_LENGTH in libaudit).
     std::vector<char> buffer(std::size_t{16} * 1024);
@@ -233,12 +253,7 @@ void follow_audit(const AuditWatch& watch, const std::function<void(model::Batch
         const auto now = std::chrono::steady_clock::now();
         if (changed && now >= due) {
             model::Batch batch;
-            const auto since_boot = now.time_since_epoch();
-            proto::Facts facts{
-                .name = "audit",
-                .read_ns = static_cast<std::uint64_t>(
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(since_boot).count()),
-                .entries = {}};
+            proto::Facts facts{.name = "audit", .read_ns = now_ns(), .entries = {watched(true)}};
             for (const auto& [type, count] : counts) {
                 facts.entries.push_back({.item = type,
                                          .key = "records",
