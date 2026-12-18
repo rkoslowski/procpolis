@@ -1,3 +1,5 @@
+import type { Denial } from './denials';
+
 // Which programs start, and how they end (ADR 0021). Free of DOM and Three.js.
 
 /** A process started a program. */
@@ -27,6 +29,8 @@ export interface Pulses {
   readonly exits: readonly ProcessExit[];
   /** How many more there were. */
   readonly lost: number;
+  /** What SELinux refused (ADR 0027). */
+  readonly denials: readonly Denial[];
 }
 
 /** A program: the ID of its file, or its path if that isn't in the city. */

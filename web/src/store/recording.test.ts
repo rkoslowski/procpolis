@@ -4,6 +4,8 @@ import factsGolden from '../../../tests/fixtures/facts.txt?raw';
 import factsRecording from '../../../tests/fixtures/facts.ppr?inline';
 import labelsGolden from '../../../tests/fixtures/labels.txt?raw';
 import labelsRecording from '../../../tests/fixtures/labels.ppr?inline';
+import auditGolden from '../../../tests/fixtures/audit.txt?raw';
+import auditRecording from '../../../tests/fixtures/audit.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
@@ -21,6 +23,7 @@ import { FactStore } from './facts';
 import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 import { ProcessStore } from './processes';
+import { DenialStore } from './denials';
 import { ProgramStore } from './programs';
 import type { AclEntry } from './xattrs';
 import { SocketStore } from './sockets';
@@ -224,6 +227,7 @@ it.each([
   ['programs that start', stormRecording, stormGolden],
   ['sockets and pipes', networkRecording, networkGolden],
   ['labels, ACLs and other attributes', labelsRecording, labelsGolden],
+  ['SELinux denials', auditRecording, auditGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -236,6 +240,7 @@ it.each([
   const known = new FactStore();
   const processes = new ProcessStore();
   const programs = new ProgramStore();
+  const denials = new DenialStore();
   const sockets = new SocketStore();
   let inKeyframe = false;
   for (const frame of frames) {
@@ -258,6 +263,7 @@ it.each([
     sockets.apply(frame.sockets, frame.socketEnds);
     if (frame.pulses !== null) {
       programs.apply(frame.pulses, 0);
+      denials.apply(frame.pulses.denials);
     }
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
@@ -271,5 +277,30 @@ it.each([
     expect(programs.get(2)?.lastExit).toMatchObject({ process: 4, status: 256, lasted: 2.5 });
     expect(programs.get('./a\ufffd')).toMatchObject({ starts: 1, ends: 1, lastParent: 3 });
     expect(programs.lost).toBe(7);
+  }
+  if (recording === auditRecording) {
+    // Pulses too. See record_small_audit().
+    expect(denials.total).toBe(2);
+    expect(denials.list()).toMatchObject([
+      {
+        source: 'test_t',
+        target: 'shadow_t',
+        targetClass: 'file',
+        count: 1,
+        last: { process: 2, pid: 20, command: 'cat', name: '/etc/shadow', permissive: false },
+      },
+      {
+        source: 'a\ufffd_t',
+        target: 'other_t',
+        targetClass: 'dbus',
+        last: {
+          process: 0,
+          pid: 999,
+          permissions: 'send_msg',
+          permissive: true,
+          fromProgram: true,
+        },
+      },
+    ]);
   }
 });

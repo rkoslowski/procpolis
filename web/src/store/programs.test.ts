@@ -11,7 +11,13 @@ const exit = (program: number, status: number, path = '') => ({
   status,
   lasted: 1.5,
 });
-const pulses = (values: Partial<Pulses>): Pulses => ({ starts: [], exits: [], lost: 0, ...values });
+const pulses = (values: Partial<Pulses>): Pulses => ({
+  starts: [],
+  exits: [],
+  lost: 0,
+  denials: [],
+  ...values,
+});
 
 describe('ProgramStore', () => {
   it('counts starts and ends for each program, by its file or else by its path', () => {

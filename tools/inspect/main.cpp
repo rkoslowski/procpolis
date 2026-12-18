@@ -51,7 +51,7 @@ void print_report(const Outcome& outcome, std::size_t file_bytes) {
                      seen.starts, seen.ends, seen.lost);
     }
     if (seen.denials > 0) {
-        std::println("denials       {} refused by SELinux", seen.denials);
+        std::println("denials       {} reported by SELinux", seen.denials);
     }
     std::size_t facts = 0;
     for (const proto::Facts& group : outcome.state.facts) {

@@ -1,4 +1,5 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
+import type { Refusal } from '../store/denials';
 import type { FactStore } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { SocketStore } from '../store/sockets';
@@ -13,6 +14,7 @@ import {
   type Mark,
 } from '../store/security';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
+import { auditOffice } from './audit';
 import { cityGates } from './city-gates';
 import { gates } from './gates';
 import { BLOCKS, type Crowd } from './people';
@@ -497,7 +499,7 @@ const blockOf = (id: string, name: string, about: string, people: readonly numbe
     people,
   });
 
-function citadel(desk: Desk, crowd: Crowd): Quarter {
+function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
@@ -616,6 +618,7 @@ function citadel(desk: Desk, crowd: Crowd): Quarter {
       { name: 'Shields for the processor', buildings: shields },
       { name: 'Repairs', buildings: repairs },
       { name: 'Staff', buildings: staff, weight: 15 },
+      ...auditOffice(desk, refusals),
     ],
   };
 }
@@ -717,13 +720,14 @@ export function planQuarters(
   processes = new ProcessStore(),
   programs: readonly Registered[] = [],
   sockets = new SocketStore(),
+  refusals: readonly Refusal[] = [],
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
     (d: Desk) => powerStation(d, processes),
     bellTower,
-    citadel,
+    (d: Desk) => citadel(d, crowd, refusals),
     reservoir,
     weatherStation,
     shipyard,
