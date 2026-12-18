@@ -57,8 +57,8 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | setuid / setgid / sticky | M1 | yes | |
 | World-writable files and dirs | M1 | yes | |
 | File capabilities | M1 ride | yes | Executables only; without the x bit they have no effect |
-| ACLs | T1 | | |
-| Extended attributes | T1 | | |
+| ACLs | T1 | yes | Inspector in words, and a lens; ADR 0026 |
+| Extended attributes | T1 | yes | Names only, never values: they can hold download addresses |
 | Immutable / append-only flags | M1 ride | yes | From `statx`. Image filesystems flag every file, so those are kept apart |
 | Sparse files | M1 ride | yes | Allocated blocks vs size, from `statx`; where the holes are is not shown |
 | Mount tree | M1 | yes | Live, but a root is not scanned again when something is mounted in it |
@@ -198,7 +198,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Process capabilities | M3 ride | yes | All five sets in the inspector; the safety check judges them |
 | SELinux mode and policy | M2 ride | yes | Mode in v1; policy and booleans in T1 |
 | SELinux process domains | M3 ride | yes | Inspector and safety check |
-| SELinux file labels | T1 | | |
+| SELinux file labels | T1 | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
 | SELinux denials live | T1 | | Audit netlink; the attack-chain video |
 | seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along |
 | Active LSMs | M2 ride | yes | Citadel, the guards, in the order in which they are asked |
