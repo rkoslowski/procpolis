@@ -31,5 +31,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0024](0024-netlink.md) | The sensor asks the kernel about the network over netlink | Accepted, amends 0019 |
 | [0025](0025-sockets-and-pipes.md) | Sockets are entities; who holds them and the pipes comes from the processes | Accepted |
 | [0026](0026-file-labels-and-attributes.md) | File labels are interned and sent as a dictionary; ACLs and attribute names as sparse tables | Accepted |
+| [0027](0027-audit-log.md) | The sensor reads a copy of the audit log, with CAP_AUDIT_READ as its only new right | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
