@@ -188,6 +188,49 @@ TEST_CASE("scan reads the capabilities of executables") {
     CHECK(result.at("data").meta.capabilities == proto::Capabilities{});
 }
 
+TEST_CASE("scan reads the label, the ACLs and the names of the other extended attributes") {
+    const procpolis::test::TempDir dir;
+    write(dir / "shared");
+    fs::create_directory(dir / "inherits");
+    // user:12345:r--, with the mask that every ACL with a named entry needs.
+    std::string acl{"\x02\0\0\0", 4};
+    for (const auto& [tag, permissions, id] : std::to_array<std::array<std::uint32_t, 3>>(
+             {{1, 6, ~0U}, {2, 4, 12345}, {4, 4, ~0U}, {0x10, 4, ~0U}, {0x20, 0, ~0U}})) {
+        const auto tag16 = static_cast<std::uint16_t>(tag);
+        const auto permissions16 = static_cast<std::uint16_t>(permissions);
+        acl.append(reinterpret_cast<const char*>(&tag16), 2);         // NOLINT
+        acl.append(reinterpret_cast<const char*>(&permissions16), 2); // NOLINT
+        acl.append(reinterpret_cast<const char*>(&id), 4);            // NOLINT
+    }
+    constexpr std::string_view kNote{"x"};
+    if (::setxattr((dir / "shared").c_str(), "system.posix_acl_access", acl.data(), acl.size(),
+                   0) != 0 ||
+        ::setxattr((dir / "inherits").c_str(), "system.posix_acl_default", acl.data(), acl.size(),
+                   0) != 0 ||
+        ::setxattr((dir / "shared").c_str(), "user.procpolis.note", kNote.data(), kNote.size(),
+                   0) != 0) {
+        SKIP("the filesystem of the temporary folder has no ACLs or user attributes");
+    }
+    const auto result = scan(dir.path());
+    const auto& shared = result.at("shared").meta;
+    REQUIRE(shared.acl.access.size() == 5);
+    CHECK(shared.acl.access[1] ==
+          proto::Acl::Entry{.tag = proto::AclTag::User, .permissions = 4, .id = 12345});
+    CHECK(shared.acl.defaults.empty());
+    CHECK(result.at("inherits").meta.acl.defaults.size() == 5);
+    CHECK(shared.xattrs == std::string_view{"user.procpolis.note\0", 20}); // not the ACL's name
+    // The label is whatever the policy gave the folder, if there is a policy.
+    std::array<char, 256> label{};
+    const auto length =
+        ::getxattr((dir / "shared").c_str(), XATTR_NAME_SELINUX, label.data(), label.size());
+    if (length > 0) {
+        CHECK(shared.label.text() ==
+              std::string_view{label.data(), static_cast<std::size_t>(length) - 1});
+    } else {
+        CHECK(shared.label.empty());
+    }
+}
+
 TEST_CASE("scan gives all hard links of a file the same key") {
     const procpolis::test::TempDir dir;
     write(dir / "one");

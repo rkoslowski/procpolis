@@ -8,6 +8,7 @@ import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
 import type { Activity, Process, Usage, UsagePass } from './processes';
 import type { Rights } from './rights';
+import type { Acl } from './xattrs';
 import { SocketKind, type Socket } from './sockets';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
@@ -26,6 +27,9 @@ export interface Item {
   /** Makes it a symlink. */
   readonly target?: string;
   readonly capabilities?: Capabilities;
+  readonly label?: string;
+  readonly acl?: Acl;
+  readonly xattrs?: readonly string[];
 }
 
 export const dir = (id: number, parent: number, name: Item['name'] = `d${String(id)}`): Item => ({
@@ -64,7 +68,19 @@ export function columns(items: readonly Item[]): FsColumns {
   const targetOffsets = [0];
   const targets: number[] = [];
   const capabilities = new Map<number, Capabilities>();
+  const labelNames: string[] = [];
+  const acls = new Map<number, Acl>();
+  const xattrs = new Map<number, readonly string[]>();
   for (const item of items) {
+    if (item.label !== undefined && !labelNames.includes(item.label)) {
+      labelNames.push(item.label);
+    }
+    if (item.acl !== undefined) {
+      acls.set(item.id, item.acl);
+    }
+    if (item.xattrs !== undefined) {
+      xattrs.set(item.id, item.xattrs);
+    }
     const { name } = item;
     names.push(...(typeof name === 'string' ? new TextEncoder().encode(name) : name));
     nameOffsets.push(names.length);
@@ -94,6 +110,12 @@ export function columns(items: readonly Item[]): FsColumns {
     targetOffsets: Uint32Array.from(targetOffsets),
     targets: Uint8Array.from(targets),
     capabilities,
+    labels: Uint16Array.from(
+      items.map((e) => (e.label === undefined ? 0 : labelNames.indexOf(e.label) + 1)),
+    ),
+    labelNames,
+    acls,
+    xattrs,
   };
 }
 

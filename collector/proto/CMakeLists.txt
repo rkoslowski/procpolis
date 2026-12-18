@@ -1,4 +1,5 @@
 add_library(procpolis_proto
+    src/label.cpp
     src/messages.cpp
     src/read_frame.cpp
     src/tables.cpp)

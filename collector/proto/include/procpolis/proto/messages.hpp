@@ -1,5 +1,6 @@
 #pragma once
 
+#include <procpolis/proto/label.hpp>
 #include <procpolis/proto/procpolis_generated.h>
 #include <procpolis/proto/schema_hash.hpp>
 
@@ -41,6 +42,25 @@ struct Capabilities {
     bool operator==(const Capabilities&) const = default;
 };
 
+/// The POSIX ACLs of an entity (schema: FileAcl). Both lists are empty for almost every file.
+struct Acl {
+    struct Entry {
+        AclTag tag{};
+        std::uint8_t permissions{};
+        std::uint32_t id{};
+
+        bool operator==(const Entry&) const = default;
+    };
+
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::vector<Entry> access{};
+    std::vector<Entry> defaults{};
+    // NOLINTEND(readability-redundant-member-init)
+
+    [[nodiscard]] bool empty() const { return access.empty() && defaults.empty(); }
+    bool operator==(const Acl&) const = default;
+};
+
 /// What the kernel reports about an inode, in the types the wire uses. The scanner fills it, the
 /// model stores it and the encoder reads it, so a new field is added once.
 struct FsMeta {
@@ -59,6 +79,11 @@ struct FsMeta {
     /// Where a symlink points. Raw bytes.
     std::string target{};
     Capabilities capabilities{};
+    /// SELinux label.
+    Label label{};
+    Acl acl{};
+    /// Names of the extended attributes that no other field shows, each ending with a NUL byte.
+    std::string xattrs{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const FsMeta&) const = default;

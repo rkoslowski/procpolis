@@ -4,6 +4,7 @@ import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
 import type { ProcessStore } from './processes';
+import { LABEL_CATEGORIES, labelCategory } from './xattrs';
 
 // A lens colors the city by one property. It sorts every entity into one of a few categories, or
 // into none. Everything else (colors, counts, the list of matches) works the same for all lenses,
@@ -100,6 +101,22 @@ export const LENSES: readonly Lens[] = [
     classify: (store, row) => {
       const granted = store.capabilities.get(row);
       return granted === undefined ? NONE : granted.rootUid === 0 ? 0 : 1;
+    },
+  },
+  {
+    label: 'SELinux file labels',
+    categories: LABEL_CATEGORIES,
+    classify: (store, row) => labelCategory(store.labelOf(row)),
+  },
+  {
+    label: 'ACLs and extended attributes',
+    categories: ['extra rights (ACL)', 'folder that hands rights down', 'other attributes'],
+    classify: (store, row) => {
+      const acl = store.acls.get(row);
+      if (acl !== undefined) {
+        return acl.access.length > 0 ? 0 : 1;
+      }
+      return store.xattrs.has(row) ? 2 : NONE;
     },
   },
   {

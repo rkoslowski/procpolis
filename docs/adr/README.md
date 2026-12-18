@@ -30,5 +30,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0023](0023-plain-until-the-data-is-there.md) | The city stays plain until all data is there | Accepted, amends 0016 and 0017 |
 | [0024](0024-netlink.md) | The sensor asks the kernel about the network over netlink | Accepted, amends 0019 |
 | [0025](0025-sockets-and-pipes.md) | Sockets are entities; who holds them and the pipes comes from the processes | Accepted |
+| [0026](0026-file-labels-and-attributes.md) | File labels are interned and sent as a dictionary; ACLs and attribute names as sparse tables | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

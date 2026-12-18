@@ -1,5 +1,6 @@
 import { ByteBuffer, SIZE_PREFIX_LENGTH } from 'flatbuffers';
 
+import type { AclEntry as AclEntryTable } from './generated/procpolis/proto/acl-entry.js';
 import { Body } from './generated/procpolis/proto/body.js';
 import type { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
@@ -12,6 +13,7 @@ import type { ProcessStats } from './generated/procpolis/proto/process-stats.js'
 import type { Pulses as PulsesTable } from './generated/procpolis/proto/pulses.js';
 import type { Rights as RightsTable } from './generated/procpolis/proto/rights.js';
 import type { Capabilities } from '../store/capabilities';
+import { isAclTag, type Acl, type AclEntry } from '../store/xattrs';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Activity, Process, UsagePass } from '../store/processes';
@@ -45,6 +47,9 @@ const MAX_SOCKETS = 1_000_000;
 /** sun_path has 108 bytes. */
 const MAX_SOCKET_PATH = 108;
 
+/** Must match kMaxLabels in collector/proto/include/procpolis/proto/label.hpp. */
+const MAX_LABELS = 65_535;
+
 /** The server sends at most 1,000 per frame. */
 const MAX_PULSES = 10_000;
 
@@ -76,6 +81,14 @@ export interface FsColumns {
   readonly targets: Uint8Array;
   /** By entity ID. Only for the few that have any. */
   readonly capabilities: ReadonlyMap<number, Capabilities>;
+  /** SELinux label of entity i: 0 for none, otherwise labelNames[labels[i] - 1]. */
+  readonly labels: Uint16Array;
+  /** The labels of this message, decoded. */
+  readonly labelNames: readonly string[];
+  /** By entity ID. Only for the few that have any. */
+  readonly acls: ReadonlyMap<number, Acl>;
+  /** Names of the other extended attributes, by entity ID. Decoded like names. */
+  readonly xattrs: ReadonlyMap<number, readonly string[]>;
 }
 
 /** How much of the filesystem is followed live. */
@@ -148,8 +161,23 @@ function areOffsets(offsets: Uint32Array, n: number, bytes: number): boolean {
 function readFsColumns(fs: FsCreates): FsColumns | null {
   const ids = fs.idsArray() ?? new Uint32Array(0);
   const n = ids.length;
-  if (fs.capabilitiesLength() > n) {
+  if (fs.capabilitiesLength() > n || fs.aclsLength() > n || fs.xattrsLength() > n) {
     return null; // checked first, for the same reason as the number of mounts
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const labelNames = readLabelNames(fs, decoder);
+  const acls = readAcls(fs);
+  if (labelNames === null || acls === null) {
+    return null;
+  }
+  const xattrs = new Map<number, string[]>();
+  for (let i = 0; i < fs.xattrsLength(); i++) {
+    const attributes = fs.xattrs(i);
+    const names = attributes?.namesArray();
+    if (attributes !== null && names) {
+      // Each name ends with a NUL byte, so the last piece is empty.
+      xattrs.set(attributes.id(), decoder.decode(names).split('\0').slice(0, -1));
+    }
   }
   const capabilities = new Map<number, Capabilities>();
   for (let i = 0; i < fs.capabilitiesLength(); i++) {
@@ -182,6 +210,10 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     targetOffsets: fs.targetOffsetsArray() ?? new Uint32Array(n + 1),
     targets: fs.targetsArray() ?? new Uint8Array(0),
     capabilities,
+    labels: fs.labelsArray() ?? new Uint16Array(n),
+    labelNames,
+    acls,
+    xattrs,
   };
   const perEntity = [
     columns.parents,
@@ -195,12 +227,61 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     columns.allocated,
     columns.inodes,
     columns.attrs,
+    columns.labels,
   ];
   const fits =
     perEntity.every((column) => column.length === n) &&
+    columns.labels.every((label) => label <= labelNames.length) &&
     areOffsets(columns.nameOffsets, n, columns.names.length) &&
     areOffsets(columns.targetOffsets, n, columns.targets.length);
   return fits ? columns : null;
+}
+
+/** The dictionary of labels, or null if its offsets don't cut its bytes into pieces. */
+function readLabelNames(fs: FsCreates, decoder: TextDecoder): string[] | null {
+  const offsets = fs.labelOffsetsArray();
+  const bytes = fs.labelNamesArray() ?? new Uint8Array(0);
+  if (offsets === null) {
+    return bytes.length === 0 ? [] : null;
+  }
+  const count = offsets.length - 1;
+  if (count < 0 || count > MAX_LABELS || !areOffsets(offsets, count, bytes.length)) {
+    return null;
+  }
+  const names: string[] = [];
+  for (let j = 0; j < count; j++) {
+    names.push(decoder.decode(bytes.subarray(offsets[j], offsets[j + 1])));
+  }
+  return names;
+}
+
+/** By entity ID, or null if an entry has a tag that no ACL has, or permissions beyond rwx. */
+function readAcls(fs: FsCreates): Map<number, Acl> | null {
+  const acls = new Map<number, Acl>();
+  for (let i = 0; i < fs.aclsLength(); i++) {
+    const acl = fs.acls(i);
+    if (acl === null) {
+      continue;
+    }
+    const entries = (length: number, get: (j: number) => AclEntryTable | null) => {
+      const result: AclEntry[] = [];
+      for (let j = 0; j < length; j++) {
+        const entry = get(j);
+        if (entry === null || !isAclTag(entry.tag()) || entry.permissions() > 7) {
+          return null;
+        }
+        result.push({ tag: entry.tag(), permissions: entry.permissions(), id: entry.id() });
+      }
+      return result;
+    };
+    const access = entries(acl.accessLength(), (j) => acl.access(j));
+    const defaults = entries(acl.defaultsLength(), (j) => acl.defaults(j));
+    if (access === null || defaults === null) {
+      return null;
+    }
+    acls.set(acl.id(), { access, defaults });
+  }
+  return acls;
 }
 
 /** Returns null if the table is malformed, and an empty one if the frame has none. */

@@ -35,7 +35,8 @@ add_executable(procpolis_unit_tests
     unit/token_test.cpp
     unit/unique_fd_test.cpp
     unit/view_test.cpp
-    unit/world_test.cpp)
+    unit/world_test.cpp
+    unit/xattrs_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
     procpolis::server_lib procpolis::sensor_lib procpolis::record procpolis::bpf
     procpolis_test_support Catch2::Catch2WithMain)

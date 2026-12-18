@@ -1,0 +1,8 @@
+coverage scanning=0 unwatched=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/demo" label="system_u:object_r:usr_t:s0"
+2 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=10 "ls"
+3 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=11 "cat" label="system_u:object_r:bin_t:s0"
+4 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=12 "sshd" label="system_u:object_r:bin_t:s0"
+5 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=5 allocated=5 mtime=1765800000.000000000 inode=13 "notes" acl=1:6:0,32:0:0 xattrs="user.xdg.origin.url\x00user.checksum\x00"
+6 parent=1 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=14 "team" default_acl=1:6:0,2:4:1001,4:4:0,8:6:10,16:6:0,32:0:0
+7 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=1 allocated=1 mtime=1765800000.000000000 inode=15 "layer" label="system_u:object_r:container_file_t:s0:c1,c2"

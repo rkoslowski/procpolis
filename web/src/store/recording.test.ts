@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 
 import factsGolden from '../../../tests/fixtures/facts.txt?raw';
 import factsRecording from '../../../tests/fixtures/facts.ppr?inline';
+import labelsGolden from '../../../tests/fixtures/labels.txt?raw';
+import labelsRecording from '../../../tests/fixtures/labels.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
@@ -20,6 +22,7 @@ import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 import { ProcessStore } from './processes';
 import { ProgramStore } from './programs';
+import type { AclEntry } from './xattrs';
 import { SocketStore } from './sockets';
 
 // The C++ replay and these stores read the same recordings and must end in the same state (ADR 0014).
@@ -68,6 +71,12 @@ function decimal(value: number): string {
 
 const flag = (value: boolean) => (value ? '1' : '0');
 
+const aclText = (key: string, entries: readonly AclEntry[] = []) =>
+  entries.length === 0
+    ? ''
+    : ` ${key}=` +
+      entries.map((e) => `${String(e.tag)}:${String(e.permissions)}:${String(e.id)}`).join(',');
+
 /** The same text as write_canonical() in collector/record/src/snapshot.cpp. */
 function canonical(
   store: FsStore,
@@ -106,6 +115,7 @@ function canonical(
     const value = (column: ArrayLike<number>) => column[row] ?? NaN;
     const target = store.targets.get(row);
     const caps = store.capabilities.get(row);
+    const xattrs = store.xattrs.get(row);
     lines.push(
       `${String(id)} parent=${String(value(store.parents))} kind=${String(value(store.kinds))} ` +
         `mode=${value(store.modes).toString(8)} attrs=${String(value(store.attrs))} ` +
@@ -117,7 +127,11 @@ function canonical(
         (caps === undefined
           ? ''
           : ` caps=${caps.permitted.toString(16)}/${caps.inheritable.toString(16)}/` +
-            `${flag(caps.effective)}/${String(caps.rootUid)}`),
+            `${flag(caps.effective)}/${String(caps.rootUid)}`) +
+        (store.labelOf(row) === '' ? '' : ` label=${quote(store.labelOf(row))}`) +
+        aclText('acl', store.acls.get(row)?.access) +
+        aclText('default_acl', store.acls.get(row)?.defaults) +
+        (xattrs === undefined ? '' : ` xattrs=${quote(xattrs.map((n) => `${n}\0`).join(''))}`),
     );
   }
   const running = [...processes.byId.values()].sort((a, b) => a.id - b.id);
@@ -209,6 +223,7 @@ it.each([
   ['rights and activities', livesRecording, livesGolden],
   ['programs that start', stormRecording, stormGolden],
   ['sockets and pipes', networkRecording, networkGolden],
+  ['labels, ACLs and other attributes', labelsRecording, labelsGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);

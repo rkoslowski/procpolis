@@ -7,6 +7,7 @@
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace procpolis::record {
 
@@ -65,6 +66,25 @@ std::string line(const proto::FsEntity& entity) {
     if (const proto::Capabilities& granted = meta.capabilities; granted != proto::Capabilities{}) {
         std::format_to(std::back_inserter(result), " caps={:x}/{:x}/{:d}/{}", granted.permitted,
                        granted.inheritable, granted.effective, granted.root_uid);
+    }
+    if (!meta.label.empty()) {
+        result += " label=" + quote(meta.label.text());
+    }
+    const auto acl = [&](std::string_view key, const std::vector<proto::Acl::Entry>& entries) {
+        if (entries.empty()) {
+            return;
+        }
+        std::format_to(std::back_inserter(result), " {}=", key);
+        for (const proto::Acl::Entry& entry : entries) {
+            std::format_to(std::back_inserter(result), "{}{}:{}:{}",
+                           &entry == entries.data() ? "" : ",", std::to_underlying(entry.tag),
+                           entry.permissions, entry.id);
+        }
+    };
+    acl("acl", meta.acl.access);
+    acl("default_acl", meta.acl.defaults);
+    if (!meta.xattrs.empty()) {
+        result += " xattrs=" + quote(meta.xattrs);
     }
     return result += '\n';
 }

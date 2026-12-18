@@ -39,6 +39,16 @@ struct Capabilities {
   effective: bool;
 }
 
+/// What a FileMeta can't hold, because its length varies. Absent if all of it is empty.
+table Extras {
+  /// SELinux label.
+  label: [ubyte];
+  access_acl: [procpolis.proto.AclEntry];
+  default_acl: [procpolis.proto.AclEntry];
+  /// Names of the other extended attributes, each ending with a NUL byte.
+  xattrs: [ubyte];
+}
+
 /// One name in a directory, and the inode behind it.
 table Entry {
   name: [ubyte];
@@ -47,6 +57,7 @@ table Entry {
   /// Where a symlink points.
   target: [ubyte];
   capabilities: Capabilities;
+  extras: Extras;
 }
 
 table Sighting {
@@ -61,6 +72,8 @@ table Listing {
   meta: FileMeta;
   unreadable: bool;
   entries: [Entry];
+  /// Of the directory itself, with `meta`.
+  extras: Extras;
 }
 
 table ProcessInfo {

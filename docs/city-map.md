@@ -6,6 +6,7 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | Part of the inventory | Where it is | What you see | From |
 | --- | --- | --- | --- |
 | Filesystem and storage | The files: folders are districts, files are buildings | Height is size; lenses color rights, types and filesystems | M1 |
+| SELinux labels, ACLs, extended attributes | The files | Two lenses: labels that matter for security, and files with extra rights or attributes | T1 |
 | Processors, load | Power station | One tower per processor, filled as far as it is busy | M2 |
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |

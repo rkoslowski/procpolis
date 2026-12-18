@@ -286,6 +286,20 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                      .root_uid = pick(2),
                                      .effective = pick(2) == 0};
             }
+            meta.label = proto::Label::of(std::array{"", "a_t", "b_t"}.at(pick(3)));
+            const auto acl_entries = [&] {
+                std::vector<proto::Acl::Entry> entries(pick(3));
+                for (auto& entry : entries) {
+                    entry = {.tag = proto::AclTag{static_cast<std::uint8_t>(1U << pick(6))},
+                             .permissions = static_cast<std::uint8_t>(pick(8)),
+                             .id = static_cast<std::uint32_t>(rng())};
+                }
+                return entries;
+            };
+            meta.acl = {.access = acl_entries(), .defaults = acl_entries()};
+            if (pick(3) == 0) {
+                meta.xattrs = random_text();
+            }
             const auto id = static_cast<std::uint32_t>(delta.changed.size() + 1);
             delta.changed.push_back(
                 {.id = id, .parent = pick(100), .meta = std::move(meta), .name = name});
@@ -434,13 +448,17 @@ struct Columns {
     std::vector<std::uint8_t> targets{'x'};
     std::optional<std::vector<std::uint32_t>> uids{{5, 6}};
     bool with_targets{true};
+    std::vector<std::uint16_t> labels{0, 1};
+    std::vector<std::uint32_t> label_offsets{0, 5};
+    std::vector<std::uint8_t> label_names{'b', 'i', 'n', '_', 't'};
 
     [[nodiscard]] proto::Bytes encode() const {
         flatbuffers::FlatBufferBuilder fbb;
         const auto creates = proto::CreateFsCreatesDirect(
             fbb, &ids, &parents, nullptr, nullptr, nullptr, &name_offsets, &names,
             uids ? &*uids : nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-            with_targets ? &target_offsets : nullptr, with_targets ? &targets : nullptr);
+            with_targets ? &target_offsets : nullptr, with_targets ? &targets : nullptr, nullptr,
+            &labels, &label_offsets, &label_names);
         const auto frame = proto::CreateFrame(fbb, 1, 0, 0, 0, creates);
         proto::FinishSizePrefixedMessageBuffer(
             fbb, proto::CreateMessage(fbb, proto::Body::Frame, frame.Union()));
@@ -462,6 +480,7 @@ TEST_CASE("read_frame reads columns that are missing as zeros") {
     Columns columns;
     columns.uids.reset();
     columns.with_targets = false;
+    columns.labels = {0, 0};
     const auto encoded = columns.encode();
     const auto content = content_of(encoded);
     REQUIRE(content.delta.changed.size() == 2);
@@ -487,6 +506,46 @@ TEST_CASE("read_frame rejects columns that don't fit together") {
     CHECK(rejected([](Columns& c) { c.name_offsets = {0, 4, 8}; }));   // not all bytes
     CHECK(rejected([](Columns& c) { c.name_offsets = {}; }));          // present, but empty
     CHECK(rejected([](Columns& c) { c.target_offsets = {0, 2, 1}; })); // decreasing
+    CHECK(rejected([](Columns& c) { c.labels = {0, 2}; }));            // beyond the dictionary
+    CHECK(rejected([](Columns& c) { c.labels = {1}; }));               // one short
+    CHECK(rejected([](Columns& c) { c.label_offsets = {0, 6}; }));     // past the end
+    CHECK(rejected([](Columns& c) { c.label_offsets = {}; }));         // present, but empty
+}
+
+TEST_CASE("Files that share a label share one copy of it in a message") {
+    const auto bin = proto::Label::of("system_u:object_r:bin_t:s0");
+    proto::Delta delta;
+    for (std::uint32_t id = 1; id <= 3; ++id) {
+        delta.changed.push_back({.id = id,
+                                 .parent = 0,
+                                 .meta = {.label = id == 2 ? proto::Label{} : bin},
+                                 .name = "f"});
+    }
+    const auto encoded = proto::encode_delta(1, delta);
+    const auto message = proto::decode(bytes(encoded), kLarge);
+    REQUIRE(message.has_value());
+    const auto* fs = (*message)->body_as_Frame()->fs_creates();
+    CHECK(std::ranges::equal(*fs->labels(), std::array{1, 0, 1}));
+    CHECK(std::ranges::equal(*fs->label_offsets(), std::array{0, 26}));
+    const auto content = content_of(encoded);
+    CHECK(content.delta.changed[0].meta.label == bin);
+    CHECK(content.delta.changed[1].meta.label.empty());
+}
+
+TEST_CASE("read_frame rejects an ACL entry that no ACL has") {
+    const auto is_accepted = [](proto::Acl::Entry entry) {
+        proto::Delta delta;
+        delta.changed = {{.id = 1, .parent = 0, .meta = {.acl = {.access = {entry}}}, .name = ""}};
+        const auto encoded = proto::encode_delta(1, delta);
+        const auto message = proto::decode(bytes(encoded), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    CHECK(is_accepted({.tag = proto::AclTag::User, .permissions = 7, .id = 1000}));
+    CHECK_FALSE(is_accepted({.tag = proto::AclTag::Unknown, .permissions = 4, .id = 0}));
+    CHECK_FALSE(is_accepted({.tag = proto::AclTag{3}, .permissions = 4, .id = 0}));
+    CHECK_FALSE(is_accepted({.tag = proto::AclTag{64}, .permissions = 4, .id = 0}));
+    CHECK_FALSE(is_accepted({.tag = proto::AclTag::Other, .permissions = 8, .id = 0}));
 }
 
 TEST_CASE("read_frame rejects an address that no address family has") {

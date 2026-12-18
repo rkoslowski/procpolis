@@ -1,11 +1,15 @@
 import { Builder } from 'flatbuffers';
 import { describe, expect, it } from 'vitest';
 
+import { AclEntry } from './generated/procpolis/proto/acl-entry.js';
+import { AclTag } from './generated/procpolis/proto/acl-tag.js';
 import { Body } from './generated/procpolis/proto/body.js';
 import { EntityKind } from './generated/procpolis/proto/entity-kind.js';
 import { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
+import { FileAcl } from './generated/procpolis/proto/file-acl.js';
 import { FileCapabilities } from './generated/procpolis/proto/file-capabilities.js';
+import { FileXattrs } from './generated/procpolis/proto/file-xattrs.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
 import { FsAttrs } from './generated/procpolis/proto/fs-attrs.js';
@@ -32,12 +36,26 @@ interface Columns {
   targetOffsets: number[];
   targets: number[];
   capabilitiesOf: number[];
+  labels?: number[];
+  labelOffsets?: number[];
+  labelNames?: number[];
+  /** One ACL for the second entity, with one entry. */
+  aclEntry?: [tag: number, permissions: number, id: number];
+  xattrNames?: number[];
 }
 
 function finish(builder: Builder, body: Body, offset: number): Uint8Array {
   Message.finishSizePrefixedMessageBuffer(builder, Message.createMessage(builder, body, offset));
   // A copy at offset 0, like a WebSocket message's own ArrayBuffer.
   return builder.asUint8Array().slice();
+}
+
+function aclOf(b: Builder, id: number, [tag, permissions, who]: [number, number, number]) {
+  FileAcl.startAccessVector(b, 1);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment -- tests send tags that don't exist
+  AclEntry.createAclEntry(b, tag, permissions, who);
+  const access = b.endVector();
+  return FileAcl.createFileAcl(b, id, access, 0);
 }
 
 function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | FrameFlags.KeyframeEnd) {
@@ -66,6 +84,15 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
         FileCapabilities.createFileCapabilities(b, id, 1n << 40n, 2n, true, 1000),
       ),
     ),
+    columns.labels ? FsCreates.createLabelsVector(b, columns.labels) : 0,
+    columns.labelOffsets ? FsCreates.createLabelOffsetsVector(b, columns.labelOffsets) : 0,
+    columns.labelNames ? FsCreates.createLabelNamesVector(b, columns.labelNames) : 0,
+    columns.aclEntry ? FsCreates.createAclsVector(b, [aclOf(b, 2, columns.aclEntry)]) : 0,
+    columns.xattrNames
+      ? FsCreates.createXattrsVector(b, [
+          FileXattrs.createFileXattrs(b, 2, FileXattrs.createNamesVector(b, columns.xattrNames)),
+        ])
+      : 0,
   );
   Frame.startFrame(b);
   Frame.addTick(b, 7n);
@@ -130,6 +157,48 @@ describe('readServerMessage', () => {
     expect([...(message.fsCreates?.capabilities ?? [])]).toEqual([
       [2, { permitted: 1n << 40n, inheritable: 2n, effective: true, rootUid: 1000 }],
     ]);
+  });
+
+  it('reads labels, ACLs and the names of other attributes', () => {
+    const message = readServerMessage(
+      frameWith({
+        ...twoEntities,
+        labels: [0, 1],
+        labelOffsets: [0, 5],
+        labelNames: bytesOf('bin_t'),
+        aclEntry: [AclTag.User, 5, 1000],
+        xattrNames: bytesOf('user.a\0user.b\0'),
+      }),
+    );
+    if (message?.kind !== 'frame' || message.fsCreates === null) {
+      throw new Error('no columns');
+    }
+    expect([...message.fsCreates.labels]).toEqual([0, 1]);
+    expect(message.fsCreates.labelNames).toEqual(['bin_t']);
+    expect(message.fsCreates.acls.get(2)).toEqual({
+      access: [{ tag: AclTag.User, permissions: 5, id: 1000 }],
+      defaults: [],
+    });
+    expect(message.fsCreates.xattrs.get(2)).toEqual(['user.a', 'user.b']);
+    // Older recordings have none of it.
+    const old = readServerMessage(frameWith(twoEntities));
+    expect(old?.kind === 'frame' && [...(old.fsCreates?.labels ?? [])]).toEqual([0, 0]);
+  });
+
+  it('rejects labels and ACLs that are none', () => {
+    const label = { labelOffsets: [0, 5], labelNames: bytesOf('bin_t') };
+    // A malformed batch makes the whole message unusable.
+    const rejected = (change: Partial<Columns>) =>
+      readServerMessage(frameWith({ ...twoEntities, ...change })) === null;
+    expect(rejected({ ...label, labels: [0, 1] })).toBe(false);
+    expect(rejected({ ...label, labels: [0, 2] })).toBe(true); // beyond the dictionary
+    expect(rejected({ ...label, labels: [1] })).toBe(true); // one short
+    expect(rejected({ ...label, labels: [0, 1], labelOffsets: [0, 6] })).toBe(true);
+    expect(rejected({ labels: [0, 0], labelOffsets: [] })).toBe(true); // present, but empty
+    expect(rejected({ aclEntry: [AclTag.Other, 7, 0] })).toBe(false);
+    expect(rejected({ aclEntry: [0, 4, 0] })).toBe(true);
+    expect(rejected({ aclEntry: [3, 4, 0] })).toBe(true);
+    expect(rejected({ aclEntry: [AclTag.Other, 8, 0] })).toBe(true);
   });
 
   it('reads deletes and coverage, and reports them as null when absent', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { AclTag } from '../protocol/generated/procpolis/proto/acl-tag.js';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { FsStore } from './fs-store';
@@ -115,5 +116,27 @@ describe('FsStore', () => {
     store.applyCreates(columns([link, tool]));
     store.applyDeletes(Uint32Array.of(1, 2));
     expect(store.targets.size + store.capabilities.size).toBe(0); // their rows get new owners
+  });
+
+  it('keeps each label once, and forgets labels, ACLs and attributes that are gone', () => {
+    const store = new FsStore();
+    const bin = 'system_u:object_r:bin_t:s0';
+    const acl = { access: [{ tag: AclTag.Mask, permissions: 4, id: 0 }], defaults: [] };
+    store.applyCreates(
+      columns([
+        { ...file(1, 0), label: bin, acl },
+        { ...file(2, 0), label: bin, xattrs: ['user.a'] },
+        file(3, 0),
+      ]),
+    );
+    expect([1, 2, 3].map((id) => store.labelOf(store.indexOf(id) ?? 0))).toEqual([bin, bin, '']);
+    expect(store.labelTexts).toEqual(['', bin]);
+    expect(store.acls.size + store.xattrs.size).toBe(2);
+
+    store.applyCreates(columns([file(1, 0)])); // the same inode, relabeled to none
+    expect(store.labelOf(store.indexOf(1) ?? 0)).toBe('');
+    store.applyDeletes(Uint32Array.of(2));
+    expect(store.acls.size + store.xattrs.size).toBe(0);
+    expect(store.labels[2]).toBe(0);
   });
 });

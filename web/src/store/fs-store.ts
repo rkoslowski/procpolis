@@ -1,6 +1,7 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
+import type { Acl } from './xattrs';
 
 const INITIAL_CAPACITY = 1024;
 
@@ -29,13 +30,21 @@ export class FsStore {
   allocated = new Float64Array(INITIAL_CAPACITY);
   inodes = new Float64Array(INITIAL_CAPACITY);
   attrs = new Uint16Array(INITIAL_CAPACITY);
+  /** SELinux label of each row: an index into labelTexts, 0 for none. */
+  labels = new Uint16Array(INITIAL_CAPACITY);
+  /** Each label once: 200,000 files share a few hundred. */
+  labelTexts: string[] = [''];
   /** Decoded names. Invalid UTF-8 becomes U+FFFD; display them only through sanitize/. */
   names: string[] = [''];
   // By row, and only for rows that have one: most don't.
   /** Where symlinks point. Decoded like names. */
   readonly targets = new Map<number, string>();
   readonly capabilities = new Map<number, Capabilities>();
+  readonly acls = new Map<number, Acl>();
+  /** Names of the other extended attributes. Decoded like names. */
+  readonly xattrs = new Map<number, readonly string[]>();
 
+  private labelIndex = new Map<string, number>();
   private readonly indexById = new Map<number, number>();
   private freeRows: number[] = [];
   private touched: number[] = [];
@@ -53,6 +62,10 @@ export class FsStore {
     this.names = [''];
     this.targets.clear();
     this.capabilities.clear();
+    this.acls.clear();
+    this.xattrs.clear();
+    this.labelTexts = [''];
+    this.labelIndex = new Map();
     this.indexById.clear();
     this.freeRows = [];
     this.takeTouched();
@@ -124,8 +137,16 @@ export class FsStore {
       this.names[index] = this.textAt(batch.names, batch.nameOffsets, i);
       setOrDelete(this.targets, index, this.textAt(batch.targets, batch.targetOffsets, i));
       setOrDelete(this.capabilities, index, batch.capabilities.get(id));
+      setOrDelete(this.acls, index, batch.acls.get(id));
+      setOrDelete(this.xattrs, index, batch.xattrs.get(id));
+      this.labels[index] = this.labelNumber(batch.labelNames[(batch.labels[i] ?? 0) - 1] ?? '');
       this.touch(index);
     }
+  }
+
+  /** The SELinux label of a row, or '' if it has none. */
+  labelOf(row: number): string {
+    return this.labelTexts[this.labels[row] ?? 0] ?? '';
   }
 
   /** Frees the rows of deleted entities. Unknown ids are ignored. */
@@ -140,9 +161,29 @@ export class FsStore {
       this.names[index] = '';
       this.targets.delete(index);
       this.capabilities.delete(index);
+      this.acls.delete(index);
+      this.xattrs.delete(index);
+      this.labels[index] = 0;
       this.freeRows.push(index);
       this.touch(index);
     }
+  }
+
+  /** The index of a label in labelTexts, added if it is new. */
+  private labelNumber(text: string): number {
+    if (text === '') {
+      return 0;
+    }
+    let number = this.labelIndex.get(text);
+    if (number === undefined) {
+      // shortcut: beyond what a Uint16Array holds, more labels show as none, as in the collector.
+      if (this.labelTexts.length > 0xffff) {
+        return 0;
+      }
+      number = this.labelTexts.push(text) - 1;
+      this.labelIndex.set(text, number);
+    }
+    return number;
   }
 
   private textAt(bytes: Uint8Array, offsets: Uint32Array, i: number): string {
@@ -171,6 +212,7 @@ export class FsStore {
     this.kinds = grow(this.kinds, new Uint8Array(capacity));
     this.sizes = grow(this.sizes, new Float64Array(capacity));
     this.modes = grow(this.modes, new Uint32Array(capacity));
+    this.labels = grow(this.labels, new Uint16Array(capacity));
     this.uids = grow(this.uids, new Uint32Array(capacity));
     this.gids = grow(this.gids, new Uint32Array(capacity));
     this.links = grow(this.links, new Uint32Array(capacity));

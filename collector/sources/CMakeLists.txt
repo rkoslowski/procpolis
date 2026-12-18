@@ -19,7 +19,8 @@ add_library(procpolis_sources
     src/processes.cpp
     src/syscalls.cpp
     src/system_root.cpp
-    src/user_facts.cpp)
+    src/user_facts.cpp
+    src/xattrs.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
 
 target_include_directories(procpolis_sources PUBLIC include)

@@ -18,6 +18,8 @@ import {
 } from '../store/mode';
 import { mountAt, type Mount } from '../store/mounts';
 import { groupName, userName } from '../store/rights';
+import { describeAcl } from '../store/xattrs';
+import { AclTag } from '../protocol/generated/procpolis/proto/acl-tag.js';
 import { formatCount, formatSize, formatTime, formatUsage } from './format';
 import { formatId } from './rights';
 
@@ -146,6 +148,23 @@ export function inspect(
   const granted = store.capabilities.get(row);
   if (granted !== undefined) {
     facts.push(...describeCapabilities(granted));
+  }
+  const label = store.labelOf(row);
+  if (label !== '') {
+    facts.push(['SELinux label', displayName(label, MAX_PATH)]);
+  }
+  const acl = store.acls.get(row);
+  const nameOf = (tag: AclTag, id: number) =>
+    formatId(id, tag === AclTag.User ? userName(known, id) : groupName(known, id));
+  if (acl !== undefined && acl.access.length > 0) {
+    facts.push(['ACL', describeAcl(acl.access, nameOf)]);
+  }
+  if (acl !== undefined && acl.defaults.length > 0) {
+    facts.push(['ACL for new files', describeAcl(acl.defaults, nameOf)]);
+  }
+  const xattrs = store.xattrs.get(row);
+  if (xattrs !== undefined) {
+    facts.push(['Other attributes', xattrs.map((name) => displayName(name, 200)).join(', ')]);
   }
   for (const remark of remarks(mode, store.attrs[row] ?? 0, isDir, mount?.fsReadOnly ?? false)) {
     facts.push(['Note', remark]);

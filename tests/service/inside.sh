@@ -46,7 +46,7 @@ XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeou
 /files/procpolis-inspect --canonical /tmp/out/city.ppr > /tmp/out/city.txt || fail "no recording"
 
 city() { grep -E "$1" /tmp/out/city.txt; }
-city '^[0-9]+ .* "hidden-file"$' > /dev/null || fail "a file that only root may see is missing"
+city '^[0-9]+ .* "hidden-file"( |$)' > /dev/null || fail "a file that only root may see is missing"
 city '^process .* pid=1 .* exe="/usr/lib/systemd/systemd"' > /dev/null ||
     fail "the program of PID 1 is missing"
 # The network of the system, not an empty one of its own (ADR 0024). Only the container has a cable.

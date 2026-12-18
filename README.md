@@ -11,8 +11,8 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 **Status: M1 to M4 are done: the filesystem, the state of the system, everyone who lives in it and every program that starts, as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
-deleted files show up within a tenth of a second. Twelve lenses color the city, for example by setuid
-bits, running programs, file capabilities, broken links or filesystem, and a click shows everything known about a file.
+deleted files show up within a tenth of a second. Fourteen lenses color the city, for example by setuid
+bits, running programs, file capabilities, SELinux labels, broken links or filesystem, and a click shows everything known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
@@ -41,6 +41,10 @@ The City gates show the network: every interface is a gate, as tall as its traff
 rules and neighbors. Doors are the sockets where programs wait for others; a door open to every network is red. Connections,
 the Unix sockets of the desktop (the display, the message bus) with the programs connected to them, and the pipes between
 processes are blocks too.
+
+Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. Two lenses point out
+what matters for security: files the policy has no rule for, programs that start a confined domain, container content,
+and files with extra rights.
 
 For now everything is a plain block, on purpose: first all the data, then the beautiful city
 ([ADR 0023](docs/adr/0023-plain-until-the-data-is-there.md)).

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { AclTag } from '../protocol/generated/procpolis/proto/acl-tag.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { FsStore } from './fs-store';
 import { LENSES, LensView, MOUNT_LENSES, NONE } from './lens';
@@ -81,6 +82,43 @@ describe('lenses', () => {
         file(3, 0),
       ),
     ).toEqual(['program with extra rights', 'only inside a container', undefined]);
+  });
+
+  it('finds labels that matter for SELinux', () => {
+    expect(
+      classify(
+        'SELinux file labels',
+        { ...file(1, 0), label: 'system_u:object_r:default_t:s0' },
+        { ...file(2, 0), label: 'system_u:object_r:sshd_exec_t:s0' },
+        { ...file(3, 0), label: 'system_u:object_r:container_file_t:s0:c1,c2' },
+        { ...file(4, 0), label: 'system_u:object_r:bin_t:s0' },
+        file(5, 0),
+      ),
+    ).toEqual([
+      'no rule in the policy',
+      'starts a confined program',
+      'container content',
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('finds ACLs and other attributes', () => {
+    const entry = { tag: AclTag.User, permissions: 4, id: 1000 };
+    expect(
+      classify(
+        'ACLs and extended attributes',
+        { ...file(1, 0), acl: { access: [entry], defaults: [] } },
+        { ...dir(2, 0), acl: { access: [], defaults: [entry] } },
+        { ...file(3, 0), xattrs: ['user.note'] },
+        file(4, 0),
+      ),
+    ).toEqual([
+      'extra rights (ACL)',
+      'folder that hands rights down',
+      'other attributes',
+      undefined,
+    ]);
   });
 
   it('finds what chattr protects', () => {
