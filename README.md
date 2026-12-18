@@ -46,7 +46,7 @@ The roadmap and the place of every Linux feature are in
 ## Architecture
 
 ```
- kernel ── procfs/sysfs/netlink/BPF ──► procpolis-sensor          (reads everything, no network, takes no input)
+ kernel ── procfs/sysfs/netlink/BPF ──► procpolis-sensor          (reads everything, no IP sockets, takes no input)
                                            │ Unix socket, one way, SO_PEERCRED
                                            ▼
                                         procpolis-server          (no rights, no files: world model,

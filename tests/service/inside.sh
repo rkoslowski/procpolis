@@ -49,6 +49,12 @@ city() { grep -E "$1" /tmp/out/city.txt; }
 city '^[0-9]+ .* "hidden-file"$' > /dev/null || fail "a file that only root may see is missing"
 city '^process .* pid=1 .* exe="/usr/lib/systemd/systemd"' > /dev/null ||
     fail "the program of PID 1 is missing"
+# The network of the system, not an empty one of its own (ADR 0024). Only the container has a cable.
+city '^fact "interfaces" "lo" "kind" "loopback"' > /dev/null || fail "it can't ask the kernel about the network"
+if [[ $1 == without-ebpf ]]; then
+    city '^fact "interfaces" "[^"]+" "state" ' | grep -qv '^fact "interfaces" "lo" ' ||
+        fail "it sees no network but its own"
+fi
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
 case $1 in
     with-ebpf)
