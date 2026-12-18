@@ -46,6 +46,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   'Weather station': plot(0.48, 0.18, 0.3),
   Shipyard: plot(0.69, 0.14, 0.3),
   'Guest house': plot(0.86, 0.16, 0.3),
+  'City gates': plot(1.04, 0.24, 0.3),
   'Town hall': plot(-1.03, 0.35, 0.38),
 };
 /** In the far west, because it is empty most of the time. */

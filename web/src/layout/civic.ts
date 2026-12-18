@@ -12,6 +12,7 @@ import {
   type Mark,
 } from '../store/security';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
+import { cityGates } from './city-gates';
 import { gates } from './gates';
 import { BLOCKS, type Crowd } from './people';
 import {
@@ -725,6 +726,7 @@ export function planQuarters(
     weatherStation,
     shipyard,
     guestHouse,
+    cityGates,
     (d: Desk) => townHall(d, processes, programs),
     unsorted,
   ]
