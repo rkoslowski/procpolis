@@ -1,4 +1,5 @@
 import { formatSize } from '../ui/format';
+import { channelSections, type Channels } from './channels';
 import {
   building,
   clamp,
@@ -89,7 +90,7 @@ const NEIGHBOR_SHADES: Readonly<Record<string, Shade>> = {
   incomplete: 'weak',
 };
 
-export function cityGates(desk: Desk): Quarter {
+export function cityGates(desk: Desk, channels?: Channels): Quarter {
   const { store } = desk;
   const text = (group: string, item: string, key: string): string =>
     store.text(group, item, key) ?? '';
@@ -147,6 +148,7 @@ export function cityGates(desk: Desk): Quarter {
       { name: 'Routes', buildings: routes },
       { name: 'Routing rules', buildings: rules },
       { name: 'Neighbors', buildings: neighbors },
+      ...(channels === undefined ? [] : channelSections(channels)),
     ],
   };
 }

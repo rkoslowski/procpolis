@@ -8,6 +8,7 @@ import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
 import type { Activity, Process, Usage, UsagePass } from './processes';
 import type { Rights } from './rights';
+import { SocketKind, type Socket } from './sockets';
 
 // Helpers for tests: entities written as objects, turned into the columns a frame carries.
 
@@ -130,6 +131,8 @@ export const activity = (id: number, values: Partial<Activity> = {}): Activity =
   open: [],
   memory: [],
   threadNames: '',
+  sockets: [],
+  pipes: [],
   ...values,
 });
 
@@ -193,4 +196,25 @@ export const facts = (
       counter: false,
     })),
   ),
+});
+
+export const socket = (id: number, values: Partial<Socket> = {}): Socket => ({
+  id,
+  inode: BigInt(id),
+  kind: SocketKind.Tcp,
+  state: 1,
+  local: new Uint8Array(4),
+  localPort: 0,
+  remote: new Uint8Array(4),
+  remotePort: 0,
+  path: '',
+  peer: 0n,
+  user: 1000,
+  receiveQueue: 0,
+  sendQueue: 0,
+  rtt: 0,
+  retransmits: 0,
+  sent: 0,
+  received: 0,
+  ...values,
 });

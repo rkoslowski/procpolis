@@ -15,6 +15,7 @@ import type { Capabilities } from '../store/capabilities';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Activity, Process, UsagePass } from '../store/processes';
+import type { Socket } from '../store/sockets';
 import type { ProcessExit, ProgramStart, Pulses } from '../store/programs';
 import { NAMESPACES, type Rights } from '../store/rights';
 
@@ -38,6 +39,11 @@ const MAX_THREAD_NAMES_BYTES = 65_536;
 const MAX_MEMORY = 1024;
 /** There are 13 kinds of open files so far. */
 const MAX_OPEN_KINDS = 64;
+
+/** Far above any real number of sockets; a desktop has a few thousand. */
+const MAX_SOCKETS = 1_000_000;
+/** sun_path has 108 bytes. */
+const MAX_SOCKET_PATH = 108;
 
 /** The server sends at most 1,000 per frame. */
 const MAX_PULSES = 10_000;
@@ -106,6 +112,10 @@ export type ServerMessage =
       readonly activities: readonly Activity[];
       /** What happened since the last frame. Null if nothing did. */
       readonly pulses: Pulses | null;
+      /** New or changed. */
+      readonly sockets: readonly Socket[];
+      /** IDs of sockets that are closed. */
+      readonly socketEnds: Uint32Array | null;
     };
 
 function hasIdentifier(bytes: Uint8Array): boolean {
@@ -382,7 +392,9 @@ function readActivities(frame: Frame): Activity[] | null {
       activity === null ||
       (names?.length ?? 0) > MAX_THREAD_NAMES_BYTES ||
       activity.memoryLength() > MAX_MEMORY ||
-      activity.openLength() > MAX_OPEN_KINDS
+      activity.openLength() > MAX_OPEN_KINDS ||
+      activity.socketsLength() > MAX_SOCKETS ||
+      activity.pipesLength() > MAX_SOCKETS
     ) {
       return null;
     }
@@ -415,6 +427,12 @@ function readActivities(frame: Frame): Activity[] | null {
       open: [...(activity.openArray() ?? [])],
       memory,
       threadNames: decoder.decode(names ?? undefined),
+      // flatc makes no typed array of 64-bit numbers.
+      sockets: Array.from(
+        { length: activity.socketsLength() },
+        (_, j) => activity.sockets(j) ?? 0n,
+      ),
+      pipes: Array.from({ length: activity.pipesLength() }, (_, j) => activity.pipes(j) ?? 0n),
     };
     const numbers = [result.read ?? 0, result.written ?? 0, result.yielded, result.preempted];
     if (!numbers.every(Number.isFinite)) {
@@ -423,6 +441,50 @@ function readActivities(frame: Frame): Activity[] | null {
     activities.push(result);
   }
   return activities;
+}
+
+/** Returns null if it is malformed. */
+function readSockets(frame: Frame): Socket[] | null {
+  if (frame.socketsLength() > MAX_SOCKETS) {
+    return null;
+  }
+  const decoder = new TextDecoder(); // not fatal: paths are bytes
+  const sockets: Socket[] = [];
+  for (let i = 0; i < frame.socketsLength(); i++) {
+    const socket = frame.sockets(i);
+    const local = socket?.localArray() ?? new Uint8Array(0);
+    const remote = socket?.remoteArray() ?? new Uint8Array(0);
+    const path = socket?.pathArray() ?? null;
+    const isAddress = (bytes: Uint8Array) => [0, 4, 16].includes(bytes.length);
+    if (
+      socket === null ||
+      !isAddress(local) ||
+      !isAddress(remote) ||
+      (path?.length ?? 0) > MAX_SOCKET_PATH
+    ) {
+      return null;
+    }
+    sockets.push({
+      id: socket.id(),
+      inode: socket.inode(),
+      kind: socket.kind(),
+      state: socket.state(),
+      local: local.slice(), // a copy: the message goes away
+      localPort: socket.localPort(),
+      remote: remote.slice(),
+      remotePort: socket.remotePort(),
+      path: decoder.decode(path ?? undefined),
+      peer: socket.peer(),
+      user: socket.user(),
+      receiveQueue: socket.receiveQueue(),
+      sendQueue: socket.sendQueue(),
+      rtt: socket.rtt(),
+      retransmits: socket.retransmits(),
+      sent: Number(socket.sent()),
+      received: Number(socket.received()),
+    });
+  }
+  return sockets;
 }
 
 /** Returns null if it is malformed. */
@@ -530,7 +592,9 @@ function readBody(message: Message): ServerMessage | null {
       const activities = readActivities(frame);
       const happened = frame.pulses();
       const pulses = happened === null ? null : readPulses(happened);
+      const sockets = readSockets(frame);
       if (
+        sockets === null ||
         mounts === null ||
         facts === null ||
         processes === null ||
@@ -557,6 +621,8 @@ function readBody(message: Message): ServerMessage | null {
         usage,
         activities,
         pulses,
+        sockets,
+        socketEnds: frame.socketEndsArray(),
       };
     }
     default:

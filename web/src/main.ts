@@ -26,6 +26,7 @@ import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
+import { SocketStore } from './store/sockets';
 import {
   isFailure,
   programKey,
@@ -105,6 +106,7 @@ function run(token: string, status: StatusLine): void {
   let placesDue = 0;
   const facts = new FactStore();
   const processes = new ProcessStore();
+  const sockets = new SocketStore();
   const programs = new ProgramStore();
   /** What happened since the last picture: which programs were started, and how others ended. */
   const begun = new Set<ProgramKey>();
@@ -344,7 +346,7 @@ function run(token: string, status: StatusLine): void {
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd, processes, register()));
+    plan = placeQuarters(planQuarters(facts, crowd, processes, register(), sockets));
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
@@ -468,6 +470,7 @@ function run(token: string, status: StatusLine): void {
           store.clear();
           facts.clear();
           processes.clear();
+          sockets.clear();
           layout = new CityLayout();
         }
         if (message.facts.length > 0) {
@@ -482,6 +485,10 @@ function run(token: string, status: StatusLine): void {
           note(message.pulses);
         }
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
+        if (message.sockets.length > 0 || message.socketEnds !== null) {
+          sockets.apply(message.sockets, message.socketEnds);
+          placesChanged = true;
+        }
         if (inKeyframe || coverage.scanning) {
           // Nothing is news yet.
           if (message.fsDeletes !== null) {

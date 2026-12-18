@@ -72,6 +72,9 @@ export interface Activity {
   }[];
   /** With a NUL character after each. Empty if there is only one thread. */
   readonly threadNames: string;
+  /** Inodes of the sockets and pipes it has open: see store/sockets.ts. */
+  readonly sockets: readonly bigint[];
+  readonly pipes: readonly bigint[];
 }
 
 /** How fast something went between the last two looks at it, per second. */
