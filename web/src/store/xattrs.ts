@@ -18,9 +18,18 @@ export interface Acl {
   readonly defaults: readonly AclEntry[];
 }
 
-/** Whether a tag is one of the six that exist: single bits, from UserObj to Other. */
-export function isAclTag(tag: number): boolean {
-  return tag >= AclTag.UserObj && tag <= AclTag.Other && (tag & (tag - 1)) === 0;
+const TAGS = new Set<number>([
+  AclTag.UserObj,
+  AclTag.User,
+  AclTag.GroupObj,
+  AclTag.Group,
+  AclTag.Mask,
+  AclTag.Other,
+]);
+
+/** Whether a number from the wire is one of the six tags that exist. */
+export function isAclTag(tag: number): tag is AclTag {
+  return TAGS.has(tag);
 }
 
 const rwx = (permissions: number) =>

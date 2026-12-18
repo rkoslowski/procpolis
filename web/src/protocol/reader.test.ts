@@ -52,6 +52,7 @@ function finish(builder: Builder, body: Body, offset: number): Uint8Array {
 
 function aclOf(b: Builder, id: number, [tag, permissions, who]: [number, number, number]) {
   FileAcl.startAccessVector(b, 1);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment -- tests send tags that don't exist
   AclEntry.createAclEntry(b, tag, permissions, who);
   const access = b.endVector();
   return FileAcl.createFileAcl(b, id, access, 0);

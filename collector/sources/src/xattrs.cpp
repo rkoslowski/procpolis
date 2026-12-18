@@ -4,10 +4,10 @@
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <utility>
 
 namespace procpolis::sources {
@@ -22,9 +22,9 @@ std::optional<std::vector<proto::Acl::Entry>> parse_acl(std::string_view value) 
     }
     // Copied piece by piece: the buffer has no particular alignment.
     const auto read = [&]<typename T>(std::size_t offset, T /*type*/) {
-        T raw{};
-        std::memcpy(&raw, value.substr(offset, sizeof raw).data(), sizeof raw);
-        return raw;
+        std::array<char, sizeof(T)> raw{};
+        value.copy(raw.data(), raw.size(), offset);
+        return std::bit_cast<T>(raw);
     };
     if (le32toh(read(0, std::uint32_t{})) != POSIX_ACL_XATTR_VERSION) {
         return std::nullopt;

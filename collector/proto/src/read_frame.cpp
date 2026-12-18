@@ -84,7 +84,7 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
         fs.label_offsets() == nullptr ? std::size_t{0} : fs.label_offsets()->size() - 1;
     const Pieces label_names{fs.label_offsets(), fs.label_names()};
     if (!is_valid(fs.labels(), n) ||
-        (fs.label_offsets() != nullptr && fs.label_offsets()->size() == 0) ||
+        (fs.label_offsets() != nullptr && fs.label_offsets()->empty()) ||
         !label_names.are_valid(dictionary_size) || dictionary_size > kMaxLabels) {
         return std::nullopt;
     }

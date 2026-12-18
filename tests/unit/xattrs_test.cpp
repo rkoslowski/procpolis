@@ -1,6 +1,8 @@
 #include <procpolis/proto/label.hpp>
 #include <procpolis/sources/xattrs.hpp>
 
+#include "must.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <linux/posix_acl.h>
@@ -38,21 +40,20 @@ acl_value(std::initializer_list<std::tuple<std::uint16_t, std::uint16_t, std::ui
 } // namespace
 
 TEST_CASE("parse_acl reads the entries, and the user or group only where one belongs") {
-    const auto entries = parse_acl(acl_value({{ACL_USER_OBJ, 6, ACL_UNDEFINED_ID},
-                                              {ACL_USER, 4, 1000},
-                                              {ACL_GROUP_OBJ, 4, ACL_UNDEFINED_ID},
-                                              {ACL_GROUP, 5, 10},
-                                              {ACL_MASK, 5, ACL_UNDEFINED_ID},
-                                              {ACL_OTHER, 0, ACL_UNDEFINED_ID}}));
-    REQUIRE(entries.has_value());
+    const auto entries =
+        procpolis::test::must(parse_acl(acl_value({{ACL_USER_OBJ, 6, ACL_UNDEFINED_ID},
+                                                   {ACL_USER, 4, 1000},
+                                                   {ACL_GROUP_OBJ, 4, ACL_UNDEFINED_ID},
+                                                   {ACL_GROUP, 5, 10},
+                                                   {ACL_MASK, 5, ACL_UNDEFINED_ID},
+                                                   {ACL_OTHER, 0, ACL_UNDEFINED_ID}})));
     using Entry = proto::Acl::Entry;
-    CHECK(*entries ==
-          std::vector<Entry>{{.tag = proto::AclTag::UserObj, .permissions = 6, .id = 0},
-                             {.tag = proto::AclTag::User, .permissions = 4, .id = 1000},
-                             {.tag = proto::AclTag::GroupObj, .permissions = 4, .id = 0},
-                             {.tag = proto::AclTag::Group, .permissions = 5, .id = 10},
-                             {.tag = proto::AclTag::Mask, .permissions = 5, .id = 0},
-                             {.tag = proto::AclTag::Other, .permissions = 0, .id = 0}});
+    CHECK(entries == std::vector<Entry>{{.tag = proto::AclTag::UserObj, .permissions = 6, .id = 0},
+                                        {.tag = proto::AclTag::User, .permissions = 4, .id = 1000},
+                                        {.tag = proto::AclTag::GroupObj, .permissions = 4, .id = 0},
+                                        {.tag = proto::AclTag::Group, .permissions = 5, .id = 10},
+                                        {.tag = proto::AclTag::Mask, .permissions = 5, .id = 0},
+                                        {.tag = proto::AclTag::Other, .permissions = 0, .id = 0}});
     CHECK(parse_acl(acl_value({})) == std::vector<Entry>{});
 }
 
