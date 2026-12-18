@@ -42,7 +42,7 @@ template <typename T>
     if (bytes.size() < sizeof(T)) {
         return std::nullopt;
     }
-    T value;
+    T value{};
     std::memcpy(&value, bytes.data(), sizeof(T));
     return value;
 }

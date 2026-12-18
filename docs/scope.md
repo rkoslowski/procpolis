@@ -220,15 +220,15 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Interfaces | M5 | | Gates in the city wall |
-| Addresses | M5 | | |
-| Routes and rules | M5 ride | | |
-| Neighbors | M5 ride | | MACs removed in public recordings |
+| Interfaces | M5 | yes | City gates, one gate each, with kind and state, from rtnetlink (ADR 0024) |
+| Addresses | M5 | yes | City gates |
+| Routes and rules | M5 ride | yes | City gates; routes of the table `local` are left out, they only repeat the own addresses |
+| Neighbors | M5 ride | yes | City gates. MACs removed in public recordings |
 | TCP/UDP sockets | M5 | | |
 | Socket owner | M5 | | M3 counts the sockets of each process; M5 has to keep their numbers too |
 | Exposure | M5 | | |
 | Connection health | M5 ride | | `tcp_info` |
-| Interface traffic | M5 ride | | |
+| Interface traffic | M5 ride | yes | The height of a gate; errors make it red |
 | Per-process traffic live | T4 | | |
 | Packet flow | T6 | | |
 | DNS lookups | T6 | | |
