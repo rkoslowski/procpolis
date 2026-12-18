@@ -35,7 +35,12 @@ A build becomes a storm: the building of each program that starts lights up, and
 red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
 that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the gates of the citadel show how many
-system calls go through them. Next comes M5: the network.
+system calls go through them.
+
+The City gates show the network: every interface is a gate, as tall as its traffic, and behind it stand the addresses, routes,
+rules and neighbors. Doors are the sockets where programs wait for others; a door open to every network is red. Connections,
+the Unix sockets of the desktop (the display, the message bus) with the programs connected to them, and the pipes between
+processes are blocks too.
 
 For now everything is a plain block, on purpose: first all the data, then the beautiful city
 ([ADR 0023](docs/adr/0023-plain-until-the-data-is-there.md)).

@@ -209,7 +209,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Kernel keyrings | T1 | | |
 | Module signing and IMA/EVM | T1 | | |
 | Firewall | T1 | | |
-| Listening attack surface | M5 | | |
+| Listening attack surface | M5 | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | yes | Citadel, the shields |
 | Portal permissions | T3 | | |
 | Input device readers | T1 | | |
@@ -224,10 +224,10 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Addresses | M5 | yes | City gates |
 | Routes and rules | M5 ride | yes | City gates; routes of the table `local` are left out, they only repeat the own addresses |
 | Neighbors | M5 ride | yes | City gates. MACs removed in public recordings |
-| TCP/UDP sockets | M5 | | |
-| Socket owner | M5 | | M3 counts the sockets of each process; M5 has to keep their numbers too |
-| Exposure | M5 | | |
-| Connection health | M5 ride | | `tcp_info` |
+| TCP/UDP sockets | M5 | yes | City gates, doors and connections, from sock_diag |
+| Socket owner | M5 | yes | The inodes from `/proc/PID/fd`, joined in the browser; the people of a door or connection |
+| Exposure | M5 | yes | Any address, the loopback, or one address |
+| Connection health | M5 ride | yes | `tcp_info`: round trip, packets sent again, bytes, in the inspector |
 | Interface traffic | M5 ride | yes | The height of a gate; errors make it red |
 | Per-process traffic live | T4 | | |
 | Packet flow | T6 | | |
@@ -246,9 +246,9 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Anonymous pipes | M5 | | Who shares one, in the inspector; roads with M6 |
-| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`; who uses them comes with the pipes (M5) |
-| Unix domain sockets | M5 | | sock_diag peers |
+| Anonymous pipes | M5 | yes | City gates, one block per group of processes that share pipes; roads with M6. Which end reads is left out |
+| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`. Who uses one is not shown yet: in `/proc/PID/fd` it is a path, not `pipe:[…]`, so the pipes of M5 don't include it; with T6 |
+| Unix domain sockets | M5 | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
 | D-Bus system bus | T3 | | |
 | D-Bus session bus | T3 | | |
 | D-Bus messages live | T3 | | |
@@ -329,7 +329,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 
 | Row | Where | Done | Notes |
 | --- | --- | --- | --- |
-| Wayland clients | M5 ride | | Peers of the Wayland socket |
+| Wayland clients | M5 ride | yes | The people of the block `wayland-0` in the City gates |
 | XWayland apps | T6 | | |
 | Windows and owners | Out | | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | T3 | | |

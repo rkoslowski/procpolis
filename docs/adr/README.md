@@ -29,5 +29,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0022](0022-system-calls.md) | System calls are counted by the kernel, if asked for | Accepted |
 | [0023](0023-plain-until-the-data-is-there.md) | The city stays plain until all data is there | Accepted, amends 0016 and 0017 |
 | [0024](0024-netlink.md) | The sensor asks the kernel about the network over netlink | Accepted, amends 0019 |
+| [0025](0025-sockets-and-pipes.md) | Sockets are entities; who holds them and the pipes comes from the processes | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
