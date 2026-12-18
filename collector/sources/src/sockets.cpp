@@ -44,9 +44,8 @@ std::optional<Bytes> find(const std::vector<NetlinkAttribute>& attributes, std::
 }
 
 /// The first `size` bytes of an address that the kernel keeps in four words, in network order.
-std::string address_of(const std::uint32_t (&words)[4],
-                       std::size_t size) { // NOLINT(*-avoid-c-arrays)
-    return text_of(std::as_bytes(std::span{words}).first(size));
+std::string address_of(std::span<const std::uint32_t, 4> words, std::size_t size) {
+    return text_of(std::as_bytes(words).first(size));
 }
 
 } // namespace

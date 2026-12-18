@@ -1,6 +1,7 @@
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/sources/sockets.hpp>
 
+#include "must.hpp"
 #include "netlink_answer.hpp"
 
 #include <arpa/inet.h>
@@ -178,7 +179,7 @@ TEST_CASE("The kernel lists the sockets of this test, with their states and peer
     }
     CHECK(ends->kind == SocketKind::Unix);
     CHECK(ends->peer == inode_of(other.get()));
-    CHECK(find(inode_of(other.get()))->peer == inode_of(one.get()));
+    CHECK(test::must(find(inode_of(other.get()))).peer == inode_of(one.get()));
     if (const auto tcp = find(inode_of(listener.get()))) {
         CHECK(tcp->kind == SocketKind::Tcp);
         CHECK(tcp->state == 10); // listening

@@ -1,6 +1,7 @@
 #include <procpolis/proto/tables.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <span>
@@ -181,6 +182,17 @@ std::optional<ProcessRights> read_rights(const Rights& table) {
     return rights;
 }
 
+namespace {
+
+/// The Verifier checks the alignment of a vector's length, but not of 8-byte elements after it:
+/// reading those would be undefined behavior. read_frame.cpp checks columns the same way.
+template <typename T>
+bool is_aligned(const flatbuffers::Vector<T>* vector) {
+    return vector == nullptr || std::bit_cast<std::uintptr_t>(vector->data()) % alignof(T) == 0;
+}
+
+} // namespace
+
 std::optional<ProcessActivity> read_activity(const Activity& table) {
     ProcessActivity activity{.id = table.id(),
                              .read_ns = table.read_ns(),
@@ -192,7 +204,8 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
                              .processor = table.processor(),
                              .thread_names = std::string{read_bytes(table.thread_names())}};
     if (!std::isfinite(activity.read.value_or(0)) || !std::isfinite(activity.written.value_or(0)) ||
-        !std::isfinite(activity.yielded) || !std::isfinite(activity.preempted)) {
+        !std::isfinite(activity.yielded) || !std::isfinite(activity.preempted) ||
+        !is_aligned(table.sockets()) || !is_aligned(table.pipes())) {
         return std::nullopt;
     }
     if (table.open() != nullptr) {

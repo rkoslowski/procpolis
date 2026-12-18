@@ -611,6 +611,35 @@ TEST_CASE("read_frame rejects misaligned columns, which the Verifier lets throug
     CHECK_FALSE(is_accepted({1, 0, 0, 0}));
 }
 
+TEST_CASE("read_frame rejects misaligned inodes of sockets and pipes") {
+    // The same trick for a vector of 64-bit inodes in an activity. Found by the fuzzer.
+    const auto is_accepted = [](const std::vector<std::uint32_t>& integers, bool as_pipes) {
+        flatbuffers::FlatBufferBuilder fbb;
+        const auto disguised = fbb.CreateVector(integers);
+        const flatbuffers::Offset<flatbuffers::Vector<std::uint64_t>> inodes{
+            disguised.o - static_cast<flatbuffers::uoffset_t>(sizeof(std::uint32_t))};
+        proto::ActivityBuilder activity{fbb};
+        if (as_pipes) {
+            activity.add_pipes(inodes);
+        } else {
+            activity.add_sockets(inodes);
+        }
+        const auto activities = fbb.CreateVector(std::vector{activity.Finish()});
+        proto::FrameBuilder frame{fbb};
+        frame.add_activities(activities);
+        const auto finished = frame.Finish();
+        proto::FinishSizePrefixedMessageBuffer(
+            fbb, proto::CreateMessage(fbb, proto::Body::Frame, finished.Union()));
+        const auto message = proto::decode(fbb.GetBufferSpan(), kLarge);
+        REQUIRE(message.has_value());
+        return proto::read_frame(*(*message)->body_as_Frame()).has_value();
+    };
+    for (const bool as_pipes : {false, true}) {
+        CHECK(is_accepted({1, 0, 0}, as_pipes));
+        CHECK_FALSE(is_accepted({1, 0, 0, 0}, as_pipes));
+    }
+}
+
 TEST_CASE("decode rejects hostile input") {
     const auto good = proto::encode_auth("token");
 
