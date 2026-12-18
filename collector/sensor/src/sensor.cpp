@@ -6,6 +6,7 @@
 #include <procpolis/sources/mounts.hpp>
 #include <procpolis/sources/network.hpp>
 #include <procpolis/sources/processes.hpp>
+#include <procpolis/sources/sockets.hpp>
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/io_context.hpp>
@@ -37,6 +38,8 @@ namespace {
 /// How often facts are read (ADR 0015).
 constexpr std::chrono::seconds kVitalInterval{1};
 constexpr std::chrono::seconds kGroupInterval{5};
+/// Asking takes milliseconds, but most sockets hardly change.
+constexpr std::chrono::seconds kSocketInterval{2};
 constexpr std::chrono::seconds kSlowInterval{10};
 /// How often all processes are looked at (ADR 0017).
 constexpr std::chrono::milliseconds kProcessInterval{500};
@@ -208,6 +211,7 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(facts(sources::group_facts(), kGroupInterval));
         threads.push_back(facts(sources::slow_facts(), kSlowInterval));
         threads.push_back(facts(sources::network_facts(), kVitalInterval));
+        threads.push_back(thread([&] { sources::follow_sockets(kSocketInterval, sink, stop); }));
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));
