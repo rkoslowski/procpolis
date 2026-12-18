@@ -31,10 +31,11 @@ pid=$(systemctl show procpolis-sensor --property MainPID --value)
 for set in CapEff CapPrm CapAmb; do
     grep -qx "$set:"$'\t0000000000080004' "/proc/$pid/status" || fail "it has other rights"
 done
-# The VM's root is the system's root; the container's isn't, so the kernel refuses it the audit log too.
+# The audit log can't be read in either: the container has a network of its own, and vng boots
+# systemd with audit=off. tests/bpf/audit_test.cpp reads it in a VM of its own.
 case $1 in
     with-ebpf) expected=("the kernel reports every program that starts" "the kernel counts every system call"
-        "the kernel copies every audit record") ;;
+        "SELinux denials can't be seen") ;;
     without-ebpf) expected=("programs that end at once can't be seen" "system calls can't be counted"
         "SELinux denials can't be seen") ;;
 esac
@@ -42,10 +43,8 @@ for line in "${expected[@]}"; do
     journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$line" || fail "it doesn't say: $line"
 done
 
-# Meanwhile, programs start that are much too short to be found by looking, and a program reports
-# an SELinux denial the way the message bus does (USER_AVC), which the kernel accepts even without
-# a policy or auditd.
-(sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done && python3 -I /files/user-avc.py) &
+# Meanwhile, programs start that are much too short to be found by looking.
+(sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
 XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 4 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
 /files/procpolis-inspect --canonical /tmp/out/city.ppr > /tmp/out/city.txt || fail "no recording"
@@ -67,9 +66,8 @@ started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([
 case $1 in
     with-ebpf)
         ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
-        /files/procpolis-inspect /tmp/out/city.ppr | grep -qE '^denials +[1-9]' || fail "no SELinux denial was seen"
-        city '^fact "audit" "USER_AVC" "records" ' > /dev/null || fail "audit records were not counted"
         city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
+        city '^fact "audit" "" "watched" 0' > /dev/null || fail "it doesn't say that it can't read the audit log"
         ;;
     without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
 esac

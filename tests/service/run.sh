@@ -17,7 +17,7 @@ trap '[[ -z $container ]] || podman stop --time 2 "$container" > /dev/null; rm -
 chmod 755 "$files"
 cp build/release/collector/{sensor/procpolis-sensor,server/procpolis-server} \
     build/release/tools/procpolis-inspect deploy/systemd/procpolis-sensor.service \
-    deploy/sysusers.d/procpolis-sensor.conf tests/service/inside.sh tests/service/user-avc.py "$files"
+    deploy/sysusers.d/procpolis-sensor.conf tests/service/inside.sh "$files"
 
 in_vm() {
     local kernel

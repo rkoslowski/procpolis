@@ -55,7 +55,7 @@ target_compile_definitions(procpolis_e2e_tests PRIVATE
 add_dependencies(procpolis_e2e_tests procpolis-sensor procpolis-server)
 
 # eBPF needs root, so ctest doesn't know about these: `just bpf-test` runs them in a virtual machine.
-add_executable(procpolis_bpf_tests bpf/lives_test.cpp bpf/syscalls_test.cpp)
+add_executable(procpolis_bpf_tests bpf/audit_test.cpp bpf/lives_test.cpp bpf/syscalls_test.cpp)
 target_link_libraries(procpolis_bpf_tests PRIVATE
     procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
 
