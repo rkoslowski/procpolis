@@ -4,8 +4,8 @@
 
 #include <bpf/libbpf.h>
 
-#include <array>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <format>
 #include <string>
@@ -28,15 +28,25 @@ int collect_complaint(libbpf_print_level level, const char* format, va_list args
     if (level != LIBBPF_WARN) {
         return 0;
     }
-    std::array<char, 1024> line{};
-    const int size = std::vsnprintf(line.data(), line.size(), format, args);
-    complaints().append(line.data());
+    // Whole: the log of the verifier can be long, and why it refused a program is at its end.
+    va_list again;
+    va_copy(again, args);
+    const int size = std::vsnprintf(nullptr, 0, format, again);
+    va_end(again);
+    if (size > 0) {
+        std::string& text = complaints();
+        const auto end = text.size();
+        text.resize(end + static_cast<std::size_t>(size) + 1); // vsnprintf adds a NUL
+        std::vsnprintf(&text[end], static_cast<std::size_t>(size) + 1, format, args);
+        text.pop_back();
+    }
     return size;
 }
 
 } // namespace
 
 void collect_bpf_complaints() {
+    complaints().clear(); // what an earlier load said, which went well, is not about this one
     libbpf_set_print(collect_complaint);
 }
 
