@@ -43,6 +43,33 @@ auto create_tables(FlatBufferBuilder& fbb, const std::vector<Item>& items, Creat
     return tables.empty() ? 0 : fbb.CreateVector(tables);
 }
 
+/// Nothing if the entity has none of them.
+Offset<wire::Extras> create_extras(FlatBufferBuilder& fbb, const proto::FsMeta& meta) {
+    if (meta.label.empty() && meta.acl.empty() && meta.xattrs.empty()) {
+        return 0;
+    }
+    return wire::CreateExtras(fbb, proto::create_optional_bytes(fbb, meta.label.text()),
+                              proto::create_acl_entries(fbb, meta.acl.access),
+                              proto::create_acl_entries(fbb, meta.acl.defaults),
+                              proto::create_optional_bytes(fbb, meta.xattrs));
+}
+
+/// Returns false if an ACL is malformed.
+bool read_extras(const wire::Extras* extras, proto::FsMeta& meta) {
+    if (extras == nullptr) {
+        return true;
+    }
+    auto access = proto::read_acl_entries(extras->access_acl());
+    auto defaults = proto::read_acl_entries(extras->default_acl());
+    if (!access || !defaults) {
+        return false;
+    }
+    meta.label = proto::Label::of(proto::read_bytes(extras->label()));
+    meta.acl = {.access = std::move(*access), .defaults = std::move(*defaults)};
+    meta.xattrs = proto::read_bytes(extras->xattrs());
+    return true;
+}
+
 Offset<wire::Entry> create_entry(FlatBufferBuilder& fbb, const model::Entry& entry) {
     const proto::Capabilities& granted = entry.meta.capabilities;
     const wire::Capabilities capabilities{granted.permitted, granted.inheritable, granted.root_uid,
@@ -51,7 +78,8 @@ Offset<wire::Entry> create_entry(FlatBufferBuilder& fbb, const model::Entry& ent
     const auto meta = to_wire(entry.meta);
     return wire::CreateEntry(fbb, proto::create_bytes(fbb, entry.name), &key, &meta,
                              proto::create_optional_bytes(fbb, entry.meta.target),
-                             granted == proto::Capabilities{} ? nullptr : &capabilities);
+                             granted == proto::Capabilities{} ? nullptr : &capabilities,
+                             create_extras(fbb, entry.meta));
 }
 
 Offset<wire::Sighting> create_sighting(FlatBufferBuilder& fbb, const model::Sighting& sighting) {
@@ -63,7 +91,8 @@ Offset<wire::Listing> create_listing(FlatBufferBuilder& fbb, const model::Listin
     const auto dir = to_wire(listing.dir);
     const auto meta = to_wire(listing.meta.value_or(proto::FsMeta{}));
     return wire::CreateListing(fbb, &dir, listing.meta ? &meta : nullptr, listing.unreadable,
-                               create_tables(fbb, listing.entries, create_entry));
+                               create_tables(fbb, listing.entries, create_entry),
+                               listing.meta ? create_extras(fbb, *listing.meta) : 0);
 }
 
 Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
@@ -168,6 +197,9 @@ std::optional<model::Entry> read_entry(const wire::Entry& entry) {
                               .root_uid = granted->root_uid(),
                               .effective = granted->effective()};
     }
+    if (!read_extras(entry.extras(), *meta)) {
+        return std::nullopt;
+    }
     return model::Entry{.name = std::string{proto::read_bytes(entry.name())},
                         .key = from_wire(entry.key()),
                         .meta = std::move(*meta)};
@@ -192,7 +224,7 @@ std::optional<model::Listing> read_listing(const wire::Listing& table) {
                            .entries = {}};
     if (table.meta() != nullptr) {
         listing.meta = from_wire(*table.meta());
-        if (!listing.meta) {
+        if (!listing.meta || !read_extras(table.extras(), *listing.meta)) {
             return std::nullopt;
         }
     }

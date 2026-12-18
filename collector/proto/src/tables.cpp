@@ -257,4 +257,36 @@ std::optional<SocketInfo> read_socket(const Socket& table) {
     return socket;
 }
 
+flatbuffers::Offset<AclEntries> create_acl_entries(flatbuffers::FlatBufferBuilder& fbb,
+                                                   const std::vector<Acl::Entry>& entries) {
+    if (entries.empty()) {
+        return 0;
+    }
+    std::vector<AclEntry> structs;
+    structs.reserve(entries.size());
+    for (const Acl::Entry& entry : entries) {
+        structs.emplace_back(entry.tag, entry.permissions, entry.id);
+    }
+    return fbb.CreateVectorOfStructs(structs);
+}
+
+std::optional<std::vector<Acl::Entry>> read_acl_entries(const AclEntries* entries) {
+    std::vector<Acl::Entry> result;
+    if (entries == nullptr) {
+        return result;
+    }
+    result.reserve(entries->size());
+    for (const AclEntry* entry : *entries) {
+        const auto tag = std::to_underlying(entry->tag());
+        // The six tags are the bits 0 to 5.
+        if (!std::has_single_bit(tag) || tag > std::to_underlying(AclTag::MAX) ||
+            entry->permissions() > 7) {
+            return std::nullopt;
+        }
+        result.push_back(
+            {.tag = entry->tag(), .permissions = entry->permissions(), .id = entry->id()});
+    }
+    return result;
+}
+
 } // namespace procpolis::proto

@@ -80,6 +80,50 @@ table FileCapabilities {
   root_uid: uint;
 }
 
+/// Who an ACL entry is about, as in linux/posix_acl.h.
+enum AclTag : ubyte {
+  /// Never sent: FlatBuffers needs a value for 0.
+  Unknown = 0,
+  /// The owner, the group and everyone else: the same as the permission bits of st_mode.
+  UserObj = 1,
+  /// One more user, given by `id`.
+  User = 2,
+  GroupObj = 4,
+  /// One more group, given by `id`.
+  Group = 8,
+  /// The most that the named users and groups, and the owning group, may have.
+  Mask = 16,
+  Other = 32,
+}
+
+/// One entry of a POSIX ACL: extra rights beyond owner, group and others.
+struct AclEntry {
+  tag: AclTag;
+  /// 4 read, 2 write, 1 execute.
+  permissions: ubyte;
+  /// The user or group for User and Group; 0 for the others.
+  id: uint;
+}
+
+/// The POSIX ACLs of a file or directory (the xattrs system.posix_acl_access and _default).
+table FileAcl {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  /// Who may do what with this entity. Absent if the permission bits say it all.
+  access: [AclEntry];
+  /// Only directories: what everything created inside them gets.
+  defaults: [AclEntry];
+}
+
+/// Extended attributes that no other field shows. Only the names: values can be anything, such as
+/// the address a file was downloaded from (user.xdg.origin.url).
+table FileXattrs {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  /// Each name ends with a NUL byte, as listxattr returns them.
+  names: [ubyte];
+}
+
 /// Filesystem entities that appeared or changed in a frame (or are present, inside a keyframe), as
 /// columns. An ID the client knows already is replaced: a change carries the complete entity.
 /// All vectors have the same length n, except the offsets (n + 1), the bytes they point into, and
@@ -115,6 +159,16 @@ table FsCreates {
   targets: [ubyte];
   /// Only for the few entities that have any.
   capabilities: [FileCapabilities];
+  /// SELinux label of entity i: 0 for none, otherwise label_names piece labels[i] - 1. A dictionary
+  /// per message, because 200,000 files share a few hundred labels. Absent if no entity has one.
+  labels: [ushort];
+  /// Label j is label_names[label_offsets[j] .. label_offsets[j + 1]], such as
+  /// "system_u:object_r:bin_t:s0". Raw bytes.
+  label_offsets: [uint];
+  label_names: [ubyte];
+  /// Only for the few entities that have any.
+  acls: [FileAcl];
+  xattrs: [FileXattrs];
 }
 
 /// How much of the filesystem is followed live.

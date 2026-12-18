@@ -1,6 +1,8 @@
 #include <procpolis/proto/messages.hpp>
 #include <procpolis/proto/tables.hpp>
 
+#include <boost/unordered/unordered_flat_map.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -39,16 +41,24 @@ std::uint32_t checked_u32(std::size_t value) {
 }
 
 /// What one entity adds to every frame: the sum of its column elements.
-constexpr std::size_t kFixedBytesPerEntity =
-    8 * sizeof(std::uint32_t) + 4 * sizeof(double) + sizeof(EntityKind) + sizeof(FsAttrs);
+constexpr std::size_t kFixedBytesPerEntity = 8 * sizeof(std::uint32_t) + 4 * sizeof(double) +
+                                             sizeof(EntityKind) + sizeof(FsAttrs) +
+                                             sizeof(std::uint16_t);
 /// One FileCapabilities table with its offsets and padding, rounded up.
 constexpr std::size_t kCapabilitiesBytes = 64;
 /// Generous room for the tables, vector headers and padding around the columns.
 constexpr std::size_t kFrameOverhead = 1024;
 
 std::size_t encoded_size(const FsEntity& entity) {
-    return kFixedBytesPerEntity + entity.name.size() + entity.meta.target.size() +
-           (entity.meta.capabilities == Capabilities{} ? 0 : kCapabilitiesBytes);
+    const FsMeta& meta = entity.meta;
+    const std::size_t acl = (meta.acl.access.size() + meta.acl.defaults.size()) * sizeof(AclEntry);
+    // shortcut: counts a label for every file, though the files of a part share a few, so
+    // keyframe parts come out about a quarter smaller than they could be.
+    return kFixedBytesPerEntity + entity.name.size() + meta.target.size() +
+           meta.label.text().size() + sizeof(std::uint32_t) +
+           (meta.capabilities == Capabilities{} ? 0 : kCapabilitiesBytes) +
+           (meta.acl.empty() ? 0 : kCapabilitiesBytes + acl) +
+           (meta.xattrs.empty() ? 0 : kCapabilitiesBytes + meta.xattrs.size());
 }
 
 /// One Process table with the offsets and lengths of its texts, rounded up.
@@ -155,10 +165,47 @@ flatbuffers::Offset<FsCreates> create_entities(flatbuffers::FlatBufferBuilder& f
                                                           granted.root_uid));
         }
     }
-    return CreateFsCreatesDirect(fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names,
-                                 &uids, &gids, &links, &mtimes, &allocated, &inodes, &attrs,
-                                 &target_offsets, &targets,
-                                 capabilities.empty() ? nullptr : &capabilities);
+    // The labels of this message, numbered from 1 in the order in which they first appear. At most
+    // kMaxLabels exist, so the numbers fit.
+    boost::unordered_flat_map<Label, std::uint16_t> label_numbers;
+    std::vector<std::uint16_t> labels;
+    std::vector<std::uint32_t> label_offsets{0};
+    std::vector<std::uint8_t> label_names;
+    labels.reserve(n);
+    for (const FsEntity& entity : entities) {
+        const Label label = entity.meta.label;
+        if (label.empty()) {
+            labels.push_back(0);
+            continue;
+        }
+        const auto [number, added] =
+            label_numbers.try_emplace(label, static_cast<std::uint16_t>(label_numbers.size() + 1));
+        if (added) {
+            label_names.insert(label_names.end(), label.text().begin(), label.text().end());
+            label_offsets.push_back(checked_u32(label_names.size()));
+        }
+        labels.push_back(number->second);
+    }
+    std::vector<flatbuffers::Offset<FileAcl>> acls;
+    std::vector<flatbuffers::Offset<FileXattrs>> xattrs;
+    for (const FsEntity& entity : entities) {
+        const Acl& acl = entity.meta.acl;
+        if (!acl.empty()) {
+            acls.push_back(CreateFileAcl(fbb, entity.id, create_acl_entries(fbb, acl.access),
+                                         create_acl_entries(fbb, acl.defaults)));
+        }
+        if (!entity.meta.xattrs.empty()) {
+            xattrs.push_back(
+                CreateFileXattrs(fbb, entity.id, create_bytes(fbb, entity.meta.xattrs)));
+        }
+    }
+    const bool any_label = !label_numbers.empty();
+    const auto or_none = [](const auto& tables) { return tables.empty() ? nullptr : &tables; };
+    return CreateFsCreatesDirect(
+        fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names, &uids, &gids, &links,
+        &mtimes, &allocated, &inodes, &attrs, &target_offsets, &targets, or_none(capabilities),
+        any_label ? &labels : nullptr, any_label ? &label_offsets : nullptr,
+        any_label ? &label_names : nullptr, or_none(acls), or_none(xattrs));
 }
 
 flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,

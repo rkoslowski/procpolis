@@ -1,9 +1,11 @@
 #include "fs_ops.hpp"
 
 #include <procpolis/sources/capabilities.hpp>
+#include <procpolis/sources/xattrs.hpp>
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/limits.h>
 #include <linux/openat2.h>
 #include <linux/xattr.h>
 #include <sys/stat.h>
@@ -12,6 +14,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <climits>
 #include <cstddef>
 #include <cstring>
@@ -52,17 +55,76 @@ bool is_broken(int dir_fd, const std::string& name) {
            is_gone(common::last_os_error());
 }
 
-// Through our own descriptor, like the inotify watches: there is no fgetxattr for a name in a
-// directory, except for getxattrat, which needs Linux 6.13.
-proto::Capabilities read_capabilities(int dir_fd, const std::string& name) {
-    const auto path = std::format("/proc/self/fd/{}/{}", dir_fd, name);
-    std::array<char, 64> buffer{}; // more than any version of the attribute needs
-    const ssize_t length = ::lgetxattr(path.c_str(), XATTR_NAME_CAPS, buffer.data(), buffer.size());
-    if (length <= 0) {
-        return {}; // almost always ENODATA: the file has none
+/// The value of one extended attribute, or "" if there is none or it can't be read.
+std::string read_xattr(const std::string& path, const char* name) {
+    std::array<char, 256> buffer{}; // enough for almost every label, ACL and capability
+    ssize_t length = ::lgetxattr(path.c_str(), name, buffer.data(), buffer.size());
+    if (length >= 0) {
+        return {buffer.data(), static_cast<std::size_t>(length)};
     }
-    return parse_capabilities({buffer.data(), static_cast<std::size_t>(length)})
-        .value_or(proto::Capabilities{});
+    if (errno != ERANGE) {
+        return {};
+    }
+    // Longer: ask for the length, then read it. It may have grown in between; then give up.
+    length = ::lgetxattr(path.c_str(), name, nullptr, 0);
+    if (length <= 0 || static_cast<std::size_t>(length) > XATTR_SIZE_MAX) {
+        return {};
+    }
+    std::string value(static_cast<std::size_t>(length), '\0');
+    length = ::lgetxattr(path.c_str(), name, value.data(), value.size());
+    value.resize(length < 0 ? 0 : static_cast<std::size_t>(length));
+    return value;
+}
+
+/// The names of all extended attributes, each ending with a NUL byte. "" if there are none.
+std::string list_xattrs(const std::string& path) {
+    std::array<char, 256> buffer{}; // "security.selinux" alone is the usual answer
+    const ssize_t length = ::llistxattr(path.c_str(), buffer.data(), buffer.size());
+    if (length >= 0) {
+        return {buffer.data(), static_cast<std::size_t>(length)};
+    }
+    if (errno != ERANGE) {
+        return {}; // also for filesystems without any: ENOTSUP
+    }
+    std::string names(XATTR_LIST_MAX, '\0');
+    const ssize_t full = ::llistxattr(path.c_str(), names.data(), names.size());
+    names.resize(full < 0 ? 0 : static_cast<std::size_t>(full));
+    return names;
+}
+
+// Through our own descriptor, like the inotify watches: there is no fgetxattr for a name in a
+// directory, except for getxattrat and listxattrat, which need Linux 6.13. One listxattr tells
+// which attributes are worth a getxattr; without it, an ACL would cost two calls on every file.
+void read_extras(int dir_fd, const std::string& name, bool executable, proto::FsMeta& meta) {
+    const auto path = std::format("/proc/self/fd/{}/{}", dir_fd, name);
+    const std::string names = list_xattrs(path);
+    for (std::string_view rest{names}; !rest.empty();) {
+        const std::size_t end = rest.find('\0');
+        const std::string_view attribute = rest.substr(0, end);
+        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+        const std::string key{attribute};
+        if (attribute == XATTR_NAME_SELINUX) {
+            std::string label = read_xattr(path, key.c_str());
+            if (label.ends_with('\0')) {
+                label.pop_back(); // the kernel's own copy ends with one, a copy set by hand may not
+            }
+            meta.label = proto::Label::of(label);
+        } else if (attribute == XATTR_NAME_POSIX_ACL_ACCESS) {
+            meta.acl.access =
+                parse_acl(read_xattr(path, key.c_str())).value_or(std::vector<proto::Acl::Entry>{});
+        } else if (attribute == XATTR_NAME_POSIX_ACL_DEFAULT) {
+            meta.acl.defaults =
+                parse_acl(read_xattr(path, key.c_str())).value_or(std::vector<proto::Acl::Entry>{});
+        } else if (attribute == XATTR_NAME_CAPS) {
+            // Only for what can be executed, where capabilities mean something.
+            if (executable) {
+                meta.capabilities = parse_capabilities(read_xattr(path, key.c_str()))
+                                        .value_or(proto::Capabilities{});
+            }
+        } else if (!attribute.empty()) {
+            meta.xattrs.append(attribute).push_back('\0');
+        }
+    }
 }
 
 } // namespace
@@ -169,10 +231,9 @@ Result<Stat> read_stat(int dir_fd, const std::string& name) {
         if (is_broken(dir_fd, name)) {
             result.meta.attrs |= proto::FsAttrs::BrokenLink;
         }
-    } else if (S_ISREG(stx.stx_mode) && (stx.stx_mode & kAnyExecute) != 0) {
-        // Only for what can be executed, where capabilities mean something.
-        result.meta.capabilities = read_capabilities(dir_fd, name);
     }
+    read_extras(dir_fd, name, S_ISREG(stx.stx_mode) && (stx.stx_mode & kAnyExecute) != 0,
+                result.meta);
     return result;
 }
 

@@ -79,6 +79,37 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
         !targets.are_valid(n)) {
         return std::nullopt;
     }
+    // Each piece of the dictionary is interned once, not once per file.
+    const auto dictionary_size =
+        fs.label_offsets() == nullptr ? std::size_t{0} : fs.label_offsets()->size() - 1;
+    const Pieces label_names{fs.label_offsets(), fs.label_names()};
+    if (!is_valid(fs.labels(), n) ||
+        (fs.label_offsets() != nullptr && fs.label_offsets()->size() == 0) ||
+        !label_names.are_valid(dictionary_size) || dictionary_size > kMaxLabels) {
+        return std::nullopt;
+    }
+    std::vector<Label> dictionary{Label{}};
+    for (flatbuffers::uoffset_t j = 0; j < dictionary_size; ++j) {
+        dictionary.push_back(Label::of(label_names[j]));
+    }
+    boost::unordered_flat_map<std::uint32_t, Acl> acls;
+    if (fs.acls() != nullptr) {
+        for (const FileAcl* acl : *fs.acls()) {
+            auto access = read_acl_entries(acl->access());
+            auto defaults = read_acl_entries(acl->defaults());
+            if (!access || !defaults) {
+                return std::nullopt;
+            }
+            acls.insert_or_assign(
+                acl->id(), Acl{.access = std::move(*access), .defaults = std::move(*defaults)});
+        }
+    }
+    boost::unordered_flat_map<std::uint32_t, std::string_view> xattrs;
+    if (fs.xattrs() != nullptr) {
+        for (const FileXattrs* attributes : *fs.xattrs()) {
+            xattrs.insert_or_assign(attributes->id(), read_bytes(attributes->names()));
+        }
+    }
     boost::unordered_flat_map<std::uint32_t, Capabilities> capabilities;
     if (fs.capabilities() != nullptr) {
         for (const FileCapabilities* granted : *fs.capabilities()) {
@@ -94,6 +125,12 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
     for (flatbuffers::uoffset_t i = 0; i < n; ++i) {
         const std::uint32_t id = fs.ids()->Get(i);
         const auto granted = capabilities.find(id);
+        const std::uint16_t label = at(fs.labels(), i);
+        if (label >= dictionary.size()) {
+            return std::nullopt;
+        }
+        const auto acl = acls.find(id);
+        const auto names_of = xattrs.find(id);
         entities.push_back(
             {.id = id,
              .parent = at(fs.parents(), i),
@@ -109,7 +146,11 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
                       .inode = at(fs.inodes(), i),
                       .target = std::string{targets[i]},
                       .capabilities =
-                          granted == capabilities.end() ? Capabilities{} : granted->second},
+                          granted == capabilities.end() ? Capabilities{} : granted->second,
+                      .label = dictionary[label],
+                      .acl = acl == acls.end() ? Acl{} : acl->second,
+                      .xattrs = std::string{names_of == xattrs.end() ? std::string_view{}
+                                                                     : names_of->second}},
              .name = names[i]});
     }
     return entities;

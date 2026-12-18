@@ -37,6 +37,12 @@ model::Batch full_batch() {
     model::Entry link = entry("link\xff", 11); // not UTF-8
     link.meta.target = "/somewhere";
     link.meta.capabilities = {.permitted = 1, .inheritable = 2, .root_uid = 3, .effective = true};
+    link.meta.label = proto::Label::of("system_u:object_r:bin_t:s0");
+    link.meta.acl = {.access = {{.tag = proto::AclTag::User, .permissions = 5, .id = 7}},
+                     .defaults = {{.tag = proto::AclTag::Mask, .permissions = 4, .id = 0}}};
+    link.meta.xattrs = std::string{"user.a\0user.b\0", 14};
+    model::Entry folder = entry("", 1);
+    folder.meta.label = proto::Label::of("system_u:object_r:usr_t:s0");
     model::Batch batch;
     batch.roots = {entry("/root", 10)};
     batch.sightings = {{.dir = {.dev = 1, .ino = 10, .birth_ns = 0}, .entry = link},
@@ -44,7 +50,7 @@ model::Batch full_batch() {
     batch.listings = {{.dir = {.dev = 2, .ino = 3, .birth_ns = 4},
                        .meta = std::nullopt,
                        .entries = {entry("a", 1), link}},
-                      {.dir = {}, .meta = entry("", 1).meta, .unreadable = true, .entries = {}}};
+                      {.dir = {}, .meta = folder.meta, .unreadable = true, .entries = {}}};
     batch.coverage = proto::Coverage{.scanning = true, .unwatched = 9};
     batch.mounts = {{.id = 1,
                      .parent = 2,
