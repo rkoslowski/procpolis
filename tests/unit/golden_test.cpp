@@ -23,8 +23,8 @@
 // tests/fixtures/small.ppr is a recording of a made-up world, small.txt its final state. facts.ppr
 // and processes.ppr with their texts are the same for facts and for processes, and lives.ppr for
 // what came later: rights, sessions, control groups and activities. storm.ppr has programs that
-// start and processes that end. The web app reads the same files (web/src/store/recording.test.ts),
-// so both sides have to agree.
+// start and processes that end, network.ppr sockets and pipes. The web app reads the same files
+// (web/src/store/recording.test.ts), so both sides have to agree.
 //
 // When the schema grows, do NOT generate a recording again: the old ones prove that older
 // recordings stay readable. Only the texts change then, through `just golden-update`.
@@ -437,6 +437,82 @@ void record_small_storm(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_network(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    const auto any4 = std::string(4, '\0');
+    const auto loopback = std::string{"\x7f\0\0\x01", 4};
+    const auto web = proto::SocketInfo{.inode = 100,
+                                       .kind = proto::SocketKind::Tcp,
+                                       .state = 10,
+                                       .local = any4,
+                                       .local_port = 8080,
+                                       .remote = any4,
+                                       .user = 1000,
+                                       .send_queue = 128};
+    auto talk = proto::SocketInfo{.inode = 101,
+                                  .kind = proto::SocketKind::Tcp,
+                                  .state = 1,
+                                  .local = loopback,
+                                  .local_port = 40000,
+                                  .remote = loopback,
+                                  .remote_port = 631,
+                                  .user = 1000,
+                                  .rtt = 50,
+                                  .sent = 10,
+                                  .received = 20};
+    const auto display = proto::SocketInfo{.inode = 200,
+                                           .kind = proto::SocketKind::Unix,
+                                           .state = 10,
+                                           .path = "/run/user/1000/wayland-0",
+                                           .user = 1000};
+    const auto client = proto::SocketInfo{
+        .inode = 201, .kind = proto::SocketKind::Unix, .state = 1, .peer = 202, .user = 1000};
+    const auto served = proto::SocketInfo{.inode = 202,
+                                          .kind = proto::SocketKind::Unix,
+                                          .state = 1,
+                                          .path = "/run/user/1000/wayland-0",
+                                          .peer = 201,
+                                          .user = 1000};
+    const auto hidden = proto::SocketInfo{.inode = 300,
+                                          .kind = proto::SocketKind::Udp,
+                                          .state = 7,
+                                          .local = std::string(16, '\0'),
+                                          .local_port = 5353,
+                                          .remote = std::string(16, '\0'),
+                                          .path = "",
+                                          .user = 0};
+    auto server =
+        process(10, 0, 1, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "server"});
+    server.activity = proto::ProcessActivity{.sockets = {100, 101, 200, 202}, .pipes = {900}};
+    auto app = process(11, 10, 2, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "app"});
+    app.activity = proto::ProcessActivity{.sockets = {201}, .pipes = {900}};
+    model::Batch first;
+    first.processes = model::ProcessPass{.read_ns = 1'000, .processes = {server, app}};
+    first.sockets = {web, talk, display, client, served, hidden};
+    world.apply(std::move(first));
+    studio.keyframe();
+    studio.live();
+
+    // A connection moves data; one closes; one comes and goes between two frames.
+    talk.sent = 4096;
+    talk.retransmits = 1;
+    model::Batch later;
+    later.sockets = {web,     talk,
+                     display, client,
+                     served,  proto::SocketInfo{.inode = 400, .kind = proto::SocketKind::Udp}};
+    world.apply(std::move(later));
+    model::Batch closed;
+    closed.sockets = {web, talk, display, client, served};
+    world.apply(std::move(closed));
+    studio.live();
+    studio.keyframe();
+    model::Batch ended;
+    ended.sockets = {web, display, client, served};
+    world.apply(std::move(ended));
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -454,7 +530,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"facts", {.live_frames = 3, .keyframes = 2, .gaps = 0}},
         Golden{"processes", {.live_frames = 4, .keyframes = 2}},
         Golden{"lives", {.live_frames = 4, .keyframes = 2}},
-        Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}});
+        Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}},
+        Golden{"network", {.live_frames = 3, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -480,6 +557,9 @@ TEST_CASE("The golden recordings end in the golden states") {
 // Hidden: only run when they are named. See the note at the top before you do.
 TEST_CASE("Record small.ppr again", "[.][record-golden-small]") {
     record_small_world(fixture("small.ppr"));
+}
+TEST_CASE("Record network.ppr again", "[.][record-golden-network]") {
+    record_small_network(fixture("network.ppr"));
 }
 TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
     record_small_facts(fixture("facts.ppr"));

@@ -1,0 +1,14 @@
+coverage scanning=0 unwatched=0
+process 1 parent=0 program=0 pid=10 started=1.000000000 flags=0 "server" command="" exe="" cwd="" root=""
+process 2 parent=1 program=0 pid=11 started=2.000000000 flags=0 "app" command="" exe="" cwd="" root=""
+usage read=1000
+usage 1 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+usage 2 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+activity 1 time=1000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""
+channels 1 sockets=100,101,200,202 pipes=900
+activity 2 time=1000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""
+channels 2 sockets=201 pipes=900
+socket 3 inode=100 kind=0 state=10 local=00000000:8080 remote=00000000:0 path="" peer=0 user=1000 queues=0/128 rtt=0 retransmits=0 sent=0 received=0
+socket 5 inode=200 kind=2 state=10 local=:0 remote=:0 path="/run/user/1000/wayland-0" peer=0 user=1000 queues=0/0 rtt=0 retransmits=0 sent=0 received=0
+socket 6 inode=201 kind=2 state=1 local=:0 remote=:0 path="" peer=202 user=1000 queues=0/0 rtt=0 retransmits=0 sent=0 received=0
+socket 7 inode=202 kind=2 state=1 local=:0 remote=:0 path="/run/user/1000/wayland-0" peer=201 user=1000 queues=0/0 rtt=0 retransmits=0 sent=0 received=0
