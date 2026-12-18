@@ -12,6 +12,8 @@ add_library(procpolis_sources
     src/lives.cpp
     src/lock_facts.cpp
     src/mounts.cpp
+    src/netlink.cpp
+    src/network.cpp
     src/process_parsers.cpp
     src/processes.cpp
     src/syscalls.cpp
