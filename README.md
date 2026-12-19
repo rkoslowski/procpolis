@@ -44,7 +44,8 @@ processes are blocks too.
 
 Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. Two lenses point out
 what matters for security: files the policy has no rule for, programs that start a confined domain, container content,
-and files with extra rights.
+and files with extra rights. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the citadel
+shows what SELinux refused, one building per broken rule, and how many records of each type came.
 
 For now everything is a plain block, on purpose: first all the data, then the beautiful city
 ([ADR 0023](docs/adr/0023-plain-until-the-data-is-there.md)).

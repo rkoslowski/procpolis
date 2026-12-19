@@ -492,6 +492,28 @@ table ProcessExit {
   lasted: double;
 }
 
+/// SELinux refused something, as the audit log reports it (ADR 0027). Texts are raw bytes, as the log
+/// has them.
+table AccessDenial {
+  /// ID of the process that was refused. 0 if it is not in the city.
+  process: uint;
+  pid: uint;
+  /// Its name, as the kernel knows it (comm). Absent for denials that a program reports.
+  command: [ubyte];
+  /// What was refused, such as "read write", on what kind of thing, such as "file".
+  permissions: [ubyte];
+  target_class: [ubyte];
+  /// SELinux label of who asked, and of what was asked for.
+  source: [ubyte];
+  target: [ubyte];
+  /// Name or path of what was asked for, as far as the log says.
+  name: [ubyte];
+  /// SELinux only wrote it down, and allowed it: the domain or the whole system is permissive.
+  permissive: bool;
+  /// A program that asks SELinux itself, such as the message bus, refused it, not the kernel.
+  from_program: bool;
+}
+
 /// What happened since the last frame, as the kernel reported it (ADR 0021). This is not state: it is
 /// said once, and a keyframe never has any. Processes that live too short to be found by looking for
 /// them are only here.
@@ -502,6 +524,7 @@ table Pulses {
   exits: [ProcessExit];
   /// How many more there were. There is a limit for each frame.
   lost: uint;
+  denials: [AccessDenial];
 }
 
 table Frame {

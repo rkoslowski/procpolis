@@ -127,6 +127,8 @@ struct Pulses {
     std::vector<ProcessExit> exits;
     /// How many more there were.
     std::uint32_t lost{};
+    /// Each with its pid, not yet with the ID of its process.
+    std::vector<proto::Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
 
     bool operator==(const Pulses&) const = default;
 };

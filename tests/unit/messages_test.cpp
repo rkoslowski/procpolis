@@ -403,6 +403,18 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                            .lasted = static_cast<double>(rng()) / 1e6});
         }
         delta.happened.lost = pick(3);
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            delta.happened.denials.push_back({.process = pick(9),
+                                              .pid = pick(100000),
+                                              .command = random_text(),
+                                              .permissions = random_text(),
+                                              .target_class = random_text(),
+                                              .source = random_text(),
+                                              .target = random_text(),
+                                              .name = random_text(),
+                                              .permissive = pick(2) == 0,
+                                              .from_program = pick(2) == 0});
+        }
         for (std::uint32_t i = pick(4); i > 0; --i) {
             const std::size_t length = std::array<std::size_t, 3>{0, 4, 16}.at(pick(3));
             delta.sockets.push_back({.id = pick(1U << 31U),

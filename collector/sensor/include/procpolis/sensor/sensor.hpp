@@ -2,6 +2,7 @@
 
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
+#include <procpolis/sources/audit.hpp>
 #include <procpolis/sources/fs_source.hpp>
 #include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/mounts.hpp>
@@ -30,6 +31,7 @@ struct Files {
 struct Reports {
     std::optional<sources::LifeWatch> lives;
     std::optional<sources::SyscallCounter> syscalls;
+    std::optional<sources::AuditWatch> audit;
 };
 
 /// Opens everything that was named on the command line. Returns a message for the user.

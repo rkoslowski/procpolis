@@ -31,9 +31,13 @@ pid=$(systemctl show procpolis-sensor --property MainPID --value)
 for set in CapEff CapPrm CapAmb; do
     grep -qx "$set:"$'\t0000000000080004' "/proc/$pid/status" || fail "it has other rights"
 done
+# The audit log can't be read in either: the container has a network of its own, and vng boots
+# systemd with audit=off. tests/bpf/audit_test.cpp reads it in a VM of its own.
 case $1 in
-    with-ebpf) expected=("the kernel reports every program that starts" "the kernel counts every system call") ;;
-    without-ebpf) expected=("programs that end at once can't be seen" "system calls can't be counted") ;;
+    with-ebpf) expected=("the kernel reports every program that starts" "the kernel counts every system call"
+        "SELinux denials can't be seen") ;;
+    without-ebpf) expected=("programs that end at once can't be seen" "system calls can't be counted"
+        "SELinux denials can't be seen") ;;
 esac
 for line in "${expected[@]}"; do
     journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$line" || fail "it doesn't say: $line"
@@ -63,6 +67,7 @@ case $1 in
     with-ebpf)
         ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
         city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
+        city '^fact "audit" "" "watched" 0' > /dev/null || fail "it doesn't say that it can't read the audit log"
         ;;
     without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
 esac

@@ -17,6 +17,7 @@ import { isAclTag, type Acl, type AclEntry } from '../store/xattrs';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Activity, Process, UsagePass } from '../store/processes';
+import type { Denial } from '../store/denials';
 import type { Socket } from '../store/sockets';
 import type { ProcessExit, ProgramStart, Pulses } from '../store/programs';
 import { NAMESPACES, type Rights } from '../store/rights';
@@ -570,7 +571,11 @@ function readSockets(frame: Frame): Socket[] | null {
 
 /** Returns null if it is malformed. */
 function readPulses(table: PulsesTable): Pulses | null {
-  if (table.startsLength() > MAX_PULSES || table.exitsLength() > MAX_PULSES) {
+  if (
+    table.startsLength() > MAX_PULSES ||
+    table.exitsLength() > MAX_PULSES ||
+    table.denialsLength() > MAX_PULSES
+  ) {
     return null;
   }
   const decoder = new TextDecoder(); // not fatal: paths are bytes
@@ -602,7 +607,40 @@ function readPulses(table: PulsesTable): Pulses | null {
       lasted: exit.lasted(),
     });
   }
-  return { starts, exits, lost: table.lost() };
+  const denials: Denial[] = [];
+  for (let i = 0; i < table.denialsLength(); i++) {
+    const denial = table.denials(i);
+    if (denial === null) {
+      return null;
+    }
+    const texts = [
+      denial.commandArray(),
+      denial.permissionsArray(),
+      denial.targetClassArray(),
+      denial.sourceArray(),
+      denial.targetArray(),
+      denial.nameArray(),
+    ];
+    if (texts.some((text) => (text?.length ?? 0) > MAX_TEXT_BYTES)) {
+      return null;
+    }
+    const [command, permissions, targetClass, source, target, name] = texts.map((text) =>
+      decoder.decode(text ?? undefined),
+    );
+    denials.push({
+      process: denial.process(),
+      pid: denial.pid(),
+      command: command ?? '',
+      permissions: permissions ?? '',
+      targetClass: targetClass ?? '',
+      source: source ?? '',
+      target: target ?? '',
+      name: name ?? '',
+      permissive: denial.permissive(),
+      fromProgram: denial.fromProgram(),
+    });
+  }
+  return { starts, exits, lost: table.lost(), denials };
 }
 
 /** Returns null if it is malformed. */

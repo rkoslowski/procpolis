@@ -649,19 +649,24 @@ TEST_CASE("World says once what happened, and where") {
                    {.program = key(99), .path = "/elsewhere", .parent_pid = 11}},
         .exits = {{.program = key(2), .path = "/usr/bin/cc", .pid = 12, .status = 256, .lasted = 2},
                   {.program = {}, .path = "", .pid = 10, .status = 9}},
-        .lost = 3};
+        .lost = 3,
+        .denials = {{.pid = 10, .command = "make", .target_class = "file"},
+                    {.pid = 77, .command = "gone", .target_class = "dir"}}};
     batch.processes = {.read_ns = 2, .processes = {}, .partial = true, .gone = {10}};
     world.apply(std::move(batch));
     REQUIRE(world.has_changes());
     const auto happened = world.take_delta().happened;
     const auto cc = id_of(world, "cc");
     CHECK(happened ==
-          proto::Happened{.starts = {{.program = cc, .path = "", .parent = make},
-                                     {.program = 0, .path = "/elsewhere", .parent = 0}},
-                          .ends = {{.program = cc, .path = "", .status = 256, .lasted = 2},
-                                   // It is gone with the same batch, but a client still has it.
-                                   {.program = 0, .path = "", .process = make, .status = 9}},
-                          .lost = 3});
+          proto::Happened{
+              .starts = {{.program = cc, .path = "", .parent = make},
+                         {.program = 0, .path = "/elsewhere", .parent = 0}},
+              .ends = {{.program = cc, .path = "", .status = 256, .lasted = 2},
+                       // It is gone with the same batch, but a client still has it.
+                       {.program = 0, .path = "", .process = make, .status = 9}},
+              .lost = 3,
+              .denials = {{.process = make, .pid = 10, .command = "make", .target_class = "file"},
+                          {.process = 0, .pid = 77, .command = "gone", .target_class = "dir"}}});
     CHECK_FALSE(world.has_changes());
     CHECK(world.take_delta().happened.empty());
 }
@@ -671,11 +676,13 @@ TEST_CASE("A storm doesn't fill the memory, and what is left out is counted") {
     for (int i = 0; i < 3; ++i) {
         model::Batch batch;
         batch.pulses.starts.resize(400);
-        batch.pulses.exits.resize(200);
+        batch.pulses.exits.resize(150);
+        batch.pulses.denials.resize(50);
         world.apply(std::move(batch));
     }
     const auto happened = world.take_delta().happened;
-    CHECK(happened.starts.size() + happened.ends.size() == model::World::kMaxPulses);
+    CHECK(happened.starts.size() + happened.ends.size() + happened.denials.size() ==
+          model::World::kMaxPulses);
     CHECK(happened.lost == 800);
 }
 

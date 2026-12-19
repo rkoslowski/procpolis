@@ -116,7 +116,17 @@ model::Batch full_batch() {
                                .status = -1,
                                .lasted = 0.25},
                               {.program = std::nullopt, .path = "", .pid = 9}},
-                    .lost = 10};
+                    .lost = 10,
+                    .denials = {{.process = 0,
+                                 .pid = 12,
+                                 .command = "cat\xff",
+                                 .permissions = "read write",
+                                 .target_class = "file",
+                                 .source = "a:b:c_t:s0",
+                                 .target = "d:e:f_t:s0",
+                                 .name = "/etc/shadow",
+                                 .permissive = true,
+                                 .from_program = true}}};
     batch.sockets = {{.inode = 11,
                       .kind = proto::SocketKind::Tcp,
                       .state = 10,
