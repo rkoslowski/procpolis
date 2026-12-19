@@ -40,14 +40,7 @@ import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
-import {
-  describePlace,
-  inspectPlace,
-  lockedFile,
-  neighbors,
-  programFile,
-  quarterList,
-} from './ui/places';
+import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
 import { busiest, inspectProcess, processName, relatives } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
@@ -153,7 +146,6 @@ function run(token: string, status: StatusLine): void {
         nearby: () => [
           ...(program === undefined ? [] : programFile(program, store)),
           ...(program === undefined ? [] : startedBy(program, processes)),
-          ...lockedFile(place, store),
           ...neighbors(plan, place),
           ...busiest(people, processes, MAX_MATCHES),
         ],

@@ -534,16 +534,18 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
       desk.take('vulnerabilities', item),
     );
   });
-  const options = store.items('kernel config').map((item) => {
+  // Build options that protect stand in the wall; the others are lines of the keep (ADR 0028).
+  const traits: GroupedFact[] = [];
+  for (const item of store.items('kernel config')) {
     const value = valueOf('kernel config', item, 'value');
-    return protection(
-      'kernel config',
-      item,
-      checkOption(item, value),
-      String(value),
-      desk.take('kernel config', item),
-    );
-  });
+    const check = checkOption(item, value);
+    const facts = desk.take('kernel config', item);
+    if (check === null || check.mark === 'info') {
+      traits.push(...facts.map((fact) => ({ ...fact, key: item })));
+    } else {
+      wall.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
+    }
+  }
   const repairs = store
     .items('livepatches')
     .map((item) =>
@@ -587,7 +589,7 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
               (reasons.length > 0
                 ? ` It is marked as tainted, because ${reasons.join(', and ')}. Its developers then don’t trust reports about errors.`
                 : ''),
-            facts: desk.take('kernel', ''),
+            facts: [...desk.take('kernel', ''), ...traits],
           }),
         ];
   const threads = crowd.get(BLOCKS.staff) ?? [];
@@ -602,7 +604,7 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
             threads,
           ),
         ];
-  const judged = [...wall, ...shields, ...options];
+  const judged = [...wall, ...shields];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
     name: 'Citadel',
@@ -613,7 +615,6 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
       gates(desk),
       { name: 'Modules', buildings: modules, weight: 90 },
       { name: 'Keep', buildings: keep, weight: 40 },
-      { name: 'Build options', buildings: options },
       { name: 'Guards', buildings: guards, weight: 15 },
       { name: 'Shields for the processor', buildings: shields },
       { name: 'Repairs', buildings: repairs },

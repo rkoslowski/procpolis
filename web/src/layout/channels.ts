@@ -19,7 +19,7 @@ import {
   type Shade,
 } from './quarter';
 
-// Sockets and pipes as places of the City gates (ADR 0025). Who holds them comes from the activities
+// Sockets as places of the City gates (ADR 0025); pipes are shown on their processes (ADR 0028). Who holds them comes from the activities
 // of the processes, so a socket of a process that the sensor may not look into has no holder. Pure
 // TypeScript, no DOM and no Three.js.
 
@@ -207,49 +207,9 @@ export function channelSections({ sockets, processes }: Channels): Section[] {
     );
   }
 
-  // Pipes, by who holds them. One that only one process holds is how it talks to itself.
-  const sets = new Map<string, { ids: readonly number[]; count: number }>();
-  for (const ids of held.pipes.values()) {
-    const key = [...ids].sort((a, b) => a - b).join(',');
-    const known = sets.get(key);
-    sets.set(key, { ids, count: (known?.count ?? 0) + 1 });
-  }
-  const shared = [...sets.values()].filter(({ ids }) => ids.length > 1);
-  const alone = [...sets.values()].filter(({ ids }) => ids.length === 1);
-  const pipes = shared.map(({ ids, count }) => {
-    const name = namesOf(processes, ids);
-    return building({
-      id: `pipes/${[...ids].sort((a, b) => a - b).join(',')}`,
-      name,
-      height: 0.08 + 0.92 * logarithmic(count, 100),
-      shade: 'info',
-      summary: count === 1 ? '1 pipe' : `${String(count)} pipes`,
-      about:
-        'Processes that share a pipe: what one writes into it, another reads. A shell connects commands with them.',
-      facts: [fact(name, 'pipes', count), fact(name, 'processes', ids.length)],
-      people: ids,
-    });
-  });
-  const lonely = alone.reduce((sum, { count }) => sum + count, 0);
-  if (lonely > 0) {
-    pipes.push(
-      building({
-        id: 'pipes/alone',
-        name: 'Inside one program',
-        height: 0.08 + 0.92 * logarithmic(lonely, 1000),
-        shade: 'plain',
-        summary: lonely === 1 ? '1 pipe' : `${String(lonely)} pipes`,
-        about: 'Pipes that only one process holds, often both ends: a way to wake itself up.',
-        facts: [fact('Inside one program', 'pipes', lonely)],
-        people: alone.flatMap(({ ids }) => ids),
-      }),
-    );
-  }
-
   return [
     { name: 'Doors', buildings: doors },
     { name: 'Connections', buildings: connections },
     { name: 'Local sockets', buildings: local },
-    { name: 'Pipes', buildings: pipes },
   ];
 }

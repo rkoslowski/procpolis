@@ -1,5 +1,4 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
-import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
@@ -21,9 +20,6 @@ export const NONE = -1;
 
 const isDir = (store: FsStore, row: number) => store.kinds[row] === EntityKind.Dir;
 
-const hasAttr = (store: FsStore, row: number, attr: FsAttrs) =>
-  ((store.attrs[row] ?? 0) & attr) !== 0;
-
 /**
  * Whether a file takes less space than its size promises. Reading the missing parts gives zeros.
  * shortcut: on a filesystem that reports compressed sizes (ZFS, f2fs) this also finds compressed
@@ -43,29 +39,45 @@ const FILE_TYPES = [
   FileType.Regular,
 ];
 
+/** More rights than owner, group and others say, from the most to the least dangerous. */
+export const RIGHTS_CATEGORIES = [
+  'runs as its owner (setuid)',
+  'runs as its group (setgid)',
+  'program with capabilities',
+  'anyone may change it',
+  'anyone may add, only owners delete (sticky)',
+  'extra rights for some (ACL)',
+  'folder hands its group down (setgid)',
+] as const;
+
+/** The first category of RIGHTS_CATEGORIES that `row` has, or NONE. */
+export function rightsCategory(store: FsStore, row: number): number {
+  const mode = store.modes[row] ?? 0;
+  const folder = isDir(store, row);
+  if (!folder && mode & SETUID) {
+    return 0;
+  }
+  if (!folder && mode & SETGID) {
+    return 1;
+  }
+  if (store.capabilities.has(row)) {
+    return 2;
+  }
+  // A symlink always has mode 777; what counts is the mode of its target.
+  if (mode & WRITE_BY_OTHERS && fileType(mode) !== FileType.Symlink) {
+    return folder && mode & STICKY ? 4 : 3;
+  }
+  if (store.acls.has(row)) {
+    return 5;
+  }
+  return folder && mode & SETGID ? 6 : NONE;
+}
+
 export const LENSES: readonly Lens[] = [
   {
-    label: 'setuid, setgid, sticky',
-    categories: ['setuid file', 'setgid file', 'setgid folder', 'sticky folder'],
-    classify: (store, row) => {
-      const mode = store.modes[row] ?? 0;
-      if (isDir(store, row)) {
-        return mode & STICKY ? 3 : mode & SETGID ? 2 : NONE;
-      }
-      return mode & SETUID ? 0 : mode & SETGID ? 1 : NONE;
-    },
-  },
-  {
-    label: 'World-writable',
-    categories: ['file', 'folder', 'sticky folder (only owners delete)'],
-    classify: (store, row) => {
-      const mode = store.modes[row] ?? 0;
-      // A symlink always has mode 777; what counts is the mode of its target.
-      if (!(mode & WRITE_BY_OTHERS) || fileType(mode) === FileType.Symlink) {
-        return NONE;
-      }
-      return isDir(store, row) ? (mode & STICKY ? 2 : 1) : 0;
-    },
+    label: 'More rights, or anyone may change it',
+    categories: RIGHTS_CATEGORIES,
+    classify: rightsCategory,
   },
   {
     label: 'File type',
@@ -81,55 +93,9 @@ export const LENSES: readonly Lens[] = [
       (FILE_TYPES as readonly number[]).indexOf(fileType(store.modes[row] ?? 0)),
   },
   {
-    label: 'Hard links',
-    categories: ['file with several names'],
-    classify: (store, row) => (!isDir(store, row) && (store.links[row] ?? 0) > 1 ? 0 : NONE),
-  },
-  {
-    label: 'Symbolic links',
-    categories: ['link', 'broken link'],
-    classify: (store, row) =>
-      fileType(store.modes[row] ?? 0) !== FileType.Symlink
-        ? NONE
-        : hasAttr(store, row, FsAttrs.BrokenLink)
-          ? 1
-          : 0,
-  },
-  {
-    label: 'File capabilities',
-    categories: ['program with extra rights', 'only inside a container'],
-    classify: (store, row) => {
-      const granted = store.capabilities.get(row);
-      return granted === undefined ? NONE : granted.rootUid === 0 ? 0 : 1;
-    },
-  },
-  {
     label: 'SELinux file labels',
     categories: LABEL_CATEGORIES,
     classify: (store, row) => labelCategory(store.labelOf(row)),
-  },
-  {
-    label: 'ACLs and extended attributes',
-    categories: ['extra rights (ACL)', 'folder that hands rights down', 'other attributes'],
-    classify: (store, row) => {
-      const acl = store.acls.get(row);
-      if (acl !== undefined) {
-        return acl.access.length > 0 ? 0 : 1;
-      }
-      return store.xattrs.has(row) ? 2 : NONE;
-    },
-  },
-  {
-    label: 'Sparse files',
-    categories: ['file with holes'],
-    classify: (store, row) => (isSparse(store, row) ? 0 : NONE),
-  },
-  {
-    label: 'Hidden files',
-    categories: ['hidden file', 'hidden folder'],
-    // Only the name makes it hidden, so this doesn't include what is inside a hidden folder.
-    classify: (store, row) =>
-      (store.names[row] ?? '').startsWith('.') ? (isDir(store, row) ? 1 : 0) : NONE,
   },
 ];
 
@@ -177,9 +143,6 @@ function mountsByRoot(store: FsStore, mounts: readonly Mount[]): Map<number, Mou
   return result;
 }
 
-/** Filesystems that live in memory and are gone after a restart. */
-const VOLATILE = ['tmpfs', 'devtmpfs', 'ramfs'];
-
 export const MOUNT_LENSES: readonly MountLens[] = [
   {
     label: 'Filesystem',
@@ -191,44 +154,6 @@ export const MOUNT_LENSES: readonly MountLens[] = [
         categories,
         classify: (current, row) =>
           categories.indexOf(byRoot.get(rootOf(current, row))?.fsType ?? ''),
-      };
-    },
-  },
-  {
-    label: 'Immutable, append-only',
-    create: (store, mounts) => {
-      const byRoot = mountsByRoot(store, mounts);
-      return {
-        label: 'Immutable, append-only',
-        // Image filesystems call every file immutable. Kept apart, so that they don't bury the
-        // few files that someone has locked.
-        categories: ['immutable', 'append-only', 'in a read-only filesystem'],
-        classify: (current, row) => {
-          if (hasAttr(current, row, FsAttrs.Immutable)) {
-            return byRoot.get(rootOf(current, row))?.fsReadOnly === true ? 2 : 0;
-          }
-          return hasAttr(current, row, FsAttrs.AppendOnly) ? 1 : NONE;
-        },
-      };
-    },
-  },
-  {
-    label: 'In memory only',
-    create: (store, mounts) => {
-      const byRoot = mountsByRoot(store, mounts);
-      return {
-        label: 'In memory only',
-        categories: ['shared memory', 'semaphore', 'other file or folder'],
-        classify: (current, row) => {
-          const mount = byRoot.get(rootOf(current, row));
-          if (mount === undefined || !VOLATILE.includes(mount.fsType)) {
-            return NONE;
-          }
-          // POSIX shared memory is nothing but files in this place: shm_open("/x") opens
-          // /dev/shm/x, and sem_open("/x") opens /dev/shm/sem.x (shm_overview(7)).
-          const shared = mount.point === '/dev/shm' && !isDir(current, row);
-          return !shared ? 2 : (current.names[row] ?? '').startsWith('sem.') ? 1 : 0;
-        },
       };
     },
   },

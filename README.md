@@ -11,8 +11,9 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 **Status: M1 to M4 are done: the filesystem, the state of the system, everyone who lives in it and every program that starts, as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
-deleted files show up within a tenth of a second. Fourteen lenses color the city, for example by setuid
-bits, running programs, file capabilities, SELinux labels, broken links or filesystem, and a click shows everything known about a file.
+deleted files show up within a tenth of a second. Five lenses color the city: running programs, files with more rights
+(setuid, capabilities, ACLs, or writable by anyone), file type, SELinux labels and filesystem. A click shows everything
+known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
@@ -27,8 +28,8 @@ Every process belongs to the building of its program, and a click on the buildin
 citadel, and processes whose program has no building, such as those in containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
 server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
 
-The town hall shows who belongs together: control groups (systemd units and apps), sandboxes, users, terminals, shared
-memory and file locks. Processes can be listed by load, safety, user, state or disk use. The safety check says in words what is risky
+The town hall shows who belongs together: control groups (systemd units and apps), sandboxes and users. A process's
+terminal, its locks, and whom it shares memory and pipes with are in its inspector. Processes can be listed by load, safety, user, state or disk use. The safety check says in words what is risky
 about a process, for example full rights without a sandbox, or a program that was replaced while it runs.
 
 A build becomes a storm: the building of each program that starts lights up, and glows green if all went well, and
@@ -37,14 +38,13 @@ that live for 20 milliseconds, and the sensor gives up the right to load them be
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the gates of the citadel show how many
 system calls go through them.
 
-The City gates show the network: every interface is a gate, as tall as its traffic, and behind it stand the addresses, routes,
-rules and neighbors. Doors are the sockets where programs wait for others; a door open to every network is red. Connections,
-the Unix sockets of the desktop (the display, the message bus) with the programs connected to them, and the pipes between
-processes are blocks too.
+The City gates show the network: every interface is a gate, as tall as its traffic, with its addresses and routes; the
+gate of the default route is the main gate and holds the routing rules. The neighbors wait outside. Doors are the sockets
+where programs wait for others; a door open to every network is red. Connections and the Unix sockets of the desktop (the
+display, the message bus) with the programs connected to them are blocks too.
 
-Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. Two lenses point out
-what matters for security: files the policy has no rule for, programs that start a confined domain, container content,
-and files with extra rights. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the citadel
+Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. The SELinux lens
+points out files the policy has no rule for, programs that start a confined domain and container content. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the citadel
 shows what SELinux refused, one building per broken rule, and how many records of each type came.
 
 For now everything is a plain block, on purpose: first all the data, then the beautiful city

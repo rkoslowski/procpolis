@@ -1,36 +1,36 @@
 # City map: where the inventory is seen
 
-Every part of the [inventory](procpolis-inventory.md) has a place in the city
-([ADR 0016](adr/0016-every-fact-has-a-place.md)). This is the plan; [scope.md](scope.md) says which row comes when.
+What has a **place** or changes the **look** of the city ([ADR 0028](adr/0028-fewer-stronger-rows.md)). Everything else
+that is kept is a detail in the inspector. [scope.md](scope.md) has every row, its form and its track.
 
 | Part of the inventory | Where it is | What you see | From |
 | --- | --- | --- | --- |
-| Filesystem and storage | The files: folders are districts, files are buildings | Height is size; lenses color rights, types and filesystems | M1 |
-| SELinux labels, ACLs, extended attributes | The files | Two lenses: labels that matter for security, and files with extra rights or attributes | T1 |
-| Processors, load | Power station | One tower per processor, filled as far as it is busy | M2 |
+| Folders and files | The files: folders are districts, files are buildings | Height is size; a building flashes when it changes | M1 |
+| File types, rights, filesystems, SELinux labels | The files | Five lenses: file type, "more rights or anyone may change it", filesystem, SELinux labels, running programs | M1, T1 |
+| Mounts, disks | A mount starts a district on its own ground; the storage stack under the city: disk, partition, LUKS, btrfs | How full the ground is | M1, R4 |
+| Page cache | The files | Lit windows: files that are in memory | R5 |
+| Processors, load, GPU, energy | Power station | One tower per processor and one for the GPU, filled as far as they are busy; a queue in front of each processor | M2, R4, R5 |
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |
-| Kernel version, configuration, taint, livepatches | Citadel, the keep | The tallest tower; one house per build option next to it | M2 |
-| LSMs, lockdown, Secure Boot, SELinux, hardening | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2 |
+| Kernel version, taint, livepatches | Citadel, the keep | The tallest tower; a mark while the kernel reports errors | M2, R3 |
+| Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
-| System images, boot entries | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
-| Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
+| System calls | Gates in the front of the citadel's wall | Twelve kinds: the wider, the more calls per second. Only with `just sensor-up syscalls` | M4 |
 | Kernel threads | Citadel, the staff | One block for all, with a list | M3 |
-| Audit log | Citadel, the audit office | One building per type of record, as tall as how many came; one that says whether the log is read | T1 |
-| SELinux denials | Citadel, the refusals | One building per broken rule (who asked, for what kind of thing) since the page was opened: red when refused, blue when only noted. Its people are the process that asked last | T1 |
-| Processes whose program isn’t in the city | Guest house | One block each for containers and other folders, for those hidden from us, and for deleted programs | M3 |
-| Cgroups, systemd units, users | Town hall | Plates inside plates like the real hierarchy, one building per group; a click leads to its members | M3 |
-| Namespaces, containers, sandboxes | Town hall | Who shares a sandbox with whom | M3, later |
-| Terminals, shared memory (memfd), file locks | Town hall | One building per terminal, shared piece and locked file; a click leads to the processes | M3 |
-| Rights, state and disk use of processes | The list of inhabitants | Grouped by safety, user, state or disk use. Everything else is in the inspector | M3 |
-| System calls | Gates in the front of the citadel’s wall | Twelve kinds: the wider, the more calls per second; the redder, the larger its share. Only with `just sensor-up syscalls` | M4 |
-| Program starts and exits | The building of the program | It glows blue for a start, green for a good end, red for a failure. A build becomes a storm | M4 |
+| Audit log | Citadel, the audit office | One building per type of record; one that says whether the log is read | T1 |
+| SELinux denials | Citadel, the refusals | One building per broken rule: red when refused, blue when only noted | T1 |
+| System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
+| Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
+| Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, a mark for a crash or an OOM kill; a glow while it reads or writes files | M4, R3, R6 |
+| Processes whose program isn't in the city | Guest house | Blocks for those hidden from us and for deleted programs | M3 |
+| Containers, toolboxes, Flatpak apps, VMs | Compounds | One walled compound each; red when it can reach the host | R2 |
+| Control groups and systemd units, users | Town hall | Plates inside plates like the real hierarchy; failed units red, frozen ones iced; a lens for how well a service is locked in | M3, R3 |
+| Timers and the clock | Town hall, the timetable | One building per timer; the clock green when synchronized | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
-| Interfaces, addresses, routes, rules, neighbors | City gates, east of the guest house | One gate per interface: the taller, the more traffic; green when it works, red when packets fail. Behind them a block for each address, route, rule and neighbor | M5 |
-| Sockets | City gates: doors, connections, local sockets; roads with M6 | A door open to every network is red, one only for this computer green. Connections are as tall as what they carried. The people of a block are the processes that hold it, or, for a local socket, those connected to it | M5 |
-| Pipes | City gates, one block per group of processes that share pipes; roads and tunnels with M6 | Who talks to whom | M5, later |
-| Unit states, D-Bus, journal | Town hall and newspaper | Units, messages, log lines | later |
-| Devices, GPU, storage health | Harbor | One dock per device | later |
+| Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
+| Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients | M5, R3 |
+| Devices | Workshop | One building per device (PCI, USB, input, camera, microphone), appearing and vanishing live; camera and microphone light up while in use | R4 |
+| Pipes, shared memory, traffic between processes | Roads and tunnels between buildings | Who talks to whom | M6 |
 
 A fact without a place in this table still shows up, as a plain building in the quarter "Unsorted".

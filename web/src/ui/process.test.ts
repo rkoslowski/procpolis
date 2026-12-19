@@ -6,7 +6,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { FactStore } from '../store/facts';
 import { FsStore } from '../store/fs-store';
 import { ProcessStore, type Process } from '../store/processes';
-import { columns, dir, file, pass, process } from '../store/testing';
+import { activity, columns, dir, facts, file, pass, process } from '../store/testing';
 import { busiest, formatLoad, inspectProcess, processName, relatives } from './process';
 
 const inspected = (subject: Process, uptime?: number): Map<string, string> => {
@@ -90,5 +90,34 @@ it('leads from a process to its program, its parent and its children', () => {
     [2, 'Program: bash'],
     [personSpot(10), 'Started by: p10'],
     [personSpot(12), 'Child: p12'],
+  ]);
+});
+
+it('leads to whom it shares memory and pipes with, and to the files it locks', () => {
+  const files = new FsStore();
+  files.applyCreates(columns([dir(1, 0, '/srv'), file(2, 1, 1024, 'a.db')]));
+  const processes = new ProcessStore();
+  processes.apply([process(10), process(11), process(12)], null, null, [
+    activity(10, { pipes: [5n], memory: [{ inode: 3n, name: 'frames', size: 4096 }] }),
+    activity(11, { pipes: [5n] }),
+    activity(12, { memory: [{ inode: 3n, name: 'frames', size: 4096 }] }),
+  ]);
+  const known = new FactStore();
+  known.apply([
+    facts('file locks', {
+      '/srv/a.db': { 'locked for writing by': '1010' },
+      '/gone.db': { 'locked for writing by': '1010' }, // not in the city: nowhere to lead
+    }),
+  ]);
+  const shell = processes.byId.get(10);
+  if (shell === undefined) {
+    throw new Error('no process');
+  }
+  expect(
+    relatives(shell, processes, files, known).map(({ id, name, detail }) => [id, name, detail]),
+  ).toEqual([
+    [personSpot(12), 'Shares memory with: p12', '4.0 KiB of memory (frames)'],
+    [personSpot(11), 'Pipe to: p11', '1 pipe'],
+    [2, 'Lock: a.db', '/srv/a.db'],
   ]);
 });

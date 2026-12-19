@@ -54,21 +54,6 @@ export function inspectPlace(place: Place, store: FactStore): [string, string][]
   ];
 }
 
-/** Where to go from a lock: to the file, if the city has it. */
-export function lockedFile({ id, building }: Place, files: FsStore): ListItem[] {
-  const path = building !== null && id.startsWith('file locks/') ? id.slice(11) : '';
-  const file = path === '' ? undefined : files.find(path);
-  return file === undefined
-    ? []
-    : [
-        {
-          id: file,
-          name: `File: ${displayName(building?.name ?? '', 60)}`,
-          detail: displayName(path, 200),
-        },
-      ];
-}
-
 /** Where to go from an entry in the registry: to the file of the program, if the city has it. */
 export function programFile({ key }: Program, files: FsStore): ListItem[] {
   const row = typeof key === 'number' ? files.indexOf(key) : undefined;
