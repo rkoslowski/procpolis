@@ -65,7 +65,7 @@ const SYSTEM: readonly FactGroup[] = [
   facts('security', { lockdown: { value: 'none' }, 'kernel.new': { value: 1 } }),
   facts('security modules', { selinux: { position: 3 } }),
   facts('vulnerabilities', { meltdown: { state: 'Not affected' } }),
-  facts('kernel config', { CFI: { value: 'y' } }),
+  facts('kernel config', { CFI: { value: 'y' }, RUST: { value: 'y' } }),
   facts('kernel', { '': { release: '7.2', taint: 4096 } }),
   facts('modules', { evdi: { size: 8192, taint: 'OE' }, ext4: { size: 4096 } }),
   facts('livepatches', { fix: { state: 'on' } }),
@@ -99,12 +99,14 @@ const SYSTEM: readonly FactGroup[] = [
 ];
 
 describe('planQuarters', () => {
-  it('shows every fact in exactly one building', () => {
+  it('shows every fact in exactly one building, except those of the inspector', () => {
     const shown = buildingsOf(planQuarters(storeWith(...SYSTEM))).flatMap((building) =>
-      building.facts.map(({ group, item, key }) => JSON.stringify([group, item, key])),
+      // Not by key: some buildings name a fact's line after its item (the keep's build options).
+      building.facts.map(({ group, item }) => JSON.stringify([group, item])),
     );
-    const sent = SYSTEM.flatMap((group) =>
-      group.facts.map(({ item, key }) => JSON.stringify([group.name, item, key])),
+    // Locks are shown on the file and on the process (ADR 0028), never as unsorted buildings.
+    const sent = SYSTEM.filter(({ name }) => name !== 'file locks').flatMap((group) =>
+      group.facts.map(({ item }) => JSON.stringify([group.name, item])),
     );
     expect(shown.sort()).toEqual(sent.sort());
   });
@@ -181,6 +183,16 @@ describe('planQuarters', () => {
     expect(find(store, 'modules/evdi').shade).toBe('weak');
     expect(find(store, 'modules/ext4').shade).toBe('plain');
     expect(find(store, 'kernel/').about).toContain('a module from outside of the kernel');
+  });
+
+  it('puts build options that protect into the wall, and the others into the keep', () => {
+    const quarters = planQuarters(storeWith(...SYSTEM));
+    const citadel = quarters.find(({ name }) => name === 'Citadel');
+    const wall = citadel?.sections.find(({ isWall }) => isWall === true)?.buildings ?? [];
+    expect(wall.map(({ id }) => id)).toContain('kernel config/CFI');
+    expect(citadel?.sections.map(({ name }) => name)).not.toContain('Build options');
+    const keep = find(storeWith(...SYSTEM), 'kernel/');
+    expect(keep.facts.find(({ key }) => key === 'RUST')?.value).toBe('y');
   });
 });
 

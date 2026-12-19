@@ -67,9 +67,7 @@ describe('channels in the City gates', () => {
     expect(display.about).toContain('Wayland');
   });
 
-  it('groups pipes by who shares them', () => {
-    const pipes = sections.get('Pipes');
-    expect(only(pipes, 'shell, cat').people).toEqual([2, 3]);
-    expect(only(pipes, 'Inside one program').summary).toBe('1 pipe');
+  it('leaves pipes to the inspector of their processes', () => {
+    expect([...sections.keys()]).toEqual(['Doors', 'Connections', 'Local sockets']);
   });
 });

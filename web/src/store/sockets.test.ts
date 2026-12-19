@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { ProcessStore } from './processes';
-import { formatAddress, holders, isDoor, reachOf, SocketKind, SocketStore } from './sockets';
+import {
+  formatAddress,
+  holders,
+  isDoor,
+  pipePartners,
+  reachOf,
+  SocketKind,
+  SocketStore,
+} from './sockets';
 import { activity, process, socket } from './testing';
 
 describe('sockets', () => {
@@ -46,5 +54,17 @@ describe('sockets', () => {
     const found = holders(processes);
     expect(found.sockets.get(5n)).toEqual([1]);
     expect(found.pipes.get(9n)).toEqual([1, 2]);
+  });
+
+  it('finds who shares pipes with a process, and how many', () => {
+    const processes = new ProcessStore();
+    processes.apply([process(1), process(2), process(3)], null, null, [
+      activity(1, { pipes: [7n, 8n, 9n, 9n] }), // both ends of 9
+      activity(2, { pipes: [7n, 8n] }),
+      activity(3, { pipes: [6n] }),
+    ]);
+    expect([...pipePartners(1, processes)]).toEqual([[2, 2]]);
+    expect([...pipePartners(3, processes)]).toEqual([]);
+    expect([...pipePartners(4, processes)]).toEqual([]);
   });
 });

@@ -147,3 +147,23 @@ export function holders(processes: ProcessStore): Holders {
   }
   return { sockets, pipes };
 }
+
+/** The processes that share at least one pipe with `id`, and how many. */
+export function pipePartners(id: number, processes: ProcessStore): Map<number, number> {
+  const mine = new Set(processes.activity(id)?.pipes ?? []);
+  const partners = new Map<number, number>();
+  if (mine.size === 0) {
+    return partners;
+  }
+  for (const [inode, ids] of holders(processes).pipes) {
+    if (!mine.has(inode)) {
+      continue;
+    }
+    for (const other of new Set(ids)) {
+      if (other !== id) {
+        partners.set(other, (partners.get(other) ?? 0) + 1);
+      }
+    }
+  }
+  return partners;
+}
