@@ -14,7 +14,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |
 | Kernel version, taint, livepatches | Citadel, the keep | The tallest tower; a mark while the kernel reports errors | M2, R3 |
-| Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
+| Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
 | System calls | Gates in the front of the citadel's wall | Twelve kinds: the wider, the more calls per second. Only with `just sensor-up syscalls` | M4 |
 | Kernel threads | Citadel, the staff | One block for all, with a list | M3 |

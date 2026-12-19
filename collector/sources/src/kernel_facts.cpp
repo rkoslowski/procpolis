@@ -1,5 +1,7 @@
 #include "kernel_facts.hpp"
 
+#include "text.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -25,6 +27,32 @@ void add_sysctl(const SystemRoot& root, FactList& facts, std::string_view name) 
     if (const auto number = parse_real(root.read_word("proc/sys/" + path))) {
         facts.number(name, "value", *number);
     }
+}
+
+/// IMA and EVM, from securityfs. Their files belong to root (0440), but the kernel checks nothing
+/// beyond the file mode, so CAP_DAC_READ_SEARCH reads them. IMA's rules (`policy`) would need
+/// CAP_SYS_ADMIN, so whether it also refuses changed files (appraisal) stays unknown.
+void read_integrity(const SystemRoot& root, FactList& facts) {
+    const std::string base = "sys/kernel/security/integrity/";
+    // One fact per file: its number, "readable only by root", or nothing if this kernel lacks it.
+    const auto read_number = [&](std::string_view name, const std::string& path, auto&& describe) {
+        const auto content = root.read(base + path);
+        if (!content) {
+            if (content.error() == std::errc::permission_denied) {
+                facts.text(name, "value", "readable only by root");
+            }
+        } else if (const auto number = parse_real(trim(*content))) {
+            describe(*number);
+        }
+    };
+    read_number("IMA", "ima/runtime_measurements_count", [&](double count) {
+        // The first entry is always the boot itself ("boot_aggregate").
+        facts.text("IMA", "value", count > 1 ? "measures files" : "measures nothing");
+        facts.number("IMA", "measured", count);
+    });
+    read_number("EVM", "evm/evm", [&](double bits) {
+        facts.text("EVM", "value", bits > 0 ? "on" : "off"); // 0: no key loaded, not set up
+    });
 }
 
 /// Whether the firmware checks the boot loader. The variable has four bytes of attributes, then the
@@ -86,6 +114,7 @@ void read_security(const SystemRoot& root, FactList& facts) {
     facts.text("module signatures", "value",
                root.read_word("sys/module/module/parameters/sig_enforce") == "Y" ? "required"
                                                                                  : "not required");
+    read_integrity(root, facts);
     for (const std::string_view name : {
              "kernel.yama.ptrace_scope",   "kernel.randomize_va_space",
              "kernel.kptr_restrict",       "kernel.dmesg_restrict",

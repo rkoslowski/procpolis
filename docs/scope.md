@@ -5,9 +5,9 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 108 | Works end to end |
-| Open | 77 | In one of the tracks R1 to R7, before M6 |
-| Out | 45 | Skipped, with a reason |
+| Done | 109 | Works end to end |
+| Open | 75 | In one of the tracks R1 to R7, before M6 |
+| Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
 **and** fits the city naturally. The column **Form** says how it is seen:
@@ -31,7 +31,7 @@ extended attributes, SELinux denials and the audit log.
 
 | Track | Theme | Open rows |
 | --- | --- | --- |
-| R1 | Security without a new interface: content type and ELF hardening, sudo, signing and IMA, input readers, eBPF programs, XWayland | 9 |
+| R1 | Security without a new interface: content type and ELF hardening, sudo, input readers, eBPF programs, XWayland | 7 |
 | R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
@@ -185,7 +185,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
 | Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
 
-## Security (done 14, open 7, out 4)
+## Security (done 15, open 5, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -205,8 +205,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Kernel lockdown | M2 ride | Look | yes | Citadel, the wall |
 | Hardening sysctls | M2 ride | Look | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
 | Audit subsystem | T1 | Place | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
-| Kernel keyrings | R1 | Detail |  | With module signing: the keys the kernel trusts for modules, if they can be read; no keyrings of users |
-| Module signing and IMA/EVM | R1 | Look |  | Two towers in the citadel wall: modules must be signed (`sig_enforce`), files are measured or checked (IMA) |
+| Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
+| Module signing and IMA/EVM | R1 | Look | yes | Citadel, the wall: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
 | Firewall | R3 | Look |  | Over the read-only D-Bus of firewalld, no new right: zones, open services and ports. A door is red only if it listens to every network and the firewall lets it through. No hit counters |
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |

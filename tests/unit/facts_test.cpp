@@ -133,6 +133,18 @@ TEST_CASE("Protection is reported as it is, without a judgment") {
     system.write("proc/sys/kernel/yama/ptrace_scope", "1\n");
     CHECK(has("kernel.yama.ptrace_scope|value|1"));
 
+    const std::string integrity = "sys/kernel/security/integrity/";
+    CHECK_FALSE(has("IMA|value|measures nothing")); // no securityfs: no tower
+    system.write(integrity + "ima/runtime_measurements_count", "1\n");
+    system.write(integrity + "evm/evm", "0");
+    CHECK(has("IMA|value|measures nothing"));
+    CHECK(has("EVM|value|off"));
+    system.write(integrity + "ima/runtime_measurements_count", "1834\n");
+    system.write(integrity + "evm/evm", "6");
+    CHECK(has("IMA|value|measures files"));
+    CHECK(has("IMA|measured|1834"));
+    CHECK(has("EVM|value|on"));
+
     system.write("sys/kernel/security/lsm", "capability,,yama,bpf");
     CHECK(system.read("security modules") ==
           Lines{"capability|position|1", "yama|position|3", "bpf|position|4"});

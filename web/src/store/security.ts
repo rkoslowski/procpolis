@@ -60,6 +60,16 @@ const SETTINGS = table<Rule>({
       'Whether the kernel refuses modules without a valid signature. A module has all the power of the kernel. Lockdown requires signatures as well.',
     judge: goodIf('required'),
   },
+  IMA: {
+    about:
+      'Integrity measurement: the kernel takes a fingerprint of files before they are used, and can refuse changed ones. It is the base for proving to another machine what ran. Its rules are readable only with the right to administer the system, so whether it refuses files stays unknown. Few desktop systems give it rules.',
+    judge: betterIf('measures files'),
+  },
+  EVM: {
+    about:
+      'Protects the security labels and rights of files with a signature, so they can’t be changed while the system is off. It needs a key that is loaded at boot.',
+    judge: betterIf('on'),
+  },
   'kernel.yama.ptrace_scope': {
     about:
       'Who may look into the memory of a running program. 0: every program of the same user, so a malicious one could read passwords from your browser. 1: only the program that started it, such as a debugger.',
