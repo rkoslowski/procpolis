@@ -259,11 +259,9 @@ TEST_CASE("parse_open_kind tells open files apart") {
 }
 
 TEST_CASE("parse_bpf_program reads kind and ID from fdinfo, or nothing") {
-    const auto program = sources::parse_bpf_program(
-        "pos:\t0\nflags:\t02000002\nprog_type:\t8\nprog_jited:\t1\nprog_id:\t42\n");
-    REQUIRE(program);
-    CHECK(program->kind == 8);
-    CHECK(program->id == 42);
+    CHECK(sources::parse_bpf_program(
+              "pos:\t0\nflags:\t02000002\nprog_type:\t8\nprog_jited:\t1\nprog_id:\t42\n") ==
+          proto::HeldProgram{.id = 42, .kind = 8});
     for (const std::string_view other :
          {"", "prog_type:\t8\n", "prog_id:\t42\n", "prog_type:\tx\nprog_id:\t1\n",
           "prog_type:\t-1\nprog_id:\t1\n", "prog_type 8\nprog_id 1\n",
