@@ -45,6 +45,8 @@ const MAX_OPEN_KINDS = 64;
 
 /** Far above any real number of sockets; a desktop has a few thousand. */
 const MAX_SOCKETS = 1_000_000;
+/** Input devices and eBPF programs of one process. The collector looks at 4096 open files. */
+const MAX_HELD = 4096;
 /** sun_path has 108 bytes. */
 const MAX_SOCKET_PATH = 108;
 
@@ -476,7 +478,9 @@ function readActivities(frame: Frame): Activity[] | null {
       activity.memoryLength() > MAX_MEMORY ||
       activity.openLength() > MAX_OPEN_KINDS ||
       activity.socketsLength() > MAX_SOCKETS ||
-      activity.pipesLength() > MAX_SOCKETS
+      activity.pipesLength() > MAX_SOCKETS ||
+      activity.inputsLength() > MAX_HELD ||
+      activity.bpfProgramsLength() > MAX_HELD
     ) {
       return null;
     }
@@ -515,6 +519,12 @@ function readActivities(frame: Frame): Activity[] | null {
         (_, j) => activity.sockets(j) ?? 0n,
       ),
       pipes: Array.from({ length: activity.pipesLength() }, (_, j) => activity.pipes(j) ?? 0n),
+      inputs: [...(activity.inputsArray() ?? [])],
+      bpfPrograms: Array.from({ length: activity.bpfProgramsLength() }, (_, j) => {
+        const program = activity.bpfPrograms(j);
+        return { id: program?.id() ?? 0, kind: program?.kind() ?? 0 };
+      }),
+      bpfMaps: activity.bpfMaps(),
     };
     const numbers = [result.read ?? 0, result.written ?? 0, result.yielded, result.preempted];
     if (!numbers.every(Number.isFinite)) {

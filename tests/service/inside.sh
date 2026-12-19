@@ -68,6 +68,9 @@ case $1 in
         ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
         city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
         city '^fact "audit" "" "watched" 0' > /dev/null || fail "it doesn't say that it can't read the audit log"
+        # The sensor holds its own programs (BPF_PROG_TYPE_TRACING, 26), and sees that in its fdinfo.
+        city '^held [0-9]+ inputs=[0-9,]* bpf=([0-9]+:[0-9]+,)*[0-9]+:26' > /dev/null ||
+            fail "nobody seems to hold an eBPF program"
         ;;
     without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
 esac

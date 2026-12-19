@@ -246,6 +246,31 @@ TEST_CASE("parse_open_kind tells open files apart") {
     CHECK(sources::parse_memory_name("/memfd:a (deleted) (deleted)") == "a (deleted)");
     CHECK(sources::parse_memory_name("/memfd:").empty());
     CHECK(sources::parse_memory_name("/etc/passwd").empty());
+
+    CHECK(sources::parse_input_device("/dev/input/event12") == 12);
+    for (const std::string_view other :
+         {"/dev/input/event", "/dev/input/mice", "/dev/input/event1x", "/dev/input/event-1",
+          "/dev/input/event99999999999", "x/dev/input/event1"}) {
+        CHECK_FALSE(sources::parse_input_device(other));
+    }
+    CHECK(sources::is_bpf_program("anon_inode:bpf-prog"));
+    CHECK_FALSE(sources::is_bpf_program("anon_inode:bpf-map"));
+    CHECK(sources::is_bpf_map("anon_inode:bpf-map"));
+}
+
+TEST_CASE("parse_bpf_program reads kind and ID from fdinfo, or nothing") {
+    const auto program = sources::parse_bpf_program(
+        "pos:\t0\nflags:\t02000002\nprog_type:\t8\nprog_jited:\t1\nprog_id:\t42\n");
+    REQUIRE(program);
+    CHECK(program->kind == 8);
+    CHECK(program->id == 42);
+    for (const std::string_view other :
+         {"", "prog_type:\t8\n", "prog_id:\t42\n", "prog_type:\tx\nprog_id:\t1\n",
+          "prog_type:\t-1\nprog_id:\t1\n", "prog_type 8\nprog_id 1\n",
+          "prog_type:\t8\nprog_id:\t4294967296\n"}) {
+        CAPTURE(other);
+        CHECK_FALSE(sources::parse_bpf_program(other));
+    }
 }
 
 TEST_CASE("ProcessSource reads what a process has done and has open, until it stops") {
@@ -260,6 +285,15 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     system.link("proc/42/fd/2", "socket:[1]");
     system.link("proc/42/fd/3", "pipe:[9]");
     system.link("proc/42/fd/4", "pipe:[9]"); // both ends
+    system.link("proc/42/fd/5", "/dev/input/event3");
+    system.link("proc/42/fd/6", "/dev/input/event3");
+    system.link("proc/42/fd/7", "/dev/input/event1");
+    system.link("proc/42/fd/8", "anon_inode:bpf-prog");
+    system.write("proc/42/fdinfo/8", "pos:\t0\nprog_type:\t8\nprog_id:\t17\n");
+    system.link("proc/42/fd/9", "anon_inode:bpf-prog"); // the same program again
+    system.write("proc/42/fdinfo/9", "pos:\t0\nprog_type:\t8\nprog_id:\t17\n");
+    system.link("proc/42/fd/10", "anon_inode:bpf-prog"); // gone before its fdinfo was read
+    system.link("proc/42/fd/11", "anon_inode:bpf-map");
     const auto root = system.root();
     sources::ProcessSource source{root};
 
@@ -274,12 +308,15 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     const auto count = [&](proto::OpenKind kind) {
         return activity.open.at(static_cast<std::size_t>(kind));
     };
-    CHECK(count(proto::OpenKind::Device) == 1);
+    CHECK(count(proto::OpenKind::Device) == 4);
     CHECK(count(proto::OpenKind::Socket) == 2);
     CHECK(count(proto::OpenKind::Pipe) == 2);
     CHECK(count(proto::OpenKind::File) == 0);
     CHECK(activity.sockets == std::vector<std::uint64_t>{1, 2});
     CHECK(activity.pipes == std::vector<std::uint64_t>{9});
+    CHECK(activity.inputs == std::vector<std::uint32_t>{1, 3});
+    CHECK(activity.bpf_programs == std::vector<proto::HeldProgram>{{.id = 17, .kind = 8}});
+    CHECK(activity.bpf_maps == 1);
 
     // It does nothing more. One more look says so, and then there is nothing new to say.
     int looks = 0;

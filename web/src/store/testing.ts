@@ -155,6 +155,9 @@ export const activity = (id: number, values: Partial<Activity> = {}): Activity =
   threadNames: '',
   sockets: [],
   pipes: [],
+  inputs: [],
+  bpfPrograms: [],
+  bpfMaps: 0,
   ...values,
 });
 

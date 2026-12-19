@@ -1,6 +1,7 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import type { Refusal } from '../store/denials';
 import type { FactStore } from '../store/facts';
+import { bpfHolders, bpfKind } from '../store/held';
 import { ProcessStore } from '../store/processes';
 import { SocketStore } from '../store/sockets';
 import {
@@ -499,7 +500,12 @@ const blockOf = (id: string, name: string, about: string, people: readonly numbe
     people,
   });
 
-function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarter {
+function citadel(
+  desk: Desk,
+  crowd: Crowd,
+  refusals: readonly Refusal[],
+  processes: ProcessStore,
+): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
@@ -604,6 +610,22 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
             threads,
           ),
         ];
+  // Only those a process holds: the kernel's own list needs CAP_SYS_ADMIN (ADR 0028).
+  const programs = [...bpfHolders(processes)]
+    .sort(([a], [b]) => a - b)
+    .map(([kind, { ids, people }]) =>
+      building({
+        id: `ebpf/${String(kind)}`,
+        name: bpfKind(kind),
+        height: 0.1 + 0.6 * logarithmic(ids.size, 100),
+        shade: 'info',
+        summary: ids.size === 1 ? '1 program' : `${String(ids.size)} programs`,
+        about:
+          'Small programs that a process loaded into the kernel, which checked them first. They run when something happens in the kernel. The people hold them; programs that only the kernel still holds can’t be seen.',
+        facts: [],
+        people,
+      }),
+    );
   const judged = [...wall, ...shields];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
@@ -618,6 +640,7 @@ function citadel(desk: Desk, crowd: Crowd, refusals: readonly Refusal[]): Quarte
       { name: 'Guards', buildings: guards, weight: 15 },
       { name: 'Shields for the processor', buildings: shields },
       { name: 'Repairs', buildings: repairs },
+      { name: 'eBPF programs', buildings: programs },
       { name: 'Staff', buildings: staff, weight: 15 },
       ...auditOffice(desk, refusals),
     ],
@@ -728,7 +751,7 @@ export function planQuarters(
   return [
     (d: Desk) => powerStation(d, processes),
     bellTower,
-    (d: Desk) => citadel(d, crowd, refusals),
+    (d: Desk) => citadel(d, crowd, refusals, processes),
     reservoir,
     weatherStation,
     shipyard,

@@ -422,6 +422,22 @@ table Activity {
   /// is in Frame.sockets; two processes with the same pipe can talk through it (ADR 0025).
   sockets: [ulong];
   pipes: [ulong];
+  /// The input devices it has open: the N of /dev/input/eventN, each once, sorted. Whoever reads a
+  /// keyboard sees everything that is typed. The facts "input devices" say what each one is.
+  inputs: [uint];
+  /// The eBPF programs it holds a descriptor of, from /proc/PID/fdinfo (ADR 0028). Programs that only
+  /// the kernel holds, after attaching them, can't be seen without CAP_SYS_ADMIN.
+  bpf_programs: [BpfProgram];
+  /// How many eBPF maps it holds a descriptor of.
+  bpf_maps: uint;
+}
+
+/// An eBPF program that a process holds.
+struct BpfProgram {
+  /// The kernel's number for it, the same in every process that holds it.
+  id: uint;
+  /// What it is for: the kernel's enum bpf_prog_type (1 a socket filter, 8 a cgroup filter for packets, …).
+  kind: uint;
 }
 
 /// What kind of socket. Values are stable forever.

@@ -85,7 +85,9 @@ std::size_t encoded_size(const ProcessActivity& activity) {
     for (const MemoryFile& file : activity.memory) {
         bytes += kCapabilitiesBytes + file.name.size();
     }
-    return bytes + (activity.sockets.size() + activity.pipes.size()) * sizeof(std::uint64_t);
+    return bytes + (activity.sockets.size() + activity.pipes.size()) * sizeof(std::uint64_t) +
+           activity.inputs.size() * sizeof(std::uint32_t) +
+           activity.bpf_programs.size() * sizeof(proto::HeldProgram);
 }
 
 /// One Socket table with the offsets and lengths of its texts, rounded up.

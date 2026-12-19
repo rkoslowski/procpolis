@@ -85,4 +85,14 @@ struct ProcessTraffic {
 /// The name in "/memfd:name (deleted)", the target for memory without a file.
 [[nodiscard]] std::string_view parse_memory_name(std::string_view target);
 
+/// The 12 in "/dev/input/event12", an input device. Nothing for anything else.
+[[nodiscard]] std::optional<std::uint32_t> parse_input_device(std::string_view target);
+
+/// Whether the target of /proc/PID/fd/* is an eBPF program or map ("anon_inode:bpf-prog").
+[[nodiscard]] bool is_bpf_program(std::string_view target);
+[[nodiscard]] bool is_bpf_map(std::string_view target);
+
+/// /proc/PID/fdinfo/N of an eBPF program: its ID and kind. Nothing if one of them is missing.
+[[nodiscard]] std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text);
+
 } // namespace procpolis::sources

@@ -100,6 +100,24 @@ TEST_CASE("Sensors get a name, a unit and a limit") {
                 "spd5118 temp1|temperature|-5", "spd5118 #2 fan1|speed|1984"});
 }
 
+TEST_CASE("Input devices are named, and udev says what they are") {
+    const FakeSystem system;
+    system.write("sys/class/input/event3/device/name", "A keyboard\n");
+    system.write("sys/class/input/event3/dev", "13:67\n");
+    system.write("run/udev/data/c13:67", "E:ID_INPUT=1\nE:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=1\n");
+    system.write("sys/class/input/event4/device/name", "A mouse\n");
+    system.write("sys/class/input/event4/dev", "13:68\n");
+    system.write("run/udev/data/c13:68", "E:ID_INPUT_MOUSE=1\n");
+    system.write("sys/class/input/event5/device/name", "No udev\n");
+    system.write("sys/class/input/event5/dev", "13:69\n");
+    system.write("sys/class/input/mouse0/dev", "13:32\n");
+    CHECK(system.read("input devices") == Lines{"event3|name|A keyboard", "event3|kind|keyboard",
+                                                "event4|name|A mouse", "event4|kind|mouse",
+                                                "event5|name|No udev"});
+    CHECK(sources::parse_input_kind("E:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=0\n") == "buttons");
+    CHECK(sources::parse_input_kind("").empty());
+}
+
 TEST_CASE("The battery is described without what identifies it") {
     const FakeSystem system;
     system.write(

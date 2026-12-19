@@ -189,6 +189,8 @@ export function townHall(
 ): Quarter {
   // Locks are told on the file and the process (ADR 0028); taken here, so they don't end up unsorted.
   lockedFiles(desk.store).forEach((path) => desk.take('file locks', path));
+  // Shown on the processes that read them, until the workshop has the devices (R4).
+  desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
   const groups = controlGroups(desk, processes);
   const boxes = findSandboxes(processes).flatMap(sandbox);
   const count = desk.store.items(GROUPS).length;

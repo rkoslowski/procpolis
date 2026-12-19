@@ -35,5 +35,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (parse_memory_name(text).size() > size) {
         std::abort();
     }
+    (void)parse_input_device(text);
+    (void)parse_bpf_program(text);
     return 0;
 }

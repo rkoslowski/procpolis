@@ -76,7 +76,8 @@ export function inspectRights(
   facts: FactStore,
   displays: readonly Display[] = [],
 ): [string, string][] {
-  const { standing, reasons } = checkProcess(process, facts, displays);
+  const activity = processes.activity(process.id);
+  const { standing, reasons } = checkProcess(process, facts, { activity, displays });
   const result: [string, string][] = [];
   if (!(process.flags & ProcessFlags.KernelThread)) {
     result.push(['Safety', [`${STANDINGS[standing]}.`, ...reasons].join(' ')]);

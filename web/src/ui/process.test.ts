@@ -122,3 +122,26 @@ it('leads to whom it shares memory and pipes with, and to the files it locks', (
     [2, 'Lock: a.db', '/srv/a.db'],
   ]);
 });
+
+it('says which input devices and eBPF programs a process holds', () => {
+  const processes = new ProcessStore();
+  processes.apply([process(1)], null, null, [
+    activity(1, {
+      inputs: [3, 9],
+      bpfPrograms: [
+        { id: 7, kind: 8 },
+        { id: 9, kind: 8 },
+      ],
+      bpfMaps: 1,
+    }),
+  ]);
+  const known = new FactStore();
+  known.apply([facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } })]);
+  const subject = processes.byId.get(1);
+  if (subject === undefined) {
+    throw new Error('no process');
+  }
+  const lines = new Map(inspectProcess(subject, processes, known, new SocketStore()));
+  expect(lines.get('Reads input from')).toBe('A keyboard (keyboard), event9');
+  expect(lines.get('eBPF')).toBe('2 programs: filters the packets of a control group. 1 map');
+});

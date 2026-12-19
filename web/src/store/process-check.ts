@@ -1,7 +1,8 @@
 import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
 import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
 import type { FactStore } from './facts';
-import type { Process } from './processes';
+import { inputsOf, isDesktop } from './held';
+import type { Activity, Process } from './processes';
 import type { Display } from './sockets';
 import { domainOf, isBounded, isConfined, strongRights, type Rights } from './rights';
 
@@ -58,17 +59,29 @@ function suspicions({ exe, flags, tracer }: Process): string[] {
   return result;
 }
 
-/** Judges one process. `displays` are those it shows windows on (see displaysOf). */
+/** What else is known about a process: its activity, and the displays it uses (see displaysOf). */
+export interface Seen {
+  readonly activity?: Activity | undefined;
+  readonly displays?: readonly Display[];
+}
+
+/** Judges one process. */
 export function checkProcess(
   process: Process,
   facts: FactStore,
-  displays: readonly Display[] = [],
+  { activity, displays = [] }: Seen = {},
 ): Verdict {
   const { flags, rights } = process;
   if (flags & ProcessFlags.KernelThread) {
     return { standing: Standing.Unknown, reasons: ['It is a part of the kernel.'] };
   }
   const weak = suspicions(process);
+  const keyboards = inputsOf(activity, facts).filter(({ kind }) => kind === 'keyboard');
+  if (keyboards.length > 0 && !isDesktop(process)) {
+    weak.push(
+      'It reads a keyboard directly, so it sees everything typed, passwords too. Normally only the desktop does that; tools that remap keys do it as well.',
+    );
+  }
   if (rights === null) {
     weak.push('Its rights could not be read.');
     return { standing: weak.length > 1 ? Standing.Weak : Standing.Unknown, reasons: weak };

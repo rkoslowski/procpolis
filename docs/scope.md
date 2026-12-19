@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 110 | Works end to end |
-| Open | 74 | In one of the tracks R1 to R7, before M6 |
+| Done | 113 | Works end to end |
+| Open | 71 | In one of the tracks R1 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -31,7 +31,7 @@ extended attributes, SELinux denials and the audit log.
 
 | Track | Theme | Open rows |
 | --- | --- | --- |
-| R1 | Security without a new interface: content type and ELF hardening, sudo, input readers, eBPF programs | 6 |
+| R1 | Security without a new interface: content type and ELF hardening, sudo | 3 |
 | R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
@@ -185,7 +185,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
 | Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
 
-## Security (done 15, open 5, out 5)
+## Security (done 17, open 3, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -211,9 +211,9 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
-| Input device readers | R1 | Detail |  | Inspector and safety check: who reads the keyboard (fd links) |
+| Input device readers | R1 | Detail | yes | The inspector of a process names the input devices it has open (fd links; name from sysfs, kind from udev's database); the safety check worries about a keyboard read by anything but the desktop |
 | Secret service | Out |  |  | Privacy, little value |
-| Loaded eBPF programs | R1 | Detail |  | Through the fds that processes hold: in the inspector of the process, and a list in the citadel. The full list needs `CAP_SYS_ADMIN`, declined |
+| Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and one building per kind in the citadel with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
 
 ## Networking (done 9, open 4, out 8)
 
@@ -260,7 +260,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (done 10, open 5, out 5)
+## Kernel internals (done 11, open 4, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -275,7 +275,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Scheduler | R5 | Look |  | With Run queue per CPU |
 | Timers | Out |  |  | Abstract, and a long list only root can read (ADR 0028) |
 | Kernel symbols | Out |  |  | Security-sensitive addresses, no visual |
-| Loaded eBPF programs and maps | R1 | Detail |  | With Loaded eBPF programs |
+| Loaded eBPF programs and maps | R1 | Detail | yes | With Loaded eBPF programs; maps as a count per process |
 | Tracing infrastructure | Out |  |  | A list of tracepoints; meta, not system state |
 | sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
 | Kernel log | R3 | Look |  | Through the journal (`dmesg_restrict` is 1 on Fedora): warnings and errors as a mark on the keep |

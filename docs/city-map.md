@@ -16,6 +16,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Kernel version, taint, livepatches | Citadel, the keep | The tallest tower; a mark while the kernel reports errors | M2, R3 |
 | Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
+| eBPF programs that processes hold | Citadel, inside the wall | One house per kind of program, its holders as people | R1 |
 | System calls | Gates in the front of the citadel's wall | Twelve kinds: the wider, the more calls per second. Only with `just sensor-up syscalls` | M4 |
 | Kernel threads | Citadel, the staff | One block for all, with a list | M3 |
 | Audit log | Citadel, the audit office | One building per type of record; one that says whether the log is read | T1 |

@@ -6,6 +6,7 @@ import { sandboxId, systemNamespaces, unitName } from '../store/groups';
 import { findSharedMemory } from '../store/life';
 import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
+import { bpfKind, inputsOf } from '../store/held';
 import { displaysOf, pipePartners, type SocketStore } from '../store/sockets';
 import { personSpot } from '../layout/people';
 import { inspectActivity } from './activity';
@@ -228,6 +229,29 @@ export function inspectProcess(
   const displays = displaysOf(id, sockets, processes);
   if (displays.length > 0) {
     result.push(['Windows', `on the display, through ${displays.join(' and ')}`]);
+  }
+  const activity = processes.activity(id);
+  const inputs = inputsOf(activity, facts).map(
+    ({ name, kind }) => displayName(name, 80) + (kind === '' ? '' : ` (${kind})`),
+  );
+  if (inputs.length > 0) {
+    result.push(['Reads input from', inputs.join(', ')]);
+  }
+  const programs = activity?.bpfPrograms ?? [];
+  if (programs.length > 0 || (activity?.bpfMaps ?? 0) > 0) {
+    const kinds = [...new Set(programs.map(({ kind }) => bpfKind(kind)))];
+    const maps = activity?.bpfMaps ?? 0;
+    result.push([
+      'eBPF',
+      [
+        programs.length === 0
+          ? ''
+          : `${programs.length === 1 ? '1 program' : `${formatCount(programs.length)} programs`}: ${kinds.join('; ')}`,
+        maps === 0 ? '' : maps === 1 ? '1 map' : `${formatCount(maps)} maps`,
+      ]
+        .filter((part) => part !== '')
+        .join('. '),
+    ]);
   }
   const uptime = facts.number('load', '', 'uptime');
   if (uptime !== null) {

@@ -334,6 +334,33 @@ void parse_modules(std::string_view text, FactList& facts) {
     });
 }
 
+std::string_view parse_input_kind(std::string_view udev) {
+    // The first that applies: a keyboard has keys, too, and some mice have a keyboard part.
+    static constexpr auto kKinds = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"E:ID_INPUT_KEYBOARD=1", "keyboard"},
+        {"E:ID_INPUT_MOUSE=1", "mouse"},
+        {"E:ID_INPUT_TOUCHPAD=1", "touchpad"},
+        {"E:ID_INPUT_TOUCHSCREEN=1", "touchscreen"},
+        {"E:ID_INPUT_TABLET=1", "tablet"},
+        {"E:ID_INPUT_JOYSTICK=1", "joystick"},
+        {"E:ID_INPUT_SWITCH=1", "switch"},
+        {"E:ID_INPUT_ACCELEROMETER=1", "motion sensor"},
+        {"E:ID_INPUT_KEY=1", "buttons"},
+        {"E:ID_INPUT=1", "other"},
+    });
+    std::string_view found;
+    std::size_t best = kKinds.size();
+    each_line(udev, [&](std::string_view line) {
+        for (std::size_t i = 0; i < best; ++i) {
+            if (trim(line) == kKinds[i].first) {
+                best = i;
+                found = kKinds[i].second;
+            }
+        }
+    });
+    return found;
+}
+
 void parse_kernel_config(std::string_view text, FactList& facts) {
     static constexpr auto kOptions = std::to_array<std::string_view>({
         "BPF_LSM",

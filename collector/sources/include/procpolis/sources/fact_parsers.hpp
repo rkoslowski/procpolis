@@ -93,6 +93,10 @@ struct FileLock {
 };
 [[nodiscard]] std::optional<FileLock> parse_lock(std::string_view line);
 
+/// What an input device is, from udev's database (/run/udev/data/c13:N): keyboard, mouse, … Empty
+/// if udev says nothing, as in a container without it.
+[[nodiscard]] std::string_view parse_input_kind(std::string_view udev);
+
 /// A number that may have a sign and a fraction, such as "-12.34". Never infinite, never NaN.
 [[nodiscard]] std::optional<double> parse_real(std::string_view text);
 

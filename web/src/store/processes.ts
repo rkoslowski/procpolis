@@ -75,6 +75,11 @@ export interface Activity {
   /** Inodes of the sockets and pipes it has open: see store/sockets.ts. */
   readonly sockets: readonly bigint[];
   readonly pipes: readonly bigint[];
+  /** The N of each /dev/input/eventN it has open; the facts "input devices" say what it is. */
+  readonly inputs: readonly number[];
+  /** eBPF programs it holds: the kernel's ID and its bpf_prog_type. */
+  readonly bpfPrograms: readonly { readonly id: number; readonly kind: number }[];
+  readonly bpfMaps: number;
 }
 
 /** How fast something went between the last two looks at it, per second. */
