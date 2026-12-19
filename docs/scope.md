@@ -5,338 +5,337 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Milestones | 104 | In M1 to M5, as a headline item or as a ride-along |
-| Tracks | 108 | In one of seven tracks after M5 (T1 to T7), and before M6 |
-| Out | 18 | Skipped, with a reason |
+| Done | 108 | Works end to end |
+| Open | 77 | In one of the tracks R1 to R7, before M6 |
+| Out | 45 | Skipped, with a reason |
 
-**Milestones, in order.** All data is collected before anything is published or polished (decided
-2026-12-15; the public replay was part of M2 before):
+**The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
+**and** fits the city naturally. The column **Form** says how it is seen:
 
-| Milestone | Content |
+| Form | Meaning |
 | --- | --- |
-| M1 | Live skyline: the filesystem, updated live, recordable |
-| M2 | Vitals and citadel: system health, kernel and security facts |
-| M3 | Inhabitants: processes, credentials, cgroups, namespaces; the privileged sensor |
-| M4 | Build storm: program starts and exits live through eBPF |
-| M5 | Traffic: interfaces, sockets, pipes |
-| T1 to T7 | The seven tracks below: all other data |
+| Place | A building, district, ground or light of its own |
+| Look | Changes how buildings look: height, color, a mark, a lens |
+| Detail | Only in the inspector, when you click or hover |
+
+**Order.** All data is collected before anything is published or polished (decided 2026-12-15, ADR 0023):
+
+| Step | Content |
+| --- | --- |
+| M1 to M5 | Done: the filesystem, the vitals and the citadel, the inhabitants, the build storm, the City gates |
+| R1 to R7 | The tracks below: the rest of the data |
 | M6, last | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
 
-**Ride-alongs** are rows that reuse an interface a milestone already parses (`statx`,
-`/proc/PID/status`, sysfs files). Each costs about 15 to 30 minutes: a parser field, a schema
-column or Facts key, and at most a lens. Each milestone has a fixed ride-along time box (M1 2 h,
-M2 5 h, M3 8 h, M5 2 h). Ride-alongs are done in the order listed in the plan; whatever doesn't fit
-moves to its track.
+**Tracks**, in this order. They replace the tracks T1 to T7 of the first plan; T1 delivered SELinux file labels, ACLs,
+extended attributes, SELinux denials and the audit log.
 
-**Later tracks**, in the recommended order:
-
-| Track | Theme | Rows |
+| Track | Theme | Open rows |
 | --- | --- | --- |
-| T1 | Security and audit (leads to the attack-chain video) | 15 |
-| T2 | Containers and compounds | 13 |
-| T3 | systemd, D-Bus and the journal | 25 |
-| T4 | eBPF deep | 13 |
-| T5 | Memory underground | 9 |
-| T6 | Network deep and media | 14 |
-| T7 | Hardware and terrain | 19 |
+| R1 | Security without a new interface: content type and ELF hardening, sudo, signing and IMA, input readers, eBPF programs, XWayland | 9 |
+| R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
+| R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
+| R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
+| R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
+| R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
 
-Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`),
-a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
+Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
+`Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (v1 19, later 8, out 0)
+## Filesystem and storage (done 20, open 6, out 1)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Directory tree | M1 | yes | |
-| File metadata | M1 | yes | Inspector |
-| File types | M1 | yes | |
-| Content type | T1 | | With ELF hardening |
-| ELF hardening | T1 | | |
-| Hard links | M1 | yes | Identity is the inode; extra names are rendered after v1 |
-| Symlinks | M1 ride | yes | Target and broken-link flag, as of the last look at the link |
-| setuid / setgid / sticky | M1 | yes | |
-| World-writable files and dirs | M1 | yes | |
-| File capabilities | M1 ride | yes | Executables only; without the x bit they have no effect |
-| ACLs | T1 | yes | Inspector in words, and a lens; ADR 0026 |
-| Extended attributes | T1 | yes | Names only, never values: they can hold download addresses |
-| Immutable / append-only flags | M1 ride | yes | From `statx`. Image filesystems flag every file, so those are kept apart |
-| Sparse files | M1 ride | yes | Allocated blocks vs size, from `statx`; where the holes are is not shown |
-| Mount tree | M1 | yes | Live, but a root is not scanned again when something is mounted in it |
-| Filesystem types | M1 | yes | |
-| Disk usage | M1 ride | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang |
-| Block devices | T7 | | |
-| btrfs subvolumes and snapshots | T7 | | |
-| ostree / composefs deployments | M2 | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
-| Page cache residency | T5 | | "Lit windows" |
-| File change events | M1 | yes | inotify; fanotify after v1 |
-| Live file I/O | T4 | | |
-| File locks | M3 ride | yes | Town hall: each locked file and who holds or waits for it; also on the file and the process |
-| Swap | M2 ride | yes | Reservoir |
-| Volatile dirs | M1 ride | yes | tmpfs from mountinfo |
-| Hidden files and dirs | M1 ride | yes | A lens, no collector work |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Directory tree | M1 | Place | yes | The districts |
+| File metadata | M1 | Look | yes | Size is the height; the rest in the inspector |
+| File types | M1 | Look | yes | A lens; a shape per type with M6 |
+| Content type | R1 | Look |  | What a file is, from its first bytes; with ELF hardening |
+| ELF hardening | R1 | Detail |  | Programs and libraries only, no lens: nearly all pass on Fedora. Linked libraries with Shared libraries |
+| Hard links | M1 | Detail | yes | Identity is the inode; the link count in the inspector. No lens, no extra buildings (ADR 0028) |
+| Symlinks | M1 ride | Detail | yes | Target and broken-link flag in the inspector, as of the last look at the link; no lens (ADR 0028) |
+| setuid / setgid / sticky | M1 | Look | yes | One lens "more rights, or anyone may change it", with world-writable, file capabilities and ACLs |
+| World-writable files and dirs | M1 | Look | yes | In the lens of setuid / setgid / sticky |
+| File capabilities | M1 ride | Look | yes | In the lens of setuid / setgid / sticky; executables only, without the x bit they have no effect |
+| ACLs | T1 | Detail | yes | Inspector in words, and part of the rights lens; ADR 0026 |
+| Extended attributes | T1 | Detail | yes | Names only, never values: they can hold download addresses |
+| Immutable / append-only flags | M1 ride | Detail | yes | From `statx`, in the inspector; no lens: every file of an image has them (ADR 0028) |
+| Sparse files | M1 ride | Detail | yes | Allocated blocks vs size in the inspector; no lens (ADR 0028) |
+| Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
+| Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
+| Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
+| Block devices | R4 | Place |  | The storage stack under the city: disk, partition, LUKS, btrfs |
+| btrfs subvolumes and snapshots | R4 | Place |  | In the storage stack: only mounted subvolumes (mountinfo, no root); no list of snapshots |
+| ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
+| Page cache residency | R5 | Look |  | Lit windows, from a slow `cachestat` sweep over all files (about once a minute). Not "where you look": the sensor takes no input (ADR 0018) |
+| File change events | M1 | Look | yes | inotify; fanotify after v1 |
+| Live file I/O | R6 | Look |  | eBPF: a building glows while a process reads or writes it |
+| File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
+| Swap | M2 ride | Place | yes | Reservoir |
+| Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
+| Hidden files and dirs | Out |  |  | The name says it; the lens is gone (ADR 0028) |
 
-## Processes, threads and scheduling (v1 20, later 5, out 1)
+## Processes, threads and scheduling (done 20, open 4, out 2)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Process list | M3 | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023) |
-| Process tree | M3 | yes | Parent and children in the inspector; a click goes there |
-| Threads | M3 | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
-| Command line, cwd, root | M3 | yes | Command lines are redacted in public recordings |
-| Environment | Out | | Privacy; already excluded in the inventory |
-| State | M3 | yes | |
-| Zombies and orphans | M3 ride | yes | A color of their own. Orphans are those whose session has lost its first process |
-| Sessions, process groups, TTY | M3 ride | yes | Town hall, one building per terminal; session in the inspector. The process group is sent but not shown |
-| Credentials | M3 ride | yes | Inspector: user, groups, and who started it if that differs |
-| CPU usage | M3 | yes | List and inspector; twice a second |
-| Current CPU and affinity | M3 ride | yes | Inspector; a processor in the power station lists who ran there last |
-| Scheduling class and priority | T4 | | Including sched_ext |
-| Context switches | M3 ride | yes | Of the first thread, as the kernel counts them per thread |
-| Wait channel | T4 | | |
-| I/O counters | M3 ride | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
-| OOM score | M3 ride | yes | Inspector: how many would be ended before it |
-| Kernel threads | M3 | yes | Citadel staff |
-| ptrace relations | M3 ride | yes | Inspector, with a link to the debugger; part of the safety check |
-| seccomp and NoNewPrivs | M3 ride | yes | Inspector and safety check |
-| Lifecycle events live | M4 | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
-| Exit codes and crashes | M4 | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in T3 |
-| Signals | T4 | | |
-| Syscalls live | M4 | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process in T4 |
-| Delay accounting | T4 | | |
-| Run queue per CPU | T4 | | |
-| Deleted executables | M3 ride | yes | A square of their own in the guest house |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Process list | M3 | Place | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023) |
+| Process tree | M3 | Detail | yes | Parent and children in the inspector; a click goes there |
+| Threads | M3 | Detail | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
+| Command line, cwd, root | M3 | Detail | yes | Command lines are redacted in public recordings |
+| Environment | Out |  |  | Privacy; already excluded in the inventory |
+| State | M3 | Look | yes | Grouping in the list of inhabitants; a color of the figures with M6 |
+| Zombies and orphans | M3 ride | Look | yes | A color of their own. Orphans are those whose session has lost its first process |
+| Sessions, process groups, TTY | M3 ride | Detail | yes | Session and terminal in the inspector; the terminal buildings of the town hall are gone (ADR 0028). The process group is sent but not shown |
+| Credentials | M3 ride | Detail | yes | Inspector: user, groups, and who started it if that differs |
+| CPU usage | M3 | Look | yes | List and inspector; twice a second |
+| Current CPU and affinity | M3 ride | Detail | yes | Inspector; a processor in the power station lists who ran there last |
+| Scheduling class and priority | R5 | Detail |  | nice, real-time, idle, sched_ext; from `stat` and `/proc/PID/sched` |
+| Context switches | M3 ride | Detail | yes | Of the first thread, as the kernel counts them per thread |
+| Wait channel | Out |  |  | A kernel function name: the state says what matters, and the stack needs root (ADR 0028) |
+| I/O counters | M3 ride | Look | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
+| OOM score | M3 ride | Detail | yes | Inspector: how many would be ended before it |
+| Kernel threads | M3 | Place | yes | Citadel staff |
+| ptrace relations | M3 ride | Detail | yes | Inspector, with a link to the debugger; part of the safety check |
+| seccomp and NoNewPrivs | M3 ride | Detail | yes | Inspector and safety check |
+| Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
+| Exit codes and crashes | M4 | Look | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
+| Signals | R6 | Detail |  | eBPF: the last signals a process got, and from whom; no masks |
+| Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
+| Delay accounting | R5 | Detail |  | With Run queue per CPU: time waited for a processor, from `/proc/PID/schedstat`; no taskstats, no root |
+| Run queue per CPU | R5 | Look |  | A queue in front of each processor in the power station (`/proc/schedstat`) |
+| Deleted executables | M3 ride | Place | yes | A square of their own in the guest house |
 
-## Memory (v1 8, later 10, out 2)
+## Memory (done 8, open 7, out 5)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| System totals | M2 ride | yes | Reservoir: how much is used for what |
-| Per-process usage | M3 ride | yes | RSS, in the list and the inspector; PSS later |
-| Memory map | T5 | | |
-| Shared libraries | T5 | | Shared-library tunnels |
-| Region details | T5 | | |
-| Writable and executable regions | T5 | | |
-| memfd and anonymous files | M3 ride | yes | Counted per process, from the links in `/proc/PID/fd` |
-| Virtual to physical mapping | T5 | | |
-| Physical page map | T5 | | |
-| Buddy allocator | T5 | | |
-| Zones and NUMA nodes | Out | | One NUMA node on the target machine |
-| Slab caches | T5 | | |
-| Huge pages and THP | M2 ride | yes | Reservoir; the mode is at the keep |
-| KSM | Out | | Normally inactive on Fedora desktops |
-| Paging activity | M2 ride | yes | Reservoir, the pumps |
-| Page faults live | T4 | | |
-| zram and swap | M2 ride | yes | Reservoir: stored, compressed, and the memory it takes |
-| Memory pressure | M2 ride | yes | Power station, the control room |
-| OOM kills | T4 | | |
-| Kernel memory | M2 ride | yes | Reservoir, one tank |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| System totals | M2 ride | Place | yes | Reservoir: how much is used for what |
+| Per-process usage | M3 ride | Look | yes | RSS, in the list and the inspector; PSS stays out (255 ms per pass) |
+| Memory map | R5 | Detail |  | A summary per process: code, heap, stack, mapped files; not every region |
+| Shared libraries | R5 | Look |  | The lens "Running programs" also lights libraries in use; who uses them in the inspector; tunnels with M6 |
+| Region details | Out |  |  | Too deep; the memory map summary says enough (ADR 0028) |
+| Writable and executable regions | R5 | Detail |  | Inspector and safety check, from the same maps |
+| memfd and anonymous files | M3 ride | Detail | yes | Counted per process, from the links in `/proc/PID/fd` |
+| Virtual to physical mapping | Out |  |  | Root, large, abstract (ADR 0028) |
+| Physical page map | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
+| Buddy allocator | R5 | Detail |  | On the tank of free memory: free blocks by size |
+| Zones and NUMA nodes | Out |  |  | One NUMA node on the target machine |
+| Slab caches | R5 | Detail |  | On the kernel-memory tank: the largest caches; `slabinfo` with `CAP_DAC_READ_SEARCH` |
+| Huge pages and THP | M2 ride | Place | yes | Reservoir; the mode is at the keep |
+| KSM | Out |  |  | Normally inactive on Fedora desktops |
+| Paging activity | M2 ride | Place | yes | Reservoir, the pumps |
+| Page faults live | R5 | Detail |  | Minor and major faults per process from `/proc/PID/stat`, instead of eBPF |
+| zram and swap | M2 ride | Place | yes | Reservoir: stored, compressed, and the memory it takes |
+| Memory pressure | M2 ride | Look | yes | Power station, the control room |
+| OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
+| Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (v1 3, later 11, out 4)
+## systemd, services and boot (done 3, open 12, out 3)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Units | T3 | | |
-| Unit states | T3 | | |
-| Dependency graph | T3 | | |
-| Unit to process mapping | M3 | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
-| Socket activation | T3 | | |
-| Timers | T3 | | |
-| User instance | T3 | | |
-| Service sandboxing | T3 | | |
-| Security exposure score | T3 | | |
-| Drop-ins and generators | Out | | Configuration archaeology with no visual form |
-| Podman Quadlets | T2 | | |
-| logind sessions, seats, users | T3 | | |
-| Other systemd daemons | Out | | Covered by their own rows (DNS, journal, hotplug, OOM) |
-| Boot timeline | T3 | | |
-| Boot entries and kernel cmdline | M2 ride | yes | Shipyard; the command line is at the keep |
-| Secure Boot state | M2 ride | yes | Citadel, the wall. Explained and judged, like all protections |
-| TPM measured boot | Out | | Root-only hashes with no visual meaning |
-| initramfs | Out | | An offline archive, not live state |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Units | R3 | Place |  | Services and scopes are the town hall buildings (their control groups), then with the facts of systemd over D-Bus; targets, mounts and devices get none |
+| Unit states | R3 | Look |  | Failed units red, starting ones blinking |
+| Dependency graph | R3 | Detail |  | Needs, wanted by, starts after, clickable; no graph drawn |
+| Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
+| Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
+| Timers | R3 | Place |  | The timetable in the town hall, with Scheduled jobs and the clock |
+| User instance | R3 | Place |  | What the control groups show; the user bus can be reached by neither the sensor nor the server |
+| Service sandboxing | R3 | Detail |  | Inspector and safety check |
+| Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
+| Drop-ins and generators | R3 | Detail |  | Moved from Out (ADR 0028): where a unit is defined and what changes it, `/usr` or `/etc` |
+| Podman Quadlets | R2 | Detail |  | On the compound: declared as unit X |
+| logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
+| Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
+| Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
+| Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
+| Secure Boot state | M2 ride | Look | yes | Citadel, the wall. Explained and judged, like all protections |
+| TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
+| initramfs | Out |  |  | An offline archive, not live state |
 
-## cgroups and resource control (v1 7, later 4, out 0)
+## cgroups and resource control (done 7, open 3, out 1)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Hierarchy | M3 ride | yes | Town hall, plates inside plates |
-| Membership | M3 ride | yes | A click on a group lists its processes, and the other way round |
-| CPU | M3 ride | yes | Color of the building |
-| Memory | M3 ride | yes | Height of the building, and the limit |
-| I/O | M3 ride | yes | Inspector |
-| PIDs | M3 ride | yes | Inspector, with the limit |
-| Pressure (PSI) | M3 ride | yes | Inspector |
-| cpuset | T2 | | |
-| Freezer | T2 | | |
-| Device access | T2 | | |
-| Attached cgroup BPF programs | T2 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Hierarchy | M3 ride | Place | yes | Town hall, plates inside plates |
+| Membership | M3 ride | Detail | yes | A click on a group lists its processes, and the other way round |
+| CPU | M3 ride | Look | yes | Color of the building |
+| Memory | M3 ride | Look | yes | Height of the building, and the limit |
+| I/O | M3 ride | Detail | yes | Inspector |
+| PIDs | M3 ride | Detail | yes | Inspector, with the limit |
+| Pressure (PSI) | M3 ride | Detail | yes | Inspector |
+| cpuset | R3 | Detail |  | Only when a group may not use every core |
+| Freezer | R3 | Look |  | A frozen group looks iced (`cgroup.events`) |
+| Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
+| Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
-## Namespaces and containers (v1 4, later 7, out 0)
+## Namespaces and containers (done 4, open 7, out 0)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Namespace types | M3 ride | yes | All eight, in the inspector of a process |
-| Namespace groups | M3 ride | yes | Town hall, the sandboxes: who shares one with whom |
-| User namespace mappings | M3 ride | yes | Inspector: who root in there really is |
-| Podman containers | T2 | | |
-| Image layers | T2 | | |
-| toolbox / distrobox | T2 | | |
-| Flatpak sandboxes | T2 | | |
-| Container networking | T2 | | |
-| chroot and pivot_root | M3 ride | yes | Inspector, if the root differs from `/` |
-| Virtual machines | T2 | | |
-| Escape surface | T2 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Namespace types | M3 ride | Detail | yes | All eight, in the inspector of a process |
+| Namespace groups | M3 ride | Place | yes | Town hall, the sandboxes: who shares one with whom. They become compounds in R2 |
+| User namespace mappings | M3 ride | Detail | yes | Inspector: who root in there really is |
+| Podman containers | R2 | Place |  | A compound: name, image, state; from the control group, the command line of `conmon` and the state files of Podman, no API |
+| Image layers | R2 | Detail |  | On the compound: image, layers, where writes go |
+| toolbox / distrobox | R2 | Place |  | A compound marked "shares your home" |
+| Flatpak sandboxes | R2 | Place |  | A compound per app; its permissions in the inspector and the safety check |
+| Container networking | R2 | Detail |  | On the compound: pasta, bridge, own interfaces |
+| chroot and pivot_root | M3 ride | Detail | yes | Inspector, if the root differs from `/` |
+| Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
+| Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
 
-## Security (v1 11, later 12, out 2)
+## Security (done 14, open 7, out 4)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Users and groups | M3 ride | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
-| Current and past logins | T3 | | |
-| Password hash algorithms | Out | | Reads `/etc/shadow` as root for almost nothing to show |
-| sudo and polkit rules | T1 | | |
-| Process credentials | M3 ride | yes | See Credentials |
-| Process capabilities | M3 ride | yes | All five sets in the inspector; the safety check judges them |
-| SELinux mode and policy | M2 ride | yes | Mode in v1; policy and booleans in T1 |
-| SELinux process domains | M3 ride | yes | Inspector and safety check |
-| SELinux file labels | T1 | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
-| SELinux denials live | T1 | yes | Citadel, the refusals: one building per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
-| seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along. The dump needs `CAP_SYS_ADMIN`, which the user declined on 2026-12-18 (ADR 0027): open until that changes |
-| Active LSMs | M2 ride | yes | Citadel, the guards, in the order in which they are asked |
-| Yama ptrace scope | M2 ride | yes | Citadel, the wall |
-| Kernel lockdown | M2 ride | yes | Citadel, the wall |
-| Hardening sysctls | M2 ride | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
-| Audit subsystem | T1 | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
-| Kernel keyrings | T1 | | |
-| Module signing and IMA/EVM | T1 | | |
-| Firewall | T1 | | Needs `CAP_NET_ADMIN`, which the user declined on 2026-12-18 (ADR 0027): open until that changes |
-| Listening attack surface | M5 | yes | City gates, the doors: red when open to every network (ADR 0025) |
-| CPU vulnerability mitigations | M2 ride | yes | Citadel, the shields |
-| Portal permissions | T3 | | |
-| Input device readers | T1 | | |
-| Secret service | Out | | Privacy, little value |
-| Loaded eBPF programs | T1 | | All of them need `CAP_SYS_ADMIN`, which the user declined on 2026-12-18 (ADR 0027). Those that a process holds open can be found through its file descriptors, without a new right |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Users and groups | M3 ride | Place | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
+| Current and past logins | R3 | Detail |  | Current logins with logind sessions; no history (ADR 0028) |
+| Password hash algorithms | Out |  |  | Reads `/etc/shadow` as root for almost nothing to show |
+| sudo and polkit rules | R1 | Detail |  | Who may become root with sudo, from simple lines of sudoers; polkit rules are JavaScript and stay out (ADR 0028) |
+| Process credentials | M3 ride | Detail | yes | See Credentials |
+| Process capabilities | M3 ride | Detail | yes | All five sets in the inspector; the safety check judges them |
+| SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |
+| SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
+| SELinux file labels | T1 | Look | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
+| SELinux denials live | T1 | Place | yes | Citadel, the refusals: one building per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
+| seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
+| Active LSMs | M2 ride | Look | yes | Citadel, the guards, in the order in which they are asked |
+| Yama ptrace scope | M2 ride | Look | yes | Citadel, the wall |
+| Kernel lockdown | M2 ride | Look | yes | Citadel, the wall |
+| Hardening sysctls | M2 ride | Look | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
+| Audit subsystem | T1 | Place | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
+| Kernel keyrings | R1 | Detail |  | With module signing: the keys the kernel trusts for modules, if they can be read; no keyrings of users |
+| Module signing and IMA/EVM | R1 | Look |  | Two towers in the citadel wall: modules must be signed (`sig_enforce`), files are measured or checked (IMA) |
+| Firewall | R3 | Look |  | Over the read-only D-Bus of firewalld, no new right: zones, open services and ports. A door is red only if it listens to every network and the firewall lets it through. No hit counters |
+| Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
+| CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |
+| Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
+| Input device readers | R1 | Detail |  | Inspector and safety check: who reads the keyboard (fd links) |
+| Secret service | Out |  |  | Privacy, little value |
+| Loaded eBPF programs | R1 | Detail |  | Through the fds that processes hold: in the inspector of the process, and a list in the citadel. The full list needs `CAP_SYS_ADMIN`, declined |
 
-## Networking (v1 9, later 11, out 1)
+## Networking (done 9, open 4, out 8)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Interfaces | M5 | yes | City gates, one gate each, with kind and state, from rtnetlink (ADR 0024) |
-| Addresses | M5 | yes | City gates |
-| Routes and rules | M5 ride | yes | City gates; routes of the table `local` are left out, they only repeat the own addresses |
-| Neighbors | M5 ride | yes | City gates. MACs removed in public recordings |
-| TCP/UDP sockets | M5 | yes | City gates, doors and connections, from sock_diag |
-| Socket owner | M5 | yes | The inodes from `/proc/PID/fd`, joined in the browser; the people of a door or connection |
-| Exposure | M5 | yes | Any address, the loopback, or one address |
-| Connection health | M5 ride | yes | `tcp_info`: round trip, packets sent again, bytes, in the inspector |
-| Interface traffic | M5 ride | yes | The height of a gate; errors make it red |
-| Per-process traffic live | T4 | | |
-| Packet flow | T6 | | |
-| DNS lookups | T6 | | |
-| GeoIP | T6 | | Mind the database license (ADR 0011) |
-| Reverse DNS / ASN | T6 | | |
-| Connection tracking | T6 | | |
-| Firewall hits | T6 | | |
-| Wi-Fi and Bluetooth | T6 | | |
-| VPN tunnels | T6 | | |
-| Traffic control | Out | | Default `fq_codel` everywhere; nothing to see |
-| XDP and TC programs | T6 | | |
-| Netlink sockets | T6 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Interfaces | M5 | Place | yes | City gates, one gate each, with kind and state, from rtnetlink (ADR 0024) |
+| Addresses | M5 | Detail | yes | On their gate; the blocks go (ADR 0028) |
+| Routes and rules | M5 ride | Detail | yes | On their gate, and the default route marks the main gate; the blocks go (ADR 0028) |
+| Neighbors | M5 ride | Place | yes | City gates. MACs removed in public recordings |
+| TCP/UDP sockets | M5 | Place | yes | City gates, doors and connections, from sock_diag |
+| Socket owner | M5 | Detail | yes | The inodes from `/proc/PID/fd`, joined in the browser; the people of a door or connection |
+| Exposure | M5 | Look | yes | Any address, the loopback, or one address |
+| Connection health | M5 ride | Detail | yes | `tcp_info`: round trip, packets sent again, bytes, in the inspector |
+| Interface traffic | M5 ride | Look | yes | The height of a gate; errors make it red |
+| Per-process traffic live | R7 | Look |  | The bytes of each TCP connection (`tcp_info`), summed per process; no eBPF, UDP not counted |
+| Packet flow | Out |  |  | Root or eBPF, heavy; moving roads in M6 come from the traffic per connection (ADR 0028) |
+| DNS lookups | Out |  |  | Root, and it is a browsing history in every recording (ADR 0028) |
+| GeoIP | Out |  |  | A licensed database, and not about this system (ADR 0028) |
+| Reverse DNS / ASN | Out |  |  | Asks outside services about every address (ADR 0028) |
+| Connection tracking | Out |  |  | Needs `CAP_NET_ADMIN` (ADR 0028) |
+| Firewall hits | Out |  |  | Needs `CAP_NET_ADMIN`; the settings of the firewall come from firewalld (Security) (ADR 0028) |
+| Wi-Fi and Bluetooth | R7 | Look |  | Wi-Fi only: name and signal on its gate (nl80211); Bluetooth stays out (ADR 0028) |
+| VPN tunnels | Out |  |  | Peers need `CAP_NET_ADMIN`; the tunnel is already a gate (ADR 0028) |
+| Traffic control | Out |  |  | Default `fq_codel` everywhere; nothing to see |
+| XDP and TC programs | R7 | Detail |  | On the gate: an eBPF program filters packets here (attributes of the interface) |
+| Netlink sockets | R7 | Detail |  | On the process: it talks to the kernel over netlink |
 
-## Inter-process communication (v1 6, later 7, out 1)
+## Inter-process communication (done 6, open 1, out 7)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Anonymous pipes | M5 | yes | City gates, one block per group of processes that share pipes; roads with M6. Which end reads is left out |
-| Named pipes (FIFOs) | M1 ride | yes | File type from `statx`. Who uses one is not shown yet: in `/proc/PID/fd` it is a path, not `pipe:[…]`, so the pipes of M5 don't include it; with T6 |
-| Unix domain sockets | M5 | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
-| D-Bus system bus | T3 | | |
-| D-Bus session bus | T3 | | |
-| D-Bus messages live | T3 | | |
-| System V IPC | T6 | | |
-| POSIX shared memory | M1 ride | yes | Files in `/dev/shm`; who maps them comes after v1 |
-| POSIX message queues | Out | | Practically unused on a desktop |
-| memfd sharing | M3 ride | yes | Town hall: each shared piece and who has it |
-| Event fds | M3 ride | yes | Counted per process. Who shares one can’t be seen: the kernel gives no number to tell them apart |
-| fd passing | T4 | | |
-| Futexes | T4 | | |
-| PipeWire graph | T6 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads with M6 (ADR 0028). Which end reads is left out |
+| Named pipes (FIFOs) | M1 ride | Detail | yes | File type from `statx`. Who uses one is not shown: in `/proc/PID/fd` it is a path, not `pipe:[…]` |
+| Unix domain sockets | M5 | Place | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
+| D-Bus system bus | R3 | Detail |  | The bus names a process owns, in its inspector |
+| D-Bus session bus | Out |  |  | Out of reach for the sensor and the server (ADR 0028) |
+| D-Bus messages live | Out |  |  | Needs root, and messages carry private data (ADR 0028) |
+| System V IPC | Out |  |  | Rare on a modern desktop (ADR 0028) |
+| POSIX shared memory | M1 ride | Detail | yes | Files in `/dev/shm` |
+| POSIX message queues | Out |  |  | Practically unused on a desktop |
+| memfd sharing | M3 ride | Detail | yes | What a process shares with whom, in its inspector; the town hall section goes (ADR 0028) |
+| Event fds | M3 ride | Detail | yes | Counted per process. Who shares one can’t be seen: the kernel gives no number to tell them apart |
+| fd passing | Out |  |  | eBPF, large, abstract (ADR 0028) |
+| Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
+| PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (v1 10, later 7, out 3)
+## Kernel internals (done 10, open 5, out 5)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Version and build config | M2 ride | yes | Citadel, the keep and the build options: those that protect or explain the kernel, not all of them |
-| Loaded modules | M2 ride | yes | Citadel: size, users, signed or not |
-| Taint flags | M2 ride | yes | Citadel, the keep: every reason in words |
-| Syscall gates | M4 | yes | Twelve gates in the wall of the citadel, by what the calls are for; the single calls are in the inspector |
-| Interrupts | M2 ride | yes | Bell tower: per device and per processor, but not which device rings which processor |
-| Softirqs | M2 ride | yes | Bell tower |
-| Kernel threads | M3 | yes | Citadel staff |
-| Workqueues | T4 | | |
-| Scheduler | T4 | | |
-| Timers | T7 | | |
-| Kernel symbols | Out | | Security-sensitive addresses, no visual |
-| Loaded eBPF programs and maps | T1 | | As Loaded eBPF programs |
-| Tracing infrastructure | Out | | A list of tracepoints; meta, not system state |
-| sysctl tunables | M2 ride | yes | Hardening subset; the full list later |
-| Kernel log | T3 | | News ticker |
-| Crashes and oopses | T7 | | pstore |
-| Livepatches | M2 ride | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
-| Entropy and RNG | Out | | Since kernel 5.18 there is no entropy count worth showing |
-| Kernel memory use | M2 ride | yes | Reservoir. Sums only: the list of slab caches needs root (T5) |
-| Loaded firmware | T7 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Version and build config | M2 ride | Place | yes | Citadel, the keep. Build options that protect stand in the wall; the others are facts of the keep |
+| Loaded modules | M2 ride | Place | yes | Citadel: size, users, signed or not |
+| Taint flags | M2 ride | Detail | yes | Citadel, the keep: every reason in words |
+| Syscall gates | M4 | Place | yes | Twelve gates in the wall of the citadel, by what the calls are for; the single calls are in the inspector |
+| Interrupts | M2 ride | Place | yes | Bell tower: per device and per processor, but not which device rings which processor |
+| Softirqs | M2 ride | Place | yes | Bell tower |
+| Kernel threads | M3 | Place | yes | Citadel staff |
+| Workqueues | Out |  |  | eBPF, large, abstract (ADR 0028) |
+| Scheduler | R5 | Look |  | With Run queue per CPU |
+| Timers | Out |  |  | Abstract, and a long list only root can read (ADR 0028) |
+| Kernel symbols | Out |  |  | Security-sensitive addresses, no visual |
+| Loaded eBPF programs and maps | R1 | Detail |  | With Loaded eBPF programs |
+| Tracing infrastructure | Out |  |  | A list of tracepoints; meta, not system state |
+| sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
+| Kernel log | R3 | Look |  | Through the journal (`dmesg_restrict` is 1 on Fedora): warnings and errors as a mark on the keep |
+| Crashes and oopses | R3 | Detail |  | On the keep: the last boot ended in a crash (pstore) |
+| Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
+| Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
+| Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
+| Loaded firmware | R4 | Detail |  | With the workshop: the firmware version of each device, a mark when fwupd has an update |
 
-## Hardware and devices (v1 4, later 14, out 3)
+## Hardware and devices (done 4, open 13, out 4)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| CPU topology | M2 ride | yes | Power station: threads of one core stand side by side |
-| CPU frequency and idle states | M2 ride | yes | Power station |
-| CPU caches | T7 | | |
-| Hardware counters | T7 | | |
-| Temperatures and fans | M2 ride | yes | Weather station. Haze and lighting come with the visual pass (M6) |
-| Power and battery | M2 ride | yes | Weather station |
-| Energy use | T7 | | |
-| GPU | T7 | | |
-| PCI tree | T7 | | |
-| USB tree | T7 | | |
-| Hotplug events | T7 | | udev netlink |
-| Device to driver to module | T7 | | |
-| Input devices | T7 | | |
-| Camera and microphone | T7 | | |
-| Sound cards | Out | | The PipeWire graph shows audio better |
-| Storage devices | T7 | | |
-| DMI / SMBIOS | Out | | Machine identity, no visual |
-| ACPI | Out | | Root, abstract |
-| IOMMU groups | T7 | | |
-| Thunderbolt security | T7 | | |
-| TPM | T7 | | |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| CPU topology | M2 ride | Place | yes | Power station: threads of one core stand side by side |
+| CPU frequency and idle states | M2 ride | Look | yes | Power station |
+| CPU caches | R4 | Detail |  | On the processors: sizes, and which cores share them |
+| Hardware counters | Out |  |  | Needs `CAP_PERFMON` while running; abstract (ADR 0028) |
+| Temperatures and fans | M2 ride | Place | yes | Weather station. Haze and lighting come with the visual pass (M6) |
+| Power and battery | M2 ride | Place | yes | Weather station |
+| Energy use | R4 | Look |  | Watts the processor draws, in the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
+| GPU | R4 | Place |  | A tower in the power station; use per process in the inspector (DRM `fdinfo`) |
+| PCI tree | R4 | Place |  | The workshop: one building per device |
+| USB tree | R4 | Place |  | The workshop |
+| Hotplug events | R4 | Look |  | Devices appear and vanish in the workshop (udev netlink) |
+| Device to driver to module | R4 | Detail |  | On each device, with a link to its module |
+| Input devices | R4 | Place |  | Buildings of the workshop; who reads them is in Security |
+| Camera and microphone | R4 | Look |  | The device lights up while it is held open; the inspector names who (often PipeWire) |
+| Sound cards | Out |  |  | They appear in the workshop as devices anyway |
+| Storage devices | R4 | Place |  | In the storage stack: model and size from sysfs; no SMART (needs raw rights) |
+| DMI / SMBIOS | Out |  |  | Machine identity, no visual |
+| ACPI | Out |  |  | Root, abstract |
+| IOMMU groups | R4 | Detail |  | On the device: which devices can reach the memory of each other |
+| Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
+| TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 
-## Time, logging and observability (v1 2, later 6, out 0)
+## Time, logging and observability (done 2, open 6, out 0)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Uptime and load average | M2 ride | yes | Power station, the load tower |
-| Pressure stall info | M2 ride | yes | Power station, the control room |
-| Clocks and time sync | T3 | | |
-| Journal | T3 | | |
-| Journal live stream | T3 | | |
-| Scheduled jobs | T3 | | |
-| Core dumps | T3 | | |
-| Package changes | T3 | | rpm-ostree, Flatpak, Homebrew |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Uptime and load average | M2 ride | Place | yes | Power station, the load tower |
+| Pressure stall info | M2 ride | Look | yes | Power station, the control room |
+| Clocks and time sync | R3 | Look |  | A clock in the timetable, green when synchronized; the offset in the inspector (`adjtimex`) |
+| Journal | R3 | Look |  | sd-journal with `CAP_DAC_READ_SEARCH`: a mark on a unit, program or the keep while it has recent warnings or errors; its last messages in the inspector |
+| Journal live stream | R3 | Look |  | With Journal; no news ticker |
+| Scheduled jobs | R3 | Place |  | In the timetable, with Timers; cron and at only if they exist |
+| Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
+| Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
 
-## Desktop and session layer (v1 1, later 6, out 1)
+## Desktop and session layer (done 1, open 2, out 5)
 
-| Row | Where | Done | Notes |
-| --- | --- | --- | --- |
-| Wayland clients | M5 ride | yes | The people of the block `wayland-0` in the City gates |
-| XWayland apps | T6 | | |
-| Windows and owners | Out | | Needs a GNOME Shell extension; Wayland hides this by design |
-| Desktop portals | T3 | | |
-| Flatpak apps | T2 | | |
-| Session services | T3 | | |
-| Media graph | T6 | | |
-| Notifications | T3 | | Traffic only, never content |
+| Row | Where | Form | Done | Notes |
+| --- | --- | --- | --- | --- |
+| Wayland clients | M5 ride | Place | yes | The people of the block `wayland-0` in the City gates |
+| XWayland apps | R1 | Detail |  | Clients of the X11 socket, in the inspector and the safety check |
+| Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
+| Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
+| Flatpak apps | R2 | Place |  | Running apps are compounds; installed apps that don't run are not shown |
+| Session services | Out |  |  | Session bus, out of reach (ADR 0028) |
+| Media graph | Out |  |  | PipeWire, in the session of the user (ADR 0028) |
+| Notifications | Out |  |  | Session bus, out of reach (ADR 0028) |
 
 ## Infrastructure after v1 (not inventory rows)
 
