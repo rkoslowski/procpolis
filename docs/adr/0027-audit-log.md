@@ -12,8 +12,9 @@ report theirs as `USER_AVC` records. The same log carries logins, changes of rul
 
 The log comes out through a netlink socket (`NETLINK_AUDIT`). The audit daemon gets the records as unicast, and only one
 process can do that. Since Linux 3.16, any number of readers can also join the multicast group `AUDIT_NLGRP_READLOG` and
-get a copy of each record. Joining needs `CAP_AUDIT_READ`; reading from a socket that has joined needs no right. The socket
-exists only in the system's own network namespace, and not at all when the kernel was started with `audit=0`.
+get a copy of each record. Joining needs `CAP_AUDIT_READ`; reading from a socket that has joined needs no right. Copies reach
+only sockets in the system's own network namespace (a socket in a container's namespace opens, but stays silent), and
+nothing works when the kernel was started with `audit=0`. The sensor's unit keeps the system's network for that reason.
 
 Track T1 has four more rows that need rights: the firewall (`CAP_NET_ADMIN`), seccomp filter dumps and the list of all eBPF
 programs (`CAP_SYS_ADMIN`), and the audit rules loaded in the kernel (`CAP_AUDIT_CONTROL`). **The user decided on

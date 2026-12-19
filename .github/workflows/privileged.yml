@@ -51,5 +51,5 @@ jobs:
         run: |
           uname -r
           sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          sudo podman run --rm --privileged --pid=host --env PRESET=release --volume "$PWD:/src" --workdir /src \
+          sudo podman run --rm --privileged --pid=host --network=host --env PRESET=release --volume "$PWD:/src" --workdir /src \
               "$PROCPOLIS_IMAGE" tests/bpf/run.sh --here
