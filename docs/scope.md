@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 113 | Works end to end |
-| Open | 71 | In one of the tracks R1 to R7, before M6 |
+| Done | 114 | Works end to end |
+| Open | 70 | In one of the tracks R1 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -31,7 +31,7 @@ extended attributes, SELinux denials and the audit log.
 
 | Track | Theme | Open rows |
 | --- | --- | --- |
-| R1 | Security without a new interface: content type and ELF hardening, sudo | 3 |
+| R1 | Security without a new interface: content type and ELF hardening | 2 |
 | R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
@@ -185,14 +185,14 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
 | Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
 
-## Security (done 17, open 3, out 5)
+## Security (done 18, open 2, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Users and groups | M3 ride | Place | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
 | Current and past logins | R3 | Detail |  | Current logins with logind sessions; no history (ADR 0028) |
 | Password hash algorithms | Out |  |  | Reads `/etc/shadow` as root for almost nothing to show |
-| sudo and polkit rules | R1 | Detail |  | Who may become root with sudo, from simple lines of sudoers; polkit rules are JavaScript and stay out (ADR 0028) |
+| sudo and polkit rules | R1 | Detail | yes | Town hall, users and groups: who may become root with sudo, through which rule, and whether a password is asked (weak if not). From the simple lines of `/etc/sudoers` and what it includes, read with `CAP_DAC_READ_SEARCH`; polkit rules are JavaScript and stay out (ADR 0028) |
 | Process credentials | M3 ride | Detail | yes | See Credentials |
 | Process capabilities | M3 ride | Detail | yes | All five sets in the inspector; the safety check judges them |
 | SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |

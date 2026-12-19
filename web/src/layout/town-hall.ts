@@ -1,6 +1,7 @@
 import type { ProcessStore } from '../store/processes';
 import { findSandboxes, peopleByGroup, unitName, type Sandbox } from '../store/groups';
 import { lockedFiles } from '../store/locks';
+import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
 import { formatMap, groupName, NAMESPACES, USER_KINDS, userKind } from '../store/rights';
 import { formatPeople, formatSize } from '../ui/format';
 import { processName } from '../ui/process';
@@ -95,16 +96,27 @@ function users(desk: Desk, processes: ProcessStore): Building[] {
     const people = members.get(uid) ?? [];
     const gid = store.number('users', name, 'group');
     const group = gid === null ? null : groupName(store, gid);
+    const sudo = sudoPower(store, sudoNamesOfUser(store, name, uid, gid));
+    const runs = people.length === 0 ? 'runs nothing' : `runs ${formatPeople(people.length)}`;
     return building({
       id: `users/${name}`,
       name,
       height: 0.04 + 0.96 * logarithmic(people.length, 1000),
-      shade: people.length === 0 ? 'quiet' : 'info',
-      summary: people.length === 0 ? 'runs nothing' : `runs ${formatPeople(people.length)}`,
+      // Root without a password: whoever gets this user's session gets the machine.
+      shade: sudo?.noPassword === true ? 'weak' : people.length === 0 ? 'quiet' : 'info',
+      summary:
+        sudo?.everything === true
+          ? `${runs}, may become root${sudo.noPassword ? ' without a password' : ''}`
+          : runs,
       about:
         ABOUT_USERS[USER_KINDS[userKind(uid)] ?? 'Services'] +
-        (group === null ? '' : ` Its own group is ${group}.`),
-      facts: desk.take('users', name),
+        (group === null ? '' : ` Its own group is ${group}.`) +
+        (sudo === null || name === 'root' ? '' : ` ${describeSudo(sudo, 'It')}`),
+      facts: [
+        ...desk.take('users', name),
+        ...desk.take('sudo', name),
+        ...desk.take('sudo', `#${String(uid)}`),
+      ],
       people,
     });
   });
@@ -140,18 +152,32 @@ function userGroups(desk: Desk, processes: ProcessStore): Building[] {
   return store.items('groups').map((name) => {
     const people = members.get(desk.number('groups', name, 'id')) ?? [];
     const listed = (store.text('groups', name, 'members') ?? '').split(',').filter((m) => m !== '');
+    const gid = desk.number('groups', name, 'id');
+    const sudo = sudoPower(store, [`%${name}`, `%#${String(gid)}`]);
+    // Once the rules are known, they say what wheel and sudo may; a group without one may not.
+    const rulesKnown = store.items('sudo').some((item) => item !== '');
+    const powerful = POWERFUL.get(name);
     return building({
       id: `groups/${name}`,
       name,
       height: 0.04 + 0.96 * logarithmic(people.length, 1000),
-      shade: people.length + listed.length === 0 ? 'quiet' : 'info',
       summary:
         listed.length === 0
           ? formatPeople(people.length)
           : `${listed.join(', ')}: ${formatPeople(people.length)}`,
+      shade:
+        sudo?.noPassword === true ? 'weak' : people.length + listed.length === 0 ? 'quiet' : 'info',
       about:
-        POWERFUL.get(name) ?? 'Files and devices can be opened to all members of a group at once.',
-      facts: desk.take('groups', name),
+        sudo !== null
+          ? describeSudo(sudo, 'Each member')
+          : powerful !== undefined && !(rulesKnown && powerful.includes('sudo'))
+            ? powerful
+            : 'Files and devices can be opened to all members of a group at once.',
+      facts: [
+        ...desk.take('groups', name),
+        ...desk.take('sudo', `%${name}`),
+        ...desk.take('sudo', `%#${String(gid)}`),
+      ],
       people,
     });
   });
@@ -191,6 +217,7 @@ export function townHall(
   lockedFiles(desk.store).forEach((path) => desk.take('file locks', path));
   // Shown on the processes that read them, until the workshop has the devices (R4).
   desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
+  desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
   const groups = controlGroups(desk, processes);
   const boxes = findSandboxes(processes).flatMap(sandbox);
   const count = desk.store.items(GROUPS).length;

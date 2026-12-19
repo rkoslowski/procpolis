@@ -118,6 +118,22 @@ TEST_CASE("Input devices are named, and udev says what they are") {
     CHECK(sources::parse_input_kind("").empty());
 }
 
+TEST_CASE("sudo's files are followed where they include others") {
+    const FakeSystem system;
+    system.write("etc/sudoers",
+                 "root ALL=(ALL) ALL\n%wheel ALL=(ALL) ALL\n@includedir /etc/sudoers.d\n"
+                 "@include local\n@include /etc/sudoers\n");
+    system.write("etc/sudoers.d/admins", "alice ALL=(ALL) NOPASSWD: ALL\n");
+    system.write("etc/sudoers.d/old.rpmsave", "mallory ALL=(ALL) ALL\n"); // skipped, as by sudo
+    system.write("etc/sudoers.d/backup~", "mallory ALL=(ALL) ALL\n");
+    system.write("etc/local", "bob ALL=/usr/bin/systemctl\n");
+    CHECK(system.read("sudo") == Lines{"%wheel|may|do everything as root", "%wheel|password|asked",
+                                       "alice|may|do everything as root",
+                                       "alice|password|not asked", "bob|may|run some commands",
+                                       "bob|commands|/usr/bin/systemctl",
+                                       "root|may|do everything as root", "root|password|asked"});
+}
+
 TEST_CASE("The battery is described without what identifies it") {
     const FakeSystem system;
     system.write(

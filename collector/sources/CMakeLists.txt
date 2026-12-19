@@ -16,6 +16,7 @@ add_library(procpolis_sources
     src/netlink.cpp
     src/network.cpp
     src/sockets.cpp
+    src/sudoers.cpp
     src/process_parsers.cpp
     src/processes.cpp
     src/syscalls.cpp
