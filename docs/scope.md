@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 109 | Works end to end |
-| Open | 75 | In one of the tracks R1 to R7, before M6 |
+| Done | 110 | Works end to end |
+| Open | 74 | In one of the tracks R1 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -31,7 +31,7 @@ extended attributes, SELinux denials and the audit log.
 
 | Track | Theme | Open rows |
 | --- | --- | --- |
-| R1 | Security without a new interface: content type and ELF hardening, sudo, input readers, eBPF programs, XWayland | 7 |
+| R1 | Security without a new interface: content type and ELF hardening, sudo, input readers, eBPF programs | 6 |
 | R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
@@ -324,12 +324,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
 | Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
 
-## Desktop and session layer (done 1, open 2, out 5)
+## Desktop and session layer (done 2, open 1, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Wayland clients | M5 ride | Place | yes | The people of the block `wayland-0` in the City gates |
-| XWayland apps | R1 | Detail |  | Clients of the X11 socket, in the inspector and the safety check |
+| XWayland apps | R1 | Detail | yes | The X11 sockets are local sockets in the City gates with their clients; the inspector of a process says which display its windows use, and the safety check notes that X11 keeps no program apart from another |
 | Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
 | Flatpak apps | R2 | Place |  | Running apps are compounds; installed apps that don't run are not shown |

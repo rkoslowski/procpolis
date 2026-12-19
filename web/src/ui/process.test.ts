@@ -6,6 +6,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { FactStore } from '../store/facts';
 import { FsStore } from '../store/fs-store';
 import { ProcessStore, type Process } from '../store/processes';
+import { SocketStore } from '../store/sockets';
 import { activity, columns, dir, facts, file, pass, process } from '../store/testing';
 import { busiest, formatLoad, inspectProcess, processName, relatives } from './process';
 
@@ -23,7 +24,7 @@ const inspected = (subject: Process, uptime?: number): Map<string, string> => {
     };
     facts.apply([{ name: 'load', readNs: 0n, facts: [value] }]);
   }
-  return new Map(inspectProcess(subject, processes, facts));
+  return new Map(inspectProcess(subject, processes, facts, new SocketStore()));
 };
 
 it('tells a process from everything else that one can point at', () => {

@@ -167,3 +167,24 @@ export function pipePartners(id: number, processes: ProcessStore): Map<number, n
   }
   return partners;
 }
+
+export type Display = 'Wayland' | 'X11';
+
+const DISPLAYS: readonly [RegExp, Display][] = [
+  [/\/wayland-\d+$/, 'Wayland'],
+  [/\/\.X11-unix\/X\d+$/, 'X11'], // also "@/tmp/.X11-unix/X0", which XWayland opens too
+];
+
+/** How a process shows its windows: the displays whose sockets it holds the client end of. */
+export function displaysOf(id: number, sockets: SocketStore, processes: ProcessStore): Display[] {
+  const mine = new Set(processes.activity(id)?.sockets ?? []);
+  const found = new Set<Display>();
+  for (const { kind, state, path, peer } of sockets.byId.values()) {
+    // The server's end of an accepted connection carries the path; its peer is the client's end.
+    const display = DISPLAYS.find(([pattern]) => pattern.test(path))?.[1];
+    if (kind === SocketKind.Unix && state !== 10 && display !== undefined && mine.has(peer)) {
+      found.add(display);
+    }
+  }
+  return [...found].sort();
+}

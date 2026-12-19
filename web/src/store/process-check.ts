@@ -2,6 +2,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
 import type { FactStore } from './facts';
 import type { Process } from './processes';
+import type { Display } from './sockets';
 import { domainOf, isBounded, isConfined, strongRights, type Rights } from './rights';
 
 // What each process could do to the system, and what keeps it from doing so. Like in security.ts,
@@ -57,8 +58,12 @@ function suspicions({ exe, flags, tracer }: Process): string[] {
   return result;
 }
 
-/** Judges one process. */
-export function checkProcess(process: Process, facts: FactStore): Verdict {
+/** Judges one process. `displays` are those it shows windows on (see displaysOf). */
+export function checkProcess(
+  process: Process,
+  facts: FactStore,
+  displays: readonly Display[] = [],
+): Verdict {
   const { flags, rights } = process;
   if (flags & ProcessFlags.KernelThread) {
     return { standing: Standing.Unknown, reasons: ['It is a part of the kernel.'] };
@@ -89,6 +94,12 @@ export function checkProcess(process: Process, facts: FactStore): Verdict {
   }
   if (rights.uids[0] !== rights.uids[1]) {
     notes.push('It has the rights of another user than the one who started it (setuid).');
+  }
+  if (displays.includes('X11')) {
+    // A risk for the other X11 programs as much as for this one, so a note and not a weakness.
+    notes.push(
+      'It shows its windows through X11 (XWayland), which keeps no program apart from another: every X11 program can read what is typed into the others and see their windows.',
+    );
   }
   const isSandboxed =
     rights.uidMap.length > 0 || (rights.seccomp !== SeccompMode.None && rights.noNewPrivs);

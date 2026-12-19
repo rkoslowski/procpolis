@@ -77,3 +77,11 @@ it('never calls something harmless that it can’t see', () => {
   expect(check(limited).standing).toBe(Standing.Powerful);
   expect(check({ flags: ProcessFlags.Hidden, rights: rootRights() }).standing).toBe(Standing.Weak);
 });
+
+it('notes X11, without calling the program weak for it', () => {
+  const program = process(1, { exe: '/usr/bin/x', rights: rights() });
+  const { standing, reasons } = checkProcess(program, system(), ['X11']);
+  expect(standing).toBe(Standing.Ordinary);
+  expect(reasons.join(' ')).toContain('X11');
+  expect(checkProcess(program, system(), ['Wayland']).reasons.join(' ')).not.toContain('X11');
+});

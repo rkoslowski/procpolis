@@ -6,7 +6,7 @@ import { sandboxId, systemNamespaces, unitName } from '../store/groups';
 import { findSharedMemory } from '../store/life';
 import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
-import { pipePartners } from '../store/sockets';
+import { displaysOf, pipePartners, type SocketStore } from '../store/sockets';
 import { personSpot } from '../layout/people';
 import { inspectActivity } from './activity';
 import type { ListItem } from './entity-list';
@@ -197,6 +197,7 @@ export function inspectProcess(
   process: Process,
   processes: ProcessStore,
   facts: FactStore,
+  sockets: SocketStore,
 ): [string, string][] {
   const { id, pid, command, exe, cwd, root, started } = process;
   const usage = processes.usage(id);
@@ -224,6 +225,10 @@ export function inspectProcess(
     }
   }
   result.push(...inspectActivity(process, processes));
+  const displays = displaysOf(id, sockets, processes);
+  if (displays.length > 0) {
+    result.push(['Windows', `on the display, through ${displays.join(' and ')}`]);
+  }
   const uptime = facts.number('load', '', 'uptime');
   if (uptime !== null) {
     result.push(['Running for', formatDuration(Math.max(0, Math.floor(uptime - started)))]);
@@ -232,6 +237,6 @@ export function inspectProcess(
   if (note !== null) {
     result.push(['Note', note]);
   }
-  result.push(...inspectRights(process, processes, facts));
+  result.push(...inspectRights(process, processes, facts, displays));
   return result;
 }
