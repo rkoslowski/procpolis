@@ -5,6 +5,7 @@ import { displayName } from '../sanitize/name';
 import { capabilityNames, type Capabilities } from '../store/capabilities';
 import { describeHardening, describeProgram } from '../store/content';
 import type { FactStore } from '../store/facts';
+import { crashOf, describeCrash } from '../store/journal';
 import type { FsStore } from '../store/fs-store';
 import { isSparse } from '../store/lens';
 import {
@@ -147,6 +148,10 @@ export function inspect(
     if (usage !== null) {
       facts.push(['Disk space', usage]);
     }
+  }
+  const crash = crashOf(known, path);
+  if (crash !== null) {
+    facts.push(['Crashed', describeCrash(crash)]);
   }
   for (const { key, value } of known.facts('file locks', path)) {
     if (key !== 'kind') {

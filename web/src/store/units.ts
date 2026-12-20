@@ -156,3 +156,13 @@ export function describeActivation(store: FactStore, unit: string): string {
     ? `systemd made it (${unit}) and handed it to ${starts}, which runs.`
     : `systemd holds it (${unit}) and starts ${starts} when the first program connects.`;
 }
+
+export const BUS_NAMES = 'bus names';
+
+/** The names a process owns on the system bus, such as org.freedesktop.NetworkManager. */
+export function busNamesOf(store: FactStore, pid: number): string[] {
+  return store
+    .items(BUS_NAMES)
+    .filter((name) => store.number(BUS_NAMES, name, 'process') === pid)
+    .sort();
+}

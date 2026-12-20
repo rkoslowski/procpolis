@@ -33,6 +33,12 @@ constexpr const char* kLogindPath = "/org/freedesktop/login1";
 constexpr const char* kLogindManager = "org.freedesktop.login1.Manager";
 constexpr const char* kSession = "org.freedesktop.login1.Session";
 constexpr const char* kManagerPath = "/org/freedesktop/systemd1";
+// The broker itself answers under this name.
+constexpr const char* kBroker = "org.freedesktop.DBus";
+constexpr const char* kBrokerPath = "/org/freedesktop/DBus";
+constexpr const char* kFirewall = "org.fedoraproject.FirewallD1";
+constexpr const char* kFirewallPath = "/org/fedoraproject/FirewallD1";
+constexpr const char* kFirewallZone = "org.fedoraproject.FirewallD1.zone";
 constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
 constexpr const char* kUnit = "org.freedesktop.systemd1.Unit";
 constexpr const char* kService = "org.freedesktop.systemd1.Service";
@@ -158,6 +164,10 @@ int read_value(sd_bus_message* message, std::vector<Listen>& into) {
     return read_pairs<&Listen::kind, &Listen::address>(message, into);
 }
 
+int read_value(sd_bus_message* message, std::vector<PortRule>& into) {
+    return read_pairs<&PortRule::port, &PortRule::protocol>(message, into);
+}
+
 int read_value(sd_bus_message* message, std::vector<CalendarRule>& into) {
     int r = sd_bus_message_enter_container(message, 'a', "(sst)");
     if (r < 0) {
@@ -213,6 +223,8 @@ template <>
 constexpr const char* kSignature<std::vector<DeviceRule>> = "a(ss)";
 template <>
 constexpr const char* kSignature<std::vector<Listen>> = "a(ss)";
+template <>
+constexpr const char* kSignature<std::vector<PortRule>> = "a(ss)";
 
 /// A property, and where it goes in a struct of Details.
 template <typename Details>
@@ -252,6 +264,17 @@ constexpr std::array kUnitProperties{
 constexpr std::array kSocketProperties{
     property<&SocketDetails::listen>("Listen"),
     property<&SocketDetails::accept>("Accept"),
+};
+
+// firewalld gives its settings as a dictionary from a method, not as properties.
+constexpr std::array kZoneSettings{
+    property<&FirewallZone::target>("target"),   property<&FirewallZone::interfaces>("interfaces"),
+    property<&FirewallZone::sources>("sources"), property<&FirewallZone::services>("services"),
+    property<&FirewallZone::ports>("ports"),     property<&FirewallZone::masquerade>("masquerade"),
+};
+
+constexpr std::array kServiceSettings{
+    property<&FirewallService::ports>("ports"),
 };
 
 constexpr std::array kBootProperties{
@@ -326,22 +349,13 @@ int read_property(sd_bus_message* message, Details& details, const Property<Deta
         [&] { return sd_bus_message_exit_container(message); });
 }
 
-/// Asks for all properties of one interface of an object, and keeps those in `properties`.
+/// Reads a dictionary of named values, a{sv}, and keeps those in `properties`.
 template <typename Details, std::size_t N>
 std::expected<Details, std::error_code>
-get_all(sd_bus* bus, std::string_view object, const char* interface,
-        const std::array<Property<Details>, N>& properties, Details details = {},
-        const char* service = kSystemd) {
-    const std::string path{object};
-    BusError error;
-    sd_bus_message* raw = nullptr;
-    int r = sd_bus_call_method(bus, service, path.c_str(), kProperties, "GetAll", &error.error,
-                               &raw, "s", interface);
-    const Message reply{raw};
+read_dictionary(sd_bus_message* raw, const std::array<Property<Details>, N>& properties,
+                Details details = {}) {
+    int r = sd_bus_message_enter_container(raw, 'a', "{sv}");
     if (r < 0) {
-        return std::unexpected{bus_error(r)};
-    }
-    if (r = sd_bus_message_enter_container(raw, 'a', "{sv}"); r < 0) {
         return std::unexpected{bus_error(r)};
     }
     while ((r = sd_bus_message_enter_container(raw, 'e', "sv")) > 0) {
@@ -363,6 +377,51 @@ get_all(sd_bus* bus, std::string_view object, const char* interface,
         return std::unexpected{bus_error(r)};
     }
     return details;
+}
+
+/// Asks for all properties of one interface of an object, and keeps those in `properties`.
+template <typename Details, std::size_t N>
+std::expected<Details, std::error_code>
+get_all(sd_bus* bus, std::string_view object, const char* interface,
+        const std::array<Property<Details>, N>& properties, Details details = {},
+        const char* service = kSystemd) {
+    const std::string path{object};
+    BusError error;
+    sd_bus_message* raw = nullptr;
+    const int r = sd_bus_call_method(bus, service, path.c_str(), kProperties, "GetAll",
+                                     &error.error, &raw, "s", interface);
+    const Message reply{raw};
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    return read_dictionary(raw, properties, std::move(details));
+}
+
+/// Calls a method of a service only if it runs. The bus would otherwise start it, and asking about
+/// a firewall must not start one that was stopped.
+std::expected<Message, std::error_code> call_running(sd_bus* bus, const char* service,
+                                                     const char* path, const char* interface,
+                                                     const char* member,
+                                                     const char* argument = nullptr) {
+    sd_bus_message* raw = nullptr;
+    int r = sd_bus_message_new_method_call(bus, &raw, service, path, interface, member);
+    const Message call{raw};
+    if (r >= 0) {
+        r = sd_bus_message_set_auto_start(raw, 0);
+    }
+    if (r >= 0 && argument != nullptr) {
+        r = sd_bus_message_append_basic(raw, 's', argument);
+    }
+    BusError error;
+    sd_bus_message* answer = nullptr;
+    if (r >= 0) {
+        r = sd_bus_call(bus, raw, 0, &error.error, &answer);
+    }
+    Message reply{answer};
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    return reply;
 }
 
 std::string joined(const std::vector<std::string>& parts) {
@@ -473,6 +532,44 @@ void session_facts(const Session& session, FactList& facts) {
     }
     if (session.leader > 0) {
         facts.number(item, "first process", session.leader);
+    }
+}
+
+void bus_name_facts(const BusName& name, FactList& facts) {
+    facts.number(name.name, "process", name.pid);
+}
+
+void firewall_facts(const Firewall& firewall, FactList& facts) {
+    for (const auto& zone : firewall.zones) {
+        const auto& item = zone.name;
+        if (zone.is_default) {
+            facts.text(item, "default", "yes");
+        }
+        facts.text(item, "target", zone.target);
+        facts.text(item, "interfaces", joined(zone.interfaces));
+        facts.text(item, "sources", joined(zone.sources));
+        facts.text(item, "services", joined(zone.services));
+        std::vector<std::string> open;
+        const auto add = [&](const std::vector<PortRule>& rules) {
+            for (const auto& [port, protocol] : rules) {
+                auto rule = port;
+                rule.append(1, '/').append(protocol);
+                if (std::ranges::find(open, rule) == open.end()) {
+                    open.push_back(std::move(rule));
+                }
+            }
+        };
+        for (const auto& service : zone.services) {
+            if (const auto found = firewall.services.find(service);
+                found != firewall.services.end()) {
+                add(found->second.ports);
+            }
+        }
+        add(zone.ports);
+        facts.text(item, "lets in", joined(open));
+        if (zone.masquerade) {
+            facts.text(item, "masquerade", "yes");
+        }
     }
 }
 
@@ -697,6 +794,98 @@ std::expected<std::vector<Session>, std::error_code> Bus::sessions() const {
     return result;
 }
 
+std::expected<std::vector<BusName>, std::error_code> Bus::bus_names() const {
+    BusError error;
+    sd_bus_message* raw = nullptr;
+    int r = sd_bus_call_method(bus_, kBroker, kBrokerPath, kBroker, "ListNames", &error.error, &raw,
+                               "");
+    const Message reply{raw};
+    std::vector<std::string> names;
+    if (r >= 0) {
+        r = read_value(raw, names);
+    }
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    std::vector<BusName> result;
+    for (auto& name : names) {
+        if (name.starts_with(':') || name == kBroker) {
+            continue;
+        }
+        BusError asked;
+        sd_bus_message* answer = nullptr;
+        std::uint32_t pid = 0;
+        r = sd_bus_call_method(bus_, kBroker, kBrokerPath, kBroker, "GetConnectionUnixProcessID",
+                               &asked.error, &answer, "s", name.c_str());
+        const Message owner{answer};
+        // A name given up in between is left out.
+        if (r >= 0 && sd_bus_message_read_basic(answer, 'u', &pid) > 0) {
+            result.push_back({.name = std::move(name), .pid = pid});
+        }
+    }
+    return result;
+}
+
+std::expected<Firewall, std::error_code> Bus::firewall() const {
+    auto active = call_running(bus_, kFirewall, kFirewallPath, kFirewallZone, "getActiveZones");
+    if (!active) {
+        return std::unexpected{active.error()};
+    }
+    // Zone names, each with its interfaces and sources, which its settings have too.
+    sd_bus_message* raw = active->get();
+    std::vector<std::string> names;
+    int r = sd_bus_message_enter_container(raw, 'a', "{sa{sas}}");
+    while (r >= 0 && (r = sd_bus_message_enter_container(raw, 'e', "sa{sas}")) > 0) {
+        std::string name;
+        r = in_order([&] { return read_value(raw, name); },
+                     [&] { return sd_bus_message_skip(raw, "a{sas}"); },
+                     [&] { return sd_bus_message_exit_container(raw); });
+        names.push_back(std::move(name));
+    }
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    std::string fallback;
+    if (auto reply = call_running(bus_, kFirewall, kFirewallPath, kFirewall, "getDefaultZone")) {
+        if (read_value(reply->get(), fallback) < 0) {
+            fallback.clear();
+        }
+    }
+    if (!fallback.empty() && std::ranges::find(names, fallback) == names.end()) {
+        names.push_back(fallback);
+    }
+    Firewall firewall;
+    for (const auto& name : names) {
+        auto reply = call_running(bus_, kFirewall, kFirewallPath, kFirewallZone, "getZoneSettings2",
+                                  name.c_str());
+        if (!reply) {
+            continue; // removed in between
+        }
+        FirewallZone zone;
+        zone.name = name;
+        zone.is_default = name == fallback;
+        if (auto read = read_dictionary(reply->get(), kZoneSettings, std::move(zone))) {
+            firewall.zones.push_back(std::move(*read));
+        }
+    }
+    for (const auto& zone : firewall.zones) {
+        for (const auto& service : zone.services) {
+            if (firewall.services.contains(service)) {
+                continue;
+            }
+            auto reply = call_running(bus_, kFirewall, kFirewallPath, kFirewall,
+                                      "getServiceSettings2", service.c_str());
+            if (!reply) {
+                continue;
+            }
+            if (auto read = read_dictionary(reply->get(), kServiceSettings)) {
+                firewall.services.emplace(service, std::move(*read));
+            }
+        }
+    }
+    return firewall;
+}
+
 std::expected<TimerDetails, std::error_code> Bus::timer_details(std::string_view object) const {
     auto timer = get_all(bus_, object, kTimer, kTimerProperties);
     if (timer && timer->next == 0 && timer->next_since_boot > 0) {
@@ -753,6 +942,8 @@ void follow_system_bus(std::chrono::milliseconds interval,
             // What was told is no longer known to be true.
             send("units", {});
             send("sessions", {});
+            send("bus names", {});
+            send("firewall", {});
         }
     };
     repeat(interval, stop, [&] {
@@ -825,6 +1016,19 @@ void follow_system_bus(std::chrono::milliseconds interval,
             }
             send("sessions", std::move(logins).take());
         }
+        if (auto names = bus->bus_names()) {
+            FactList owners;
+            for (const auto& name : *names) {
+                bus_name_facts(name, owners);
+            }
+            send("bus names", std::move(owners).take());
+        }
+        // Without firewalld (stopped, or another firewall) nothing is known about the rules.
+        FactList zones;
+        if (auto firewall = bus->firewall()) {
+            firewall_facts(*firewall, zones);
+        }
+        send("firewall", std::move(zones).take());
         bus->drop_unasked();
     });
 }

@@ -9,6 +9,7 @@ import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
 import { bpfKind, inputsOf } from '../store/held';
 import { displaysOf, pipePartners, type SocketStore } from '../store/sockets';
+import { busNamesOf } from '../store/units';
 import { personSpot } from '../layout/people';
 import { inspectActivity } from './activity';
 import type { ListItem } from './entity-list';
@@ -252,6 +253,14 @@ export function inspectProcess(
       ]
         .filter((part) => part !== '')
         .join('. '),
+    ]);
+  }
+  const names = busNamesOf(facts, pid);
+  if (names.length > 0) {
+    // Other programs find it by these names, and the bus lets only it own them.
+    result.push([
+      'Names on the system bus',
+      names.map((name) => displayName(name, 200)).join(', '),
     ]);
   }
   if ((activity?.virtualMachines ?? 0) > 0) {

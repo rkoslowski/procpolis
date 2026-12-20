@@ -70,7 +70,9 @@ const SYSTEM: readonly FactGroup[] = [
   facts('kernel', { '': { release: '7.2', taint: 4096 } }),
   facts('modules', { evdi: { size: 8192, taint: 'OE' }, ext4: { size: 4096 } }),
   facts('livepatches', { fix: { state: 'on' } }),
-  facts('images', { 'a.0': { state: 'running', system: 'Bluefin', version: '44' } }),
+  facts('images', {
+    'a.0': { state: 'running', system: 'Bluefin', version: '44', arrived: 1_700_000_000 },
+  }),
   facts('boot entries', { 'ostree-1': { title: 'Bluefin 44' } }),
   facts('boot', {
     'this boot': { firmware: 20, loader: 6, kernel: 1, userspace: 27, 'in all': 54 },
@@ -99,6 +101,15 @@ const SYSTEM: readonly FactGroup[] = [
     '/srv/a.db': { kind: 'POSIX', 'locked for writing by': '7', waiting: '8' },
     'inode 5 on 00:24': { kind: 'OFDLCK' },
   }),
+  facts('bus names', { 'org.example.Web': { process: 1 } }),
+  facts('journal', {
+    kernel: { errors: 1, warnings: 0, 'last message': 'a disk failed' },
+    'b.service': { errors: 2, warnings: 0 },
+    'gone.service': { errors: 0, warnings: 1 },
+    'a-program': { errors: 0, warnings: 4 },
+  }),
+  facts('crashes', { '/usr/bin/editor': { times: 2, signal: 'SIGSEGV' } }),
+  facts('firewall', { public: { default: 'yes', target: 'default', 'lets in': '22/tcp' } }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
 ];
 
@@ -109,8 +120,8 @@ describe('planQuarters', () => {
       building.facts.map(({ group, item }) => JSON.stringify([group, item])),
     );
     // Locks are shown on the file and on the process (ADR 0028), never as unsorted buildings.
-    const sent = SYSTEM.filter(({ name }) => name !== 'file locks').flatMap((group) =>
-      group.facts.map(({ item }) => JSON.stringify([group.name, item])),
+    const sent = SYSTEM.filter(({ name }) => name !== 'file locks' && name !== 'bus names').flatMap(
+      (group) => group.facts.map(({ item }) => JSON.stringify([group.name, item])),
     );
     expect(shown.sort()).toEqual(sent.sort());
   });
@@ -187,6 +198,27 @@ describe('planQuarters', () => {
     expect(find(store, 'modules/evdi').shade).toBe('weak');
     expect(find(store, 'modules/ext4').shade).toBe('plain');
     expect(find(store, 'kernel/').about).toContain('a module from outside of the kernel');
+  });
+
+  it('puts what the journal says where it comes from', () => {
+    const store = storeWith(...SYSTEM);
+    const keep = find(store, 'kernel/');
+    expect(keep.shade).toBe('weak');
+    expect(keep.summary).toBe('tainted, 1 error');
+    const service = find(store, 'control groups//b.service');
+    expect(service.shade).toBe('weak');
+    expect(service.summary).toContain('2 errors');
+    expect(service.facts.some(({ group }) => group === 'journal')).toBe(true);
+    expect(find(store, 'journal/a-program').summary).toBe('4 warnings');
+    expect(find(store, 'journal/gone.service').shade).toBe('plain');
+    const crash = find(store, 'crashes//usr/bin/editor');
+    expect(crash.name).toBe('editor');
+    expect(crash.summary).toBe('SIGSEGV, 2 times');
+  });
+
+  it('says when the system was updated last', () => {
+    const shipyard = planQuarters(storeWith(...SYSTEM)).find(({ name }) => name === 'Shipyard');
+    expect(shipyard?.summary).toBe('1 image, updated 2023-11-14');
   });
 
   it('tells on the running image how long this boot took', () => {

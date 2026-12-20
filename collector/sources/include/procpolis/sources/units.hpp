@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -192,6 +193,55 @@ struct Session {
 /// The facts about one session, with its ID as the item.
 void session_facts(const Session& session, FactList& facts);
 
+/// A well-known name on the system bus, such as org.freedesktop.NetworkManager, and the process
+/// whose connection owns it.
+struct BusName {
+    std::string name;
+    std::uint32_t pid = 0;
+};
+
+/// One fact per name: the process that owns it, with the name as the item.
+void bus_name_facts(const BusName& name, FactList& facts);
+
+/// A port or a range of them that a firewall zone lets in: "22" or "1025-65535", and "tcp" or
+/// "udp".
+struct PortRule {
+    std::string port;
+    std::string protocol;
+};
+
+/// A zone of firewalld: the rules for the interfaces and source addresses in it.
+struct FirewallZone {
+    std::string name;
+    /// What happens to the rest: "default" and "%%REJECT%%" refuse it, "DROP" ignores it,
+    /// "ACCEPT" lets everything in.
+    std::string target;
+    std::vector<std::string> interfaces;
+    std::vector<std::string> sources;
+    /// Named services it lets in, such as ssh.
+    std::vector<std::string> services;
+    /// Ports it lets in besides those of its services.
+    std::vector<PortRule> ports;
+    bool masquerade = false;
+    /// The zone of every interface that is in no other zone.
+    bool is_default = false;
+};
+
+/// A service of firewalld, such as ssh, as the ports it stands for.
+struct FirewallService {
+    std::vector<PortRule> ports;
+};
+
+/// The zones that are in use (and the default one), with the ports of the services they let in.
+struct Firewall {
+    std::vector<FirewallZone> zones;
+    std::map<std::string, FirewallService, std::less<>> services;
+};
+
+/// The facts about each zone, with its name as the item. "lets in" has the ports of its services
+/// and its own ports, as "22/tcp, 1025-65535/udp".
+void firewall_facts(const Firewall& firewall, FactList& facts);
+
 /// Services, scopes, sockets and timers that are there, and every unit that failed. Not the many
 /// targets, devices and mounts, nor what is stopped (ADR 0028).
 [[nodiscard]] bool is_shown(const UnitRow& row) noexcept;
@@ -233,6 +283,11 @@ public:
     [[nodiscard]] std::expected<BootTimes, std::error_code> boot_times() const;
     /// logind's list of sessions, with the properties of each.
     [[nodiscard]] std::expected<std::vector<Session>, std::error_code> sessions() const;
+    /// The well-known names on the bus and who owns them; not the unique names (":1.42") that
+    /// every connection has.
+    [[nodiscard]] std::expected<std::vector<BusName>, std::error_code> bus_names() const;
+    /// The settings of firewalld, if it runs. Asking doesn't start it.
+    [[nodiscard]] std::expected<Firewall, std::error_code> firewall() const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this
     /// connection, and sd-bus keeps such messages until they are processed.
     void drop_unasked() const;

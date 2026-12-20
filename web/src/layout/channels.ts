@@ -7,9 +7,11 @@ import {
   reachOf,
   SocketKind,
   STATES,
+  type Reach,
   type Socket,
   type SocketStore,
 } from '../store/sockets';
+import { zonesLettingIn } from '../store/firewall';
 import { describeActivation, UNITS, unitOfPath, unitOfPort } from '../store/units';
 import {
   building,
@@ -63,6 +65,35 @@ const REACH: Readonly<Record<ReturnType<typeof reachOf>, readonly [Shade, string
   here: ['good', 'only from this computer'],
   'one address': ['info', 'on one address'],
 };
+
+/**
+ * How far a door reaches: open to every network is red only if the firewall lets others in, or
+ * if no firewall is known.
+ */
+function judged(
+  reach: Reach,
+  zones: string[] | null,
+): { shade: Shade; reach: string; firewall: string } {
+  const [shade, text] = REACH[reach];
+  if (reach !== 'everywhere' || zones === null) {
+    return {
+      shade,
+      reach: text,
+      firewall: reach === 'everywhere' ? 'not known: firewalld doesn’t run' : '',
+    };
+  }
+  return zones.length === 0
+    ? {
+        shade: 'info',
+        reach: `${text}, but the firewall keeps others out`,
+        firewall: 'keeps others out',
+      }
+    : {
+        shade: 'weak',
+        reach: `${text}, and the firewall lets others in`,
+        firewall: `lets others in (zone ${zones.join(', zone ')})`,
+      };
+}
 
 function inetFacts(item: string, socket: Socket, held: string): GroupedFact[] {
   const facts = [
@@ -135,12 +166,12 @@ export function channelSections({ sockets, processes }: Channels, desk?: Desk): 
     const local = formatAddress(socket.local, socket.localPort);
     if (isDoor(socket)) {
       const item = `${KIND_NAMES[socket.kind]} ${local}`;
-      const [shade, reach] = REACH[reachOf(socket)];
-      const unit = made(
-        desk === undefined
-          ? null
-          : unitOfPort(desk.store, socket.kind === SocketKind.Tcp, socket.localPort),
+      const tcp = socket.kind === SocketKind.Tcp;
+      const { shade, reach, firewall } = judged(
+        reachOf(socket),
+        desk === undefined ? null : zonesLettingIn(desk.store, tcp, socket.localPort),
       );
+      const unit = made(desk === undefined ? null : unitOfPort(desk.store, tcp, socket.localPort));
       doors.push(
         building({
           id: `doors/${String(socket.id)}`,
@@ -151,7 +182,12 @@ export function channelSections({ sockets, processes }: Channels, desk?: Desk): 
           about:
             'A door: a program waits here for others to come. One that is open to every network can be reached by any computer that reaches this one, unless a firewall stops it.' +
             unit.about,
-          facts: [...inetFacts(item, socket, names), fact(item, 'reach', reach), ...unit.facts],
+          facts: [
+            ...inetFacts(item, socket, names),
+            fact(item, 'reach', reach),
+            ...(firewall === '' ? [] : [fact(item, 'firewall', firewall)]),
+            ...unit.facts,
+          ],
           people: ids,
         }),
       );

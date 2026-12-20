@@ -142,6 +142,63 @@ int list_sessions(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*erro
                                       "7", 1001U, "ben", "", "/org/freedesktop/login1/session/_37");
 }
 
+int list_names(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    // The broker's own name, a unique name, two services, and one that is given up before it is
+    // asked who owns it.
+    return sd_bus_reply_method_return(call, "as", 5, "org.freedesktop.DBus", ":1.7",
+                                      "org.example.Web", "org.example.Gone", "org.example.Disk");
+}
+
+int name_owner(sd_bus_message* call, void* /*userdata*/, sd_bus_error* error) {
+    const char* name = nullptr;
+    const int r = sd_bus_message_read(call, "s", &name);
+    if (r < 0) {
+        return r;
+    }
+    const std::string_view asked{name};
+    if (asked == "org.example.Gone") {
+        return sd_bus_error_set(error, "org.freedesktop.DBus.Error.NameHasNoOwner", "gone");
+    }
+    return sd_bus_reply_method_return(call, "u", asked == "org.example.Web" ? 31U : 42U);
+}
+
+int active_zones(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    return sd_bus_reply_method_return(call, "a{sa{sas}}", 1, "home", 2, "interfaces", 1, "eth0",
+                                      "sources", 0);
+}
+
+int default_zone(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    return sd_bus_reply_method_return(call, "s", "public");
+}
+
+int zone_settings(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    const char* zone = nullptr;
+    if (const int r = sd_bus_message_read(call, "s", &zone); r < 0) {
+        return r;
+    }
+    if (std::string_view{zone} == "home") {
+        // "ports" with the wrong type is skipped; the rest is still read.
+        return sd_bus_reply_method_return(call, "a{sv}", 5, "target", "s", "default", "services",
+                                          "as", 2, "ssh", "unknown", "ports", "a(ss)", 2,
+                                          "1025-65535", "tcp", "22", "tcp", "interfaces", "as", 1,
+                                          "eth0", "masquerade", "b", 1);
+    }
+    return sd_bus_reply_method_return(call, "a{sv}", 2, "target", "s", "DROP", "ports", "s",
+                                      "not a list");
+}
+
+int service_settings(sd_bus_message* call, void* /*userdata*/, sd_bus_error* error) {
+    const char* service = nullptr;
+    if (const int r = sd_bus_message_read(call, "s", &service); r < 0) {
+        return r;
+    }
+    if (std::string_view{service} != "ssh") {
+        return sd_bus_error_set(error, "org.fedoraproject.FirewallD1.Exception", "INVALID_SERVICE");
+    }
+    return sd_bus_reply_method_return(call, "a{sv}", 2, "short", "s", "SSH", "ports", "a(ss)", 1,
+                                      "22", "tcp");
+}
+
 int session_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
                   const char* property, sd_bus_message* reply, void* /*userdata*/,
                   sd_bus_error* /*error*/) {
@@ -257,6 +314,27 @@ const sd_bus_vtable kSocketTable[] = {
     SD_BUS_VTABLE_END,
 };
 
+const sd_bus_vtable kBrokerTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("ListNames", "", "as", list_names, 0),
+    SD_BUS_METHOD("GetConnectionUnixProcessID", "s", "u", name_owner, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kFirewallTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("getDefaultZone", "", "s", default_zone, 0),
+    SD_BUS_METHOD("getServiceSettings2", "s", "a{sv}", service_settings, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kZoneTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("getActiveZones", "", "a{sa{sas}}", active_zones, 0),
+    SD_BUS_METHOD("getZoneSettings2", "s", "a{sv}", zone_settings, 0),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable kOddTable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_PROPERTY("FragmentPath", "u", number, 0, 0),
@@ -307,6 +385,12 @@ private:
                                        "org.freedesktop.login1.Manager", kLogindTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kSession, "org.freedesktop.login1.Session",
                                        kSessionTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/org/freedesktop/DBus",
+                                       "org.freedesktop.DBus", kBrokerTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/org/fedoraproject/FirewallD1",
+                                       "org.fedoraproject.FirewallD1", kFirewallTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/org/fedoraproject/FirewallD1",
+                                       "org.fedoraproject.FirewallD1.zone", kZoneTable, nullptr);
         if (sd_bus_start(bus) >= 0) {
             while (!stop.stop_requested()) {
                 const int r = sd_bus_process(bus, nullptr);
@@ -452,6 +536,34 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(boot->initrd == 0);
     CHECK(boot->finish == 30'000'000);
 
+    const auto names = bus->bus_names();
+    REQUIRE(names.has_value());
+    REQUIRE(names->size() == 2); // not the broker, not a unique name, not one that went away
+    CHECK((*names)[0].name == "org.example.Web");
+    CHECK((*names)[0].pid == 31);
+    CHECK((*names)[1].name == "org.example.Disk");
+    CHECK((*names)[1].pid == 42);
+
+    const auto firewall = bus->firewall();
+    REQUIRE(firewall.has_value());
+    REQUIRE(firewall->zones.size() == 2); // the active zone, and the default one
+    const auto& home = firewall->zones[0];
+    CHECK(home.name == "home");
+    CHECK_FALSE(home.is_default);
+    CHECK(home.target == "default");
+    CHECK(home.interfaces == std::vector<std::string>{"eth0"});
+    CHECK(home.services == std::vector<std::string>{"ssh", "unknown"});
+    REQUIRE(home.ports.size() == 2);
+    CHECK(home.ports[0].port == "1025-65535");
+    CHECK(home.masquerade);
+    const auto& fallback = firewall->zones[1];
+    CHECK(fallback.name == "public");
+    CHECK(fallback.is_default);
+    CHECK(fallback.target == "DROP");
+    CHECK(fallback.ports.empty());           // of the wrong type
+    REQUIRE(firewall->services.size() == 1); // "unknown" isn't known to firewalld either
+    CHECK(firewall->services.at("ssh").ports.front().port == "22");
+
     const auto sessions = bus->sessions();
     REQUIRE(sessions.has_value());
     REQUIRE(sessions->size() == 1);
@@ -583,4 +695,28 @@ TEST_CASE("A socket unit says where it listens and what it starts", "[units]") {
     CHECK(text_of(entries, "listens on") == "Stream /run/web.sock; Stream [::]:80");
     CHECK(text_of(entries, "starts") == "web.service");
     CHECK(text_of(entries, "processes") == "one for each connection");
+}
+
+TEST_CASE("A firewall zone says which ports it lets in, those of its services first", "[units]") {
+    procpolis::sources::Firewall firewall;
+    firewall.services.emplace(
+        "ssh", procpolis::sources::FirewallService{.ports = {{.port = "22", .protocol = "tcp"}}});
+    firewall.zones.push_back(
+        {.name = "home",
+         .target = "default",
+         .interfaces = {"eth0", "wlan0"},
+         .sources = {},
+         .services = {"ssh", "gone"},
+         .ports = {{.port = "22", .protocol = "tcp"}, {.port = "1025-65535", .protocol = "udp"}},
+         .masquerade = false,
+         .is_default = true});
+    FactList facts;
+    procpolis::sources::firewall_facts(firewall, facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "default") == "yes");
+    CHECK(text_of(entries, "interfaces") == "eth0, wlan0");
+    CHECK(text_of(entries, "services") == "ssh, gone");
+    CHECK(text_of(entries, "lets in") == "22/tcp, 1025-65535/udp"); // 22/tcp only once
+    CHECK(text_of(entries, "sources") == "(none)");
+    CHECK(text_of(entries, "masquerade") == "(none)");
 }

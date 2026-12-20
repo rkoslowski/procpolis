@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 142 | Works end to end |
-| Open | 42 | In one of the tracks R3 to R7, before M6 |
+| Done | 145 | Works end to end |
+| Open | 39 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 8 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 5 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -185,7 +185,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
 | Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
-## Security (done 19, open 1, out 5)
+## Security (done 20, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -207,7 +207,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Audit subsystem | T1 | Place | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
 | Module signing and IMA/EVM | R1 | Look | yes | Citadel, the wall: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
-| Firewall | R3 | Look |  | Over the read-only D-Bus of firewalld, no new right: zones, open services and ports. A door is red only if it listens to every network and the firewall lets it through. No hit counters |
+| Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, as buildings in the City gates, with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
@@ -241,14 +241,14 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | XDP and TC programs | R7 | Detail |  | On the gate: an eBPF program filters packets here (attributes of the interface) |
 | Netlink sockets | R7 | Detail |  | On the process: it talks to the kernel over netlink |
 
-## Inter-process communication (done 6, open 1, out 7)
+## Inter-process communication (done 7, open 0, out 7)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads with M6 (ADR 0028). Which end reads is left out |
 | Named pipes (FIFOs) | M1 ride | Detail | yes | File type from `statx`. Who uses one is not shown: in `/proc/PID/fd` it is a path, not `pipe:[…]` |
 | Unix domain sockets | M5 | Place | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
-| D-Bus system bus | R3 | Detail |  | The bus names a process owns, in its inspector |
+| D-Bus system bus | R3 | Detail | yes | The well-known names a process owns (org.freedesktop.NetworkManager, ...), in its inspector; asked of the broker every 10 seconds, with systemd's units (ADR 0030). Not the unique names every connection has, nor who talks to whom |
 | D-Bus session bus | Out |  |  | Out of reach for the sensor and the server (ADR 0028) |
 | D-Bus messages live | Out |  |  | Needs root, and messages carry private data (ADR 0028) |
 | System V IPC | Out |  |  | Rare on a modern desktop (ADR 0028) |
@@ -311,7 +311,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
 | TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 
-## Time, logging and observability (done 4, open 4, out 0)
+## Time, logging and observability (done 5, open 3, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -322,7 +322,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Journal live stream | R3 | Look |  | With Journal; no news ticker |
 | Scheduled jobs | R3 | Place | yes | In the timetable, with Timers; cron and at only if they exist (not on Fedora Atomic): how many jobs per file, which users have a crontab, never what a job runs |
 | Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
-| Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
+| Package changes | R3 | Detail | yes | In the shipyard: packages added on top of each image and taken out of it, and when each image arrived (the update); "updated" with the date of the last one on the quarter. From the origin files that `rpm-ostree status` reads too, not rpm-ostree's D-Bus: that daemon starts on demand and ends when idle, and asking every 10 seconds would keep it running. When an image was built is in the ostree commit (binary), and left out. No list of Homebrew |
 
 ## Desktop and session layer (done 3, open 0, out 5)
 

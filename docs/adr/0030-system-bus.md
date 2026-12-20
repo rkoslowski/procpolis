@@ -75,4 +75,15 @@ files begin with "This is private data. Do not parse." The bus is its promise; t
   read on a change of state like a service's lock. The browser puts them on the door or Unix socket they made. The
   boot's phases come from the manager's monotonic timestamps (`FirmwareTimestampMonotonic`, ...), read each round until
   `FinishTimestampMonotonic` is set and then never again, since a boot doesn't change once it is over.
-- firewalld, rpm-ostree and fwupd will be asked the same way, each with its own decision about what is sent.
+- Bus names come from the broker in the same round (2026-12-20): `ListNames`, then
+  `GetConnectionUnixProcessID` for each well-known name; 28 names take about 1 ms. The browser shows them on the
+  process that owns them. Unique names (":1.42") and who sends what to whom stay out.
+- The firewall comes from firewalld in the same round (2026-12-20): the active zones and the default one
+  (`getActiveZones`, `getDefaultZone`, `getZoneSettings2`) and the ports of the services they let in
+  (`getServiceSettings2`); about 40 ms, since firewalld is written in Python. firewalld can be started by the bus on
+  demand, so these calls are sent with auto-start off: asking never starts a firewall that someone stopped. Without
+  firewalld the group is empty, and the browser says that nothing is known about a firewall, not that there is none.
+- rpm-ostree is not asked (2026-12-20): its daemon starts on demand and ends when idle, so a question every 10
+  seconds would keep it running for nothing. Its origin files (`/ostree/deploy/*/deploy/*.origin`), which anyone may
+  read, say which packages each image adds or removes. fwupd will be asked over the bus, with its own decision about
+  what is sent, and the same care not to start it.

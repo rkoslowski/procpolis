@@ -76,6 +76,26 @@ describe('channels in the City gates', () => {
     expect(desk.take('units', 'sshd.socket')).toEqual([]);
   });
 
+  it('judges a door open to every network by the firewall', () => {
+    const judge = (lets: string): Building => {
+      const known = new FactStore();
+      known.apply([facts('firewall', { public: { target: 'default', 'lets in': lets } })]);
+      const doors = channelSections({ sockets, processes }, new Desk(known)).find(
+        ({ name }) => name === 'Doors',
+      )?.buildings;
+      return only(doors, 'TCP 0.0.0.0:22');
+    };
+    const open = judge('22/tcp');
+    expect(open.shade).toBe('weak');
+    expect(open.summary).toBe('sshd, open to every network, and the firewall lets others in');
+    expect(open.facts.find(({ key }) => key === 'firewall')?.value).toBe(
+      'lets others in (zone public)',
+    );
+    const closed = judge('22/udp, 443/tcp');
+    expect(closed.shade).toBe('info');
+    expect(closed.summary).toBe('sshd, open to every network, but the firewall keeps others out');
+  });
+
   it('shows connections with what they carried', () => {
     const connection = only(sections.get('Connections'), '127.0.0.1:40000 → 127.0.0.1:631');
     expect(connection.people).toEqual([1]);

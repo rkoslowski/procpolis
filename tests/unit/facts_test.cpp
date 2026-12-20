@@ -196,6 +196,11 @@ TEST_CASE("Images: which one runs, which one is next, which one is kept") {
         system.write(deploy + checksum + ".0/usr/lib/modules/6." + version + "/config", "");
         system.write(deploy + checksum + ".0.origin",
                      "[origin]\ncontainer-image-reference=docker://example/" + version + "\n");
+        // A time that a reader can check: 2023-11-14 22:13:20 UTC.
+        std::filesystem::last_write_time(
+            system.path(deploy + checksum + ".0"),
+            std::chrono::clock_cast<std::chrono::file_clock>(
+                std::chrono::sys_seconds{std::chrono::seconds{1'700'000'000}}));
     };
     const auto add_entry = [&](const std::string& checksum, const std::string& menu) {
         system.link("sysroot/ostree/boot.1/default/" + checksum + "/0",
@@ -222,9 +227,17 @@ TEST_CASE("Images: which one runs, which one is next, which one is kept") {
     CHECK(system.read("images") ==
           Lines{"aaaaaaaaaa.0|state|running", "aaaaaaaaaa.0|system|City OS",
                 "aaaaaaaaaa.0|version|1", "aaaaaaaaaa.0|kernel|6.1",
-                "aaaaaaaaaa.0|image|docker://example/1", "bbbbbbbbbb.0|state|kept",
-                "bbbbbbbbbb.0|system|City OS", "bbbbbbbbbb.0|version|2", "bbbbbbbbbb.0|kernel|6.2",
-                "bbbbbbbbbb.0|image|docker://example/2"});
+                "aaaaaaaaaa.0|image|docker://example/1", "aaaaaaaaaa.0|arrived|1.7e+09",
+                "bbbbbbbbbb.0|state|kept", "bbbbbbbbbb.0|system|City OS", "bbbbbbbbbb.0|version|2",
+                "bbbbbbbbbb.0|kernel|6.2", "bbbbbbbbbb.0|image|docker://example/2",
+                "bbbbbbbbbb.0|arrived|1.7e+09"});
+    // Layered and removed packages, as rpm-ostree writes them.
+    system.write(deploy + "aaaaaaaaaaaaaaaa.0.origin",
+                 "[origin]\ncontainer-image-reference=x\n\n[packages]\nrequested=vim;htop;;\n\n"
+                 "[overrides]\nremove=firefox;\n");
+    const auto packages = system.read("images");
+    CHECK(std::ranges::contains(packages, "aaaaaaaaaa.0|added packages|vim, htop"));
+    CHECK(std::ranges::contains(packages, "aaaaaaaaaa.0|removed packages|firefox"));
     // After a rollback, the menu starts another image than the one that runs.
     boot("bbbbbbbbbbbbbbbb");
     CHECK(states() == Lines{"aaaaaaaaaa.0|state|starts next", "bbbbbbbbbb.0|state|running"});

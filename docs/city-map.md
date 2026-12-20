@@ -30,7 +30,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Timers and the clock | Town hall, the timetable | One building per timer, with what it starts and when; the clock green when synchronized; cron and at only where they exist | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
-| Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients. A socket that systemd made says which unit it starts | M5, R3 |
+| Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through; the firewall's zones stand next to the gates. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients. A socket that systemd made says which unit it starts | M5, R3 |
 | Devices | Workshop | One building per device (PCI, USB, input, camera, microphone), appearing and vanishing live; camera and microphone light up while in use | R4 |
 | Pipes, shared memory, traffic between processes | Roads and tunnels between buildings | Who talks to whom | M6 |
 

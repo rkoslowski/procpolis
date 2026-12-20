@@ -70,6 +70,8 @@ if [[ -S /run/dbus/system_bus_socket ]]; then
         journalctl -u procpolis-sensor --no-pager | tail -20 >&2 || true
         fail "it can't ask systemd about its units"
     }
+    city '^fact "bus names" "org.freedesktop.systemd1" "process" 1\.0+ ' > /dev/null ||
+        fail "it can't ask the bus who owns systemd's name"
 fi
 # adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
 city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"
