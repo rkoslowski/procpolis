@@ -286,6 +286,7 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "modules", .read = read_modules},
         FactReader{.group = "images", .read = read_images},
         FactReader{.group = "boot entries", .read = read_boot_entries},
+        FactReader{.group = "kernel crashes", .read = read_kernel_crashes},
         FactReader{.group = "processors", .read = read_processors},
         FactReader{.group = "power", .read = read_power},
         FactReader{.group = "users", .read = read_users},

@@ -7,13 +7,17 @@ import {
   reachOf,
   SocketKind,
   STATES,
+  type Reach,
   type Socket,
   type SocketStore,
 } from '../store/sockets';
+import { zonesLettingIn } from '../store/firewall';
+import { describeActivation, UNITS, unitOfPath, unitOfPort } from '../store/units';
 import {
   building,
   logarithmic,
   type Building,
+  type Desk,
   type GroupedFact,
   type Section,
   type Shade,
@@ -62,6 +66,35 @@ const REACH: Readonly<Record<ReturnType<typeof reachOf>, readonly [Shade, string
   'one address': ['info', 'on one address'],
 };
 
+/**
+ * How far a door reaches: open to every network is red only if the firewall lets others in, or
+ * if no firewall is known.
+ */
+function judged(
+  reach: Reach,
+  zones: string[] | null,
+): { shade: Shade; reach: string; firewall: string } {
+  const [shade, text] = REACH[reach];
+  if (reach !== 'everywhere' || zones === null) {
+    return {
+      shade,
+      reach: text,
+      firewall: reach === 'everywhere' ? 'not known: firewalld doesn’t run' : '',
+    };
+  }
+  return zones.length === 0
+    ? {
+        shade: 'info',
+        reach: `${text}, but the firewall keeps others out`,
+        firewall: 'keeps others out',
+      }
+    : {
+        shade: 'weak',
+        reach: `${text}, and the firewall lets others in`,
+        firewall: `lets others in (zone ${zones.join(', zone ')})`,
+      };
+}
+
 function inetFacts(item: string, socket: Socket, held: string): GroupedFact[] {
   const facts = [
     fact(item, 'kind', KIND_NAMES[socket.kind]),
@@ -106,7 +139,12 @@ function aboutPath(path: string): string {
 }
 
 /** The sections, from what is open to the network to what never leaves one program. */
-export function channelSections({ sockets, processes }: Channels): Section[] {
+export function channelSections({ sockets, processes }: Channels, desk?: Desk): Section[] {
+  // A socket that systemd made for a unit (socket activation, ADR 0030) tells so, with its facts.
+  const made = (unit: string | null): { about: string; facts: GroupedFact[] } =>
+    unit === null || desk === undefined
+      ? { about: '', facts: [] }
+      : { about: ` ${describeActivation(desk.store, unit)}`, facts: desk.take(UNITS, unit) };
   const held = holders(processes);
   const holdersOf = (inode: bigint) => held.sockets.get(inode) ?? [];
   const all = [...sockets.byId.values()];
@@ -128,7 +166,12 @@ export function channelSections({ sockets, processes }: Channels): Section[] {
     const local = formatAddress(socket.local, socket.localPort);
     if (isDoor(socket)) {
       const item = `${KIND_NAMES[socket.kind]} ${local}`;
-      const [shade, reach] = REACH[reachOf(socket)];
+      const tcp = socket.kind === SocketKind.Tcp;
+      const { shade, reach, firewall } = judged(
+        reachOf(socket),
+        desk === undefined ? null : zonesLettingIn(desk.store, tcp, socket.localPort),
+      );
+      const unit = made(desk === undefined ? null : unitOfPort(desk.store, tcp, socket.localPort));
       doors.push(
         building({
           id: `doors/${String(socket.id)}`,
@@ -137,8 +180,14 @@ export function channelSections({ sockets, processes }: Channels): Section[] {
           shade,
           summary: [names, reach].filter((part) => part !== '').join(', '),
           about:
-            'A door: a program waits here for others to come. One that is open to every network can be reached by any computer that reaches this one, unless a firewall stops it.',
-          facts: [...inetFacts(item, socket, names), fact(item, 'reach', reach)],
+            'A door: a program waits here for others to come. One that is open to every network can be reached by any computer that reaches this one, unless a firewall stops it.' +
+            unit.about,
+          facts: [
+            ...inetFacts(item, socket, names),
+            fact(item, 'reach', reach),
+            ...(firewall === '' ? [] : [fact(item, 'firewall', firewall)]),
+            ...unit.facts,
+          ],
           people: ids,
         }),
       );
@@ -179,17 +228,19 @@ export function channelSections({ sockets, processes }: Channels): Section[] {
   }
   const local = [...listeners.entries()].map(([path, { socket, clients, count }]) => {
     const servers = namesOf(processes, holdersOf(socket.inode));
+    const unit = made(desk === undefined ? null : unitOfPath(desk.store, path));
     return building({
       id: `unix/${path}`,
       name: path,
       height: 0.08 + 0.92 * logarithmic(count, 1000),
       shade: count === 0 ? 'quiet' : 'info',
       summary: [servers, `${String(count)} connected`].filter((part) => part !== '').join(', '),
-      about: aboutPath(path),
+      about: aboutPath(path) + unit.about,
       facts: [
         fact(path, 'held by', servers === '' ? 'nobody we may see' : servers),
         fact(path, 'connections', count),
         fact(path, 'user', socket.user),
+        ...unit.facts,
       ],
       people: [...clients],
     });

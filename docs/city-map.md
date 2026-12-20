@@ -13,7 +13,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |
-| Kernel version, taint, livepatches | Citadel, the keep | The tallest tower; a mark while the kernel reports errors | M2, R3 |
+| Kernel version, taint, livepatches, saved crashes | Citadel, the keep | The tallest tower; red while the kernel reports errors; how many crash reports it saved, and the last | M2, R3 |
 | Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
 | eBPF programs that processes hold | Citadel, inside the wall | One house per kind of program, its holders as people | R1 |
@@ -21,7 +21,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Kernel threads | Citadel, the staff | One block for all, with a list | M3 |
 | Audit log | Citadel, the audit office | One building per type of record; one that says whether the log is read | T1 |
 | SELinux denials | Citadel, the refusals | One building per broken rule: red when refused, blue when only noted | T1 |
-| System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
+| System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back. The running one tells how long this boot took, phase by phase | M2, R3 |
 | Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
 | Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, a mark for a crash or an OOM kill; a glow while it reads or writes files | M4, R3, R6 |
 | Processes whose program isn't in the city | Guest house | Blocks for those hidden from us, for deleted programs, and for programs in folders the city doesn't show; those of compounds live there | M3, R2 |
@@ -29,8 +29,9 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Control groups and systemd units, users | Town hall | Plates inside plates like the real hierarchy, with what systemd says about each unit; units without processes in a section of their own, failed ones red; frozen groups blue; how well a service is locked in, as a way to group the inhabitants | M3, R3 |
 | Timers and the clock | Town hall, the timetable | One building per timer, with what it starts and when; the clock green when synchronized; cron and at only where they exist | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
+| Warnings, errors and crashes | Town hall, on the unit; sections Journal and Crashes | A unit is red while it wrote errors to the journal in the last hour; what has no building gets one in Journal; each program that crashed since the boot is a red building in Crashes | R3 |
 | Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
-| Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients | M5, R3 |
+| Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through; the firewall's zones stand next to the gates. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients. A socket that systemd made says which unit it starts | M5, R3 |
 | Devices | Workshop | One building per device (PCI, USB, input, camera, microphone), appearing and vanishing live; camera and microphone light up while in use | R4 |
 | Pipes, shared memory, traffic between processes | Roads and tunnels between buildings | Who talks to whom | M6 |
 

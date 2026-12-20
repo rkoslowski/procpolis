@@ -138,7 +138,14 @@ it('says which input devices and eBPF programs a process holds', () => {
     }),
   ]);
   const known = new FactStore();
-  known.apply([facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } })]);
+  known.apply([
+    facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } }),
+    facts('bus names', {
+      'org.example.Web': { process: 1001 }, // the PID, not the ID
+      'org.example.Admin': { process: 1001 },
+      'org.example.Other': { process: 1 },
+    }),
+  ]);
   const subject = processes.byId.get(1);
   if (subject === undefined) {
     throw new Error('no process');
@@ -147,4 +154,5 @@ it('says which input devices and eBPF programs a process holds', () => {
   expect(lines.get('Reads input from')).toBe('A keyboard (keyboard), event9');
   expect(lines.get('eBPF')).toBe('2 programs: filters the packets of a control group. 1 map');
   expect(lines.get('Runs')).toBe('1 virtual machine with 2 processors');
+  expect(lines.get('Names on the system bus')).toBe('org.example.Admin, org.example.Web');
 });

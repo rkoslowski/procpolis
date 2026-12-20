@@ -1,10 +1,20 @@
 import type { ProcessStore } from '../store/processes';
 import { peopleByGroup, unitName } from '../store/groups';
+import {
+  complaintsMark,
+  complaintsOf,
+  CRASHES,
+  crashOf,
+  describeComplaints,
+  describeCrash,
+  JOURNAL,
+  summarizeComplaints,
+} from '../store/journal';
 import { lockedFiles } from '../store/locks';
 import { describeSessions, SESSIONS, sessionsOf } from '../store/sessions';
 import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
 import { groupName, USER_KINDS, userKind } from '../store/rights';
-import { describeUnitState, UNITS, unitMark, unitState } from '../store/units';
+import { BUS_NAMES, describeUnitState, UNITS, unitMark, unitState } from '../store/units';
 import { formatPeople, formatSize } from '../ui/format';
 import { memoryShare } from './people';
 import { registry, type Registered } from './registry';
@@ -24,6 +34,10 @@ const KINDS: ReadonlyMap<string, string> = new Map([
   ],
   ['slice', 'A slice: the computer is divided between the groups in it.'],
   ['timer', 'A timer: at set times, systemd starts another unit.'],
+  [
+    'socket',
+    'A socket: systemd listens here, and starts a service when the first program connects.',
+  ],
 ]);
 
 const aboutUnit = (name: string): string =>
@@ -62,7 +76,9 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
     const name = path === '/' ? 'The whole system' : unitName(path);
     const state = unitState(store, unitId(path));
     const frozen = store.text(GROUPS, path, 'frozen') === 'yes';
-    const mark = frozen ? 'info' : state === null ? null : unitMark(state);
+    const complaints = complaintsOf(store, unitId(path));
+    const mark =
+      (frozen ? 'info' : state === null ? null : unitMark(state)) ?? complaintsMark(complaints);
     return building({
       id: `${GROUPS}/${path}`,
       name,
@@ -73,6 +89,7 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
         formatPeople(people.length),
         ...(memory > 0 ? [formatSize(memory)] : []),
         ...(load === null ? [] : [`${(load * 100).toFixed(load < 0.1 ? 1 : 0)}% of a processor`]),
+        ...(complaints === null ? [] : [summarizeComplaints(complaints)]),
       ].join(', '),
       about:
         path === '/'
@@ -85,8 +102,13 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
                     'The kernel has frozen it: its processes stand still until it is thawed. systemd does that to the sessions of users while the computer sleeps, and on systemctl freeze.',
                   ]
                 : []),
+              ...describeComplaints(complaints),
             ].join(' '),
-      facts: [...desk.take(GROUPS, path), ...desk.take(UNITS, unitId(path))],
+      facts: [
+        ...desk.take(GROUPS, path),
+        ...desk.take(UNITS, unitId(path)),
+        ...(path === '/' ? [] : desk.take(JOURNAL, unitId(path))),
+      ],
       people,
       ...(inside.length > 0 ? { inside } : {}),
     });
@@ -103,20 +125,78 @@ function unitsWithout(desk: Desk): Building[] {
     .filter((id) => !groups.has(id) && !id.endsWith('.timer'))
     .map((id) => ({ id, state: unitState(store, id) }))
     .sort((a, b) => Number(b.state?.active === 'failed') - Number(a.state?.active === 'failed'))
-    .map(({ id, state }) => {
+    .flatMap(({ id, state }) => {
+      // Sockets that the City gates showed have given their facts away there.
+      const facts = desk.take(UNITS, id);
+      if (facts.length === 0) {
+        return [];
+      }
       const name = unitName(id);
+      const complaints = complaintsOf(store, id);
       return building({
         id: `${UNITS}/${id}`,
         name,
         height: 0.1,
         shade:
           (state === null ? null : unitMark(state)) ??
+          complaintsMark(complaints) ??
           (state?.sub === 'exited' ? 'quiet' : 'plain'),
-        summary: state === null ? '' : `${state.active} (${state.sub})`,
-        about: [aboutUnit(name), ...aboutState(desk, id)].join(' '),
-        facts: desk.take(UNITS, id),
+        summary: [
+          state === null ? '' : `${state.active} (${state.sub})`,
+          summarizeComplaints(complaints),
+        ]
+          .filter((part) => part !== '')
+          .join(', '),
+        about: [aboutUnit(name), ...aboutState(desk, id), ...describeComplaints(complaints)].join(
+          ' ',
+        ),
+        facts: [...facts, ...desk.take(JOURNAL, id)],
       });
     });
+}
+
+/** What wrote to the journal and has no building of its own: programs without a unit, units that stopped. */
+function journal(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(JOURNAL).flatMap((item) => {
+    const facts = desk.take(JOURNAL, item);
+    if (facts.length === 0) {
+      return [];
+    }
+    const complaints = complaintsOf(store, item);
+    return [
+      building({
+        id: `${JOURNAL}/${item}`,
+        name: item,
+        height:
+          0.1 + 0.5 * logarithmic((complaints?.errors ?? 0) + (complaints?.warnings ?? 0), 1000),
+        shade: complaintsMark(complaints) ?? 'plain',
+        summary: summarizeComplaints(complaints),
+        about: describeComplaints(complaints).join(' '),
+        facts,
+      }),
+    ];
+  });
+}
+
+/** Programs that crashed since the computer started, one building each. */
+function crashes(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(CRASHES).map((program) => {
+    const crash = crashOf(store, program);
+    return building({
+      id: `${CRASHES}/${program}`,
+      name: program.slice(program.lastIndexOf('/') + 1) || program,
+      height: 0.1 + 0.5 * logarithmic(crash?.times ?? 1, 100),
+      shade: 'weak',
+      summary:
+        crash === null
+          ? ''
+          : `${crash.signal}, ${crash.times === 1 ? 'once' : `${String(crash.times)} times`}`,
+      about: crash === null ? '' : describeCrash(crash),
+      facts: desk.take(CRASHES, program),
+    });
+  });
 }
 
 const CLOCK = 'system clock';
@@ -314,9 +394,14 @@ export function townHall(
   lockedFiles(desk.store).forEach((path) => desk.take('file locks', path));
   // Shown on the processes that read them, until the workshop has the devices (R4).
   desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
+  // Told on the process that owns them (ADR 0030).
+  desk.store.items(BUS_NAMES).forEach((name) => desk.take(BUS_NAMES, name));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
   const groups = controlGroups(desk, processes);
   const times = timetable(desk);
+  const stopped = unitsWithout(desk);
+  // After the units, which take what they wrote themselves.
+  const complaints = journal(desk);
   const count = desk.store.items(GROUPS).length;
   return {
     name: 'Town hall',
@@ -341,9 +426,23 @@ export function townHall(
       {
         name: 'Units without processes',
         about:
-          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray.',
-        buildings: unitsWithout(desk),
+          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray, and sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
+        buildings: stopped,
         weight: 30,
+      },
+      {
+        name: 'Journal',
+        about:
+          'What wrote warnings or errors to the system journal in the last hour and has no building of its own: programs that run in no unit of their own, and units that stopped. Red: errors. Units that run carry their marks on their building.',
+        buildings: complaints,
+        weight: 20,
+      },
+      {
+        name: 'Crashes',
+        about:
+          'Programs that crashed since the computer started, and how. The kernel ended them for something they did, such as touching memory that wasn’t theirs.',
+        buildings: crashes(desk),
+        weight: 10,
       },
       registry(desk, programs),
       {

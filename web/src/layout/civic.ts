@@ -2,6 +2,13 @@ import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import type { Refusal } from '../store/denials';
 import type { FactStore } from '../store/facts';
 import { bpfHolders, bpfKind } from '../store/held';
+import {
+  complaintsMark,
+  complaintsOf,
+  describeComplaints,
+  JOURNAL,
+  summarizeComplaints,
+} from '../store/journal';
 import { ProcessStore } from '../store/processes';
 import { SocketStore } from '../store/sockets';
 import {
@@ -580,6 +587,20 @@ function citadel(
   });
   const reasons = taintReasons(desk.number('kernel', '', 'taint'));
   const release = store.text('kernel', '', 'release');
+  // The kernel's log, from the journal (dmesg needs a right that the sensor doesn't have).
+  const kernelLog = complaintsOf(store, 'kernel');
+  const crashed = store.number('kernel crashes', '', 'crashes') ?? 0;
+  const crashedAt = new Date((store.number('kernel crashes', '', 'last at') ?? 0) * 1000);
+  const crashReport =
+    crashed === 0
+      ? []
+      : [
+          `It saved ${crashed === 1 ? 'a report of a crash' : `reports of ${String(crashed)} crashes`} (pstore): the last was ${store.text('kernel crashes', '', 'last reason') === 'panic' ? 'a panic, after which the computer had to start again' : `an ${store.text('kernel crashes', '', 'last reason') ?? 'oops'}`}${
+            Number.isNaN(crashedAt.getTime()) || crashedAt.getTime() === 0
+              ? ''
+              : `, on ${crashedAt.toISOString().slice(0, 10)}`
+          }.`,
+        ];
   const keep =
     release === null
       ? []
@@ -588,15 +609,36 @@ function citadel(
             id: 'kernel/',
             name: `Linux ${release}`,
             height: 1,
-            // Not weak: the mark is for those who read reports about errors.
-            shade: reasons.length > 0 ? 'info' : 'good',
-            summary: reasons.length > 0 ? 'tainted' : 'clean',
-            about:
-              'The kernel: the only program that may do everything. All others have to ask it.' +
-              (reasons.length > 0
-                ? ` It is marked as tainted, because ${reasons.join(', and ')}. Its developers then don’t trust reports about errors.`
-                : ''),
-            facts: [...desk.take('kernel', ''), ...traits],
+            // Not weak for a taint: that mark is for those who read reports about errors.
+            shade:
+              complaintsMark(kernelLog) ?? (reasons.length > 0 || crashed > 0 ? 'info' : 'good'),
+            summary: [
+              reasons.length > 0 ? 'tainted' : 'clean',
+              summarizeComplaints(kernelLog),
+              crashed === 0
+                ? ''
+                : crashed === 1
+                  ? '1 crash saved'
+                  : `${String(crashed)} crashes saved`,
+            ]
+              .filter((part) => part !== '')
+              .join(', '),
+            about: [
+              'The kernel: the only program that may do everything. All others have to ask it.',
+              ...(reasons.length > 0
+                ? [
+                    `It is marked as tainted, because ${reasons.join(', and ')}. Its developers then don’t trust reports about errors.`,
+                  ]
+                : []),
+              ...describeComplaints(kernelLog),
+              ...crashReport,
+            ].join(' '),
+            facts: [
+              ...desk.take('kernel', ''),
+              ...traits,
+              ...desk.take(JOURNAL, 'kernel'),
+              ...desk.take('kernel crashes', ''),
+            ],
           }),
         ];
   const threads = crowd.get(BLOCKS.staff) ?? [];
@@ -648,6 +690,24 @@ function citadel(
   };
 }
 
+const BOOT = 'this boot';
+const PHASES = ['firmware', 'loader', 'kernel', 'initrd', 'userspace'] as const;
+
+/** How long this boot took, phase by phase. */
+function describeBoot(store: FactStore): string {
+  const all = store.number('boot', BOOT, 'in all');
+  const phases = PHASES.flatMap((phase) => {
+    const seconds = store.number('boot', BOOT, phase);
+    return seconds === null ? [] : [`${seconds.toFixed(1)} s ${phase}`];
+  });
+  if (store.text('boot', BOOT, 'state') === 'still starting') {
+    return 'This boot is still starting.';
+  }
+  return all === null || phases.length === 0
+    ? ''
+    : `This boot took ${all.toFixed(1)} s: ${phases.join(', ')}. Firmware and loader ran before the kernel; userspace is systemd starting everything else.`;
+}
+
 function shipyard(desk: Desk): Quarter {
   const { store } = desk;
   const images = store.items('images').map((item) => {
@@ -659,10 +719,30 @@ function shipyard(desk: Desk): Quarter {
       height,
       shade,
       summary: state,
-      about: `A complete, read-only image of the system (everything below /usr). ${about}`,
-      facts: desk.take('images', item),
+      about: `A complete, read-only image of the system (everything below /usr). ${about}${
+        state === 'running' ? ` ${describeBoot(store)}` : ''
+      }`,
+      facts: [
+        ...desk.take('images', item),
+        ...(state === 'running' ? desk.take('boot', BOOT) : []),
+      ],
     });
   });
+  // Without images (not an image-based system), this boot stands on its own.
+  const boot = desk.take('boot', BOOT);
+  if (boot.length > 0) {
+    images.push(
+      building({
+        id: `boot/${BOOT}`,
+        name: 'This boot',
+        height: 0.5,
+        shade: 'good',
+        summary: '',
+        about: describeBoot(store),
+        facts: boot,
+      }),
+    );
+  }
   const entries = store.items('boot entries').map((item) =>
     building({
       id: `boot entries/${item}`,
@@ -674,10 +754,22 @@ function shipyard(desk: Desk): Quarter {
       facts: desk.take('boot entries', item),
     }),
   );
+  // The last update: the image that arrived last, whether it runs yet or not.
+  const arrivals = store
+    .items('images')
+    .map((item) => store.number('images', item, 'arrived') ?? 0)
+    .filter((seconds) => seconds > 0);
+  // A broken stream can carry any number, and toISOString() throws for an impossible date.
+  const last = new Date(Math.max(0, ...arrivals) * 1000);
+  const updated =
+    arrivals.length === 0 || Number.isNaN(last.getTime())
+      ? ''
+      : `, updated ${last.toISOString().slice(0, 10)}`;
   return {
     name: 'Shipyard',
-    about: 'The images of the system, and what the boot menu offers.',
-    summary: images.length === 1 ? '1 image' : `${String(images.length)} images`,
+    about:
+      'The images of the system, and what the boot menu offers. An update puts a new image next to the running one; it runs after the next restart. Packages that rpm-ostree added or removed are part of each image.',
+    summary: (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
     sections: [
       { name: 'Images', buildings: images, weight: 6 },
       { name: 'Boot menu', buildings: entries, weight: 3 },

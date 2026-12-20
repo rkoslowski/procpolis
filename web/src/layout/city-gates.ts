@@ -1,3 +1,4 @@
+import { describeZone, FIREWALL, isWide, portsLetIn } from '../store/firewall';
 import { formatSize } from '../ui/format';
 import { channelSections, type Channels } from './channels';
 import {
@@ -178,6 +179,22 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
       };
     },
   );
+  const zones = store.items(FIREWALL).map((zone) =>
+    building({
+      id: `${FIREWALL}/${zone}`,
+      name: `Zone ${zone}`,
+      height: 0.15 + 0.5 * logarithmic(portsLetIn(store, zone), 65536),
+      shade: isWide(store, zone) ? 'weak' : 'good',
+      summary: [
+        text(FIREWALL, zone, 'default') === 'yes' ? 'the default' : '',
+        text(FIREWALL, zone, 'interfaces'),
+      ]
+        .filter((part) => part !== '')
+        .join(', '),
+      about: describeZone(store, zone),
+      facts: desk.take(FIREWALL, zone),
+    }),
+  );
   return {
     name: 'City gates',
     about:
@@ -186,7 +203,8 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
     sections: [
       { name: 'Interfaces', buildings: gates, weight: Math.max(gates.length, 3) },
       { name: 'Neighbors', buildings: neighbors },
-      ...(channels === undefined ? [] : channelSections(channels)),
+      ...(zones.length === 0 ? [] : [{ name: 'Firewall', buildings: zones }]),
+      ...(channels === undefined ? [] : channelSections(channels, desk)),
     ],
   };
 }

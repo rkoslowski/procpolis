@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 140 | Works end to end |
-| Open | 44 | In one of the tracks R3 to R7, before M6 |
+| Done | 150 | Works end to end |
+| Open | 34 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 10 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 13, open 2, out 3)
+## systemd, services and boot (done 15, open 0, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
 | Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
-| Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
+| Socket activation | R3 | Detail | yes | On the door or Unix socket in the City gates, matched by port or path: "systemd holds it and starts X when the first program connects", or "handed it to X, which runs"; with the socket unit's facts (listens on, starts, one process per connection). Sockets that nobody holds open now are units without processes in the town hall |
 | Timers | R3 | Place | yes | The timetable in the town hall: one building per timer of the system, with what it starts, when (its OnCalendar= and the like), when it ran last and runs next, and whether it catches up missed times. Timers of the user's own manager are not on the system bus |
 | User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
 | Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
@@ -147,7 +147,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail | yes | On the building of the user: each session in words (a desktop on seat0, a terminal from another computer, its own systemd) and as facts (kind, class, seat, through which PAM service, since when, its first process). From logind over the system bus, not `/run/systemd/sessions`, whose files say "private data, do not parse" (ADR 0030) |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
-| Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
+| Boot timeline | R3 | Detail | yes | On the running image in the shipyard (a building of its own without images): firmware, loader, kernel, initrd, userspace and in all, from systemd's monotonic timestamps; "still starting" until systemd has finished. Each unit's own start time and how long it took come with its facts (since, took to start) |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
 | Secure Boot state | M2 ride | Look | yes | Citadel, the wall. Explained and judged, like all protections |
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
@@ -185,7 +185,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
 | Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
-## Security (done 19, open 1, out 5)
+## Security (done 20, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -207,7 +207,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Audit subsystem | T1 | Place | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
 | Module signing and IMA/EVM | R1 | Look | yes | Citadel, the wall: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
-| Firewall | R3 | Look |  | Over the read-only D-Bus of firewalld, no new right: zones, open services and ports. A door is red only if it listens to every network and the firewall lets it through. No hit counters |
+| Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, as buildings in the City gates, with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
@@ -241,14 +241,14 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | XDP and TC programs | R7 | Detail |  | On the gate: an eBPF program filters packets here (attributes of the interface) |
 | Netlink sockets | R7 | Detail |  | On the process: it talks to the kernel over netlink |
 
-## Inter-process communication (done 6, open 1, out 7)
+## Inter-process communication (done 7, open 0, out 7)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads with M6 (ADR 0028). Which end reads is left out |
 | Named pipes (FIFOs) | M1 ride | Detail | yes | File type from `statx`. Who uses one is not shown: in `/proc/PID/fd` it is a path, not `pipe:[…]` |
 | Unix domain sockets | M5 | Place | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
-| D-Bus system bus | R3 | Detail |  | The bus names a process owns, in its inspector |
+| D-Bus system bus | R3 | Detail | yes | The well-known names a process owns (org.freedesktop.NetworkManager, ...), in its inspector; asked of the broker every 10 seconds, with systemd's units (ADR 0030). Not the unique names every connection has, nor who talks to whom |
 | D-Bus session bus | Out |  |  | Out of reach for the sensor and the server (ADR 0028) |
 | D-Bus messages live | Out |  |  | Needs root, and messages carry private data (ADR 0028) |
 | System V IPC | Out |  |  | Rare on a modern desktop (ADR 0028) |
@@ -260,7 +260,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (done 11, open 4, out 5)
+## Kernel internals (done 13, open 2, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -278,8 +278,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Loaded eBPF programs and maps | R1 | Detail | yes | With Loaded eBPF programs; maps as a count per process |
 | Tracing infrastructure | Out |  |  | A list of tracepoints; meta, not system state |
 | sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
-| Kernel log | R3 | Look |  | Through the journal (`dmesg_restrict` is 1 on Fedora): warnings and errors as a mark on the keep |
-| Crashes and oopses | R3 | Detail |  | On the keep: the last boot ended in a crash (pstore) |
+| Kernel log | R3 | Look | yes | Through the journal (`dmesg_restrict` is 1, and `/dev/kmsg` would need `CAP_SYSLOG`): the keep is red while the kernel wrote errors in the last hour; warnings and errors counted, the last message in the inspector (ADR 0031) |
+| Crashes and oopses | R3 | Detail | yes | On the keep: how many crash reports the kernel saved in pstore (still in `/sys/fs/pstore`, or kept by systemd-pstore in `/var/lib/systemd/pstore`), and whether the last was a panic or an oops, and when. From the header of each report's first part ("Panic#1 Part1"), so a crash counts once; the rest of the log stays unread. Root-only, read with `CAP_DAC_READ_SEARCH` |
 | Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
@@ -311,18 +311,18 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
 | TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 
-## Time, logging and observability (done 4, open 4, out 0)
+## Time, logging and observability (done 8, open 0, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Uptime and load average | M2 ride | Place | yes | Power station, the load tower |
 | Pressure stall info | M2 ride | Look | yes | Power station, the control room |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
-| Journal | R3 | Look |  | sd-journal with `CAP_DAC_READ_SEARCH`: a mark on a unit, program or the keep while it has recent warnings or errors; its last messages in the inspector |
-| Journal live stream | R3 | Look |  | With Journal; no news ticker |
+| Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit's town hall building is red while it wrote errors in the last hour, with the counts and its last message; what has no building (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
+| Journal live stream | R3 | Look | yes | The same reading as Journal: marks come as entries arrive (at most once a second) and go after an hour. No ticker of messages |
 | Scheduled jobs | R3 | Place | yes | In the timetable, with Timers; cron and at only if they exist (not on Fedora Atomic): how many jobs per file, which users have a crontab, never what a job runs |
-| Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
-| Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
+| Core dumps | R3 | Look | yes | From systemd-coredump's entries in all journals (a user's crash is in the user's journal), since the boot began: the section "Crashes" in the town hall, one red building per program with how often and the last signal; the inspector of the program's file says it crashed. Program, signal, time, process and unit only; never the message, which holds the stack (ADR 0031) |
+| Package changes | R3 | Detail | yes | In the shipyard: packages added on top of each image and taken out of it, and when each image arrived (the update); "updated" with the date of the last one on the quarter. From the origin files that `rpm-ostree status` reads too, not rpm-ostree's D-Bus: that daemon starts on demand and ends when idle, and asking every 10 seconds would keep it running. When an image was built is in the ostree commit (binary), and left out. No list of Homebrew |
 
 ## Desktop and session layer (done 3, open 0, out 5)
 

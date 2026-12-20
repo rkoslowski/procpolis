@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { FactStore } from './facts';
 import { facts } from './testing';
-import { describeLock, describeUnitState, lockLevel, lockOf, serviceOf, unitMark } from './units';
+import {
+  describeLock,
+  describeUnitState,
+  lockLevel,
+  lockOf,
+  serviceOf,
+  unitMark,
+  unitOfPath,
+  unitOfPort,
+} from './units';
 
 describe('unit states', () => {
   it('marks failed units red and changing ones blue', () => {
@@ -49,5 +58,29 @@ describe('how a service is locked in', () => {
     expect(lock === null ? '' : describeLock(lock)).toBe(
       'systemd locks in its service web.service with 3 of 4 protections; not: d.',
     );
+  });
+});
+
+describe('sockets that systemd holds', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('units', {
+      'sshd.socket': { 'listens on': 'Stream [::]:22' },
+      'dns.socket': { 'listens on': 'Datagram 127.0.0.1:53; Stream 127.0.0.1:53' },
+      'cups.socket': { 'listens on': 'Stream /run/cups/cups.sock' },
+      'plain.service': { state: 'active' },
+    }),
+  ]);
+
+  it('finds a socket unit by port and protocol', () => {
+    expect(unitOfPort(store, true, 22)).toBe('sshd.socket');
+    expect(unitOfPort(store, false, 22)).toBeNull();
+    expect(unitOfPort(store, false, 53)).toBe('dns.socket');
+    expect(unitOfPort(store, true, 2)).toBeNull(); // ":22" ends in "2", but not in ":2"
+  });
+
+  it('finds a socket unit by path', () => {
+    expect(unitOfPath(store, '/run/cups/cups.sock')).toBe('cups.socket');
+    expect(unitOfPath(store, '/run/cups')).toBeNull();
   });
 });

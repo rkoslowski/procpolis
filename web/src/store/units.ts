@@ -107,3 +107,62 @@ export function describeLock(lock: Lock): string {
     lock.off.length > 0 && lock.off.length <= 5 ? `; not: ${lock.off.join(', ')}` : ''
   }.`;
 }
+
+/** What a socket unit listens on: "Stream", "/run/cups/cups.sock" or "Stream", "[::]:22". */
+function listensOf(store: FactStore, unit: string): { kind: string; address: string }[] {
+  const text = store.text(UNITS, unit, 'listens on') ?? '';
+  return text === ''
+    ? []
+    : text.split('; ').map((part) => {
+        const space = part.indexOf(' ');
+        return { kind: part.slice(0, space), address: part.slice(space + 1) };
+      });
+}
+
+/** The socket unit that listens on a Unix socket of this path, if systemd made it. */
+export function unitOfPath(store: FactStore, path: string): string | null {
+  return (
+    store
+      .items(UNITS)
+      .find((unit) => listensOf(store, unit).some(({ address }) => address === path)) ?? null
+  );
+}
+
+/** The socket unit that listens on this port, TCP for Stream and UDP for Datagram. */
+export function unitOfPort(store: FactStore, tcp: boolean, port: number): string | null {
+  const kind = tcp ? 'Stream' : 'Datagram';
+  const ends = `:${String(port)}`;
+  return (
+    store
+      .items(UNITS)
+      .find((unit) =>
+        listensOf(store, unit).some(
+          (listen) =>
+            listen.kind === kind &&
+            (listen.address.endsWith(ends) || listen.address === String(port)),
+        ),
+      ) ?? null
+  );
+}
+
+/** One sentence: who made a socket, and what it starts. */
+export function describeActivation(store: FactStore, unit: string): string {
+  const starts = store.text(UNITS, unit, 'starts') ?? '';
+  if (starts === '') {
+    return `systemd made it for ${unit}.`;
+  }
+  const running = unitState(store, starts.split(', ')[0] ?? '')?.active === 'active';
+  return running
+    ? `systemd made it (${unit}) and handed it to ${starts}, which runs.`
+    : `systemd holds it (${unit}) and starts ${starts} when the first program connects.`;
+}
+
+export const BUS_NAMES = 'bus names';
+
+/** The names a process owns on the system bus, such as org.freedesktop.NetworkManager. */
+export function busNamesOf(store: FactStore, pid: number): string[] {
+  return store
+    .items(BUS_NAMES)
+    .filter((name) => store.number(BUS_NAMES, name, 'process') === pid)
+    .sort();
+}

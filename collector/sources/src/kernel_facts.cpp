@@ -2,10 +2,15 @@
 
 #include "text.hpp"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -155,6 +160,32 @@ void read_modules(const SystemRoot& root, FactList& facts) {
     parse_modules(root.read("proc/modules").value_or(""), facts);
 }
 
+namespace {
+
+/// When a file or folder was last changed, in seconds since the Unix epoch.
+std::optional<double> modified(const SystemRoot& root, const std::string& path) {
+    auto opened = root.open(path, O_PATH | O_CLOEXEC);
+    struct stat info{};
+    if (!opened || ::fstat(opened->get(), &info) != 0) {
+        return std::nullopt;
+    }
+    return static_cast<double>(info.st_mtim.tv_sec);
+}
+
+/// "a;b;c;" as "a, b, c": how rpm-ostree writes package lists in an origin file.
+std::string package_list(std::string_view text) {
+    std::string result;
+    for (const auto part : std::views::split(text, ';')) {
+        if (!part.empty()) {
+            result += result.empty() ? "" : ", ";
+            result.append(part.begin(), part.end());
+        }
+    }
+    return result;
+}
+
+} // namespace
+
 void read_images(const SystemRoot& root, FactList& facts) {
     // "ostree=" on the command line is a chain of symlinks that ends at the image that was started.
     // Boot entries have the same parameter.
@@ -203,8 +234,53 @@ void read_images(const SystemRoot& root, FactList& facts) {
             facts.text(item, "kernel", kernels.empty() ? std::string{} : kernels.front());
             const auto origin = root.read(path + ".origin").value_or("");
             facts.text(item, "image", value_of(origin, "container-image-reference"));
-            facts.text(item, "added packages", value_of(origin, "requested"));
+            // Packages layered on top of the image, and packages of the image taken out.
+            facts.text(item, "added packages", package_list(value_of(origin, "requested")));
+            facts.text(item, "removed packages", package_list(value_of(origin, "remove")));
+            // ostree makes the folder of an image when it puts the image in place: the update.
+            if (const auto arrived = modified(root, path)) {
+                facts.number(item, "arrived", *arrived, proto::FactUnit::UnixTime);
+            }
         }
+    }
+}
+
+void read_kernel_crashes(const SystemRoot& root, FactList& facts) {
+    // The kernel saves its log there when it crashes, if the firmware or a reserved part of memory
+    // keeps it. systemd-pstore moves the reports to /var/lib at the next start.
+    double crashes = 0;
+    double last = 0;
+    std::string reason;
+    const auto look = [&](const std::string& folder) {
+        for (const auto& name : root.list(folder)) {
+            const auto path = std::format("{}/{}", folder, name);
+            if (!name.starts_with("dmesg-")) {
+                continue;
+            }
+            auto found = pstore_reason(root.read(path).value_or(""));
+            if (found.empty()) {
+                continue;
+            }
+            ++crashes;
+            if (const auto time = modified(root, path); time && *time >= last) {
+                last = *time;
+                reason = std::move(found);
+            }
+        }
+    };
+    look("sys/fs/pstore");
+    const std::string kept = "var/lib/systemd/pstore";
+    look(kept);
+    for (const auto& folder : root.folders(kept)) {
+        look(std::format("{}/{}", kept, folder));
+    }
+    if (crashes == 0) {
+        return;
+    }
+    facts.number("", "crashes", crashes);
+    facts.text("", "last reason", reason);
+    if (last > 0) {
+        facts.number("", "last at", last, proto::FactUnit::UnixTime);
     }
 }
 

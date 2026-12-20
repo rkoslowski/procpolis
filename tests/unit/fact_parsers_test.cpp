@@ -198,6 +198,19 @@ TEST_CASE("The clock is synchronized until the kernel says it isn't") {
     CHECK(parse(parse_clock, TIME_ERROR, clock)[0].text == "no");
 }
 
+TEST_CASE("A pstore record says why the kernel saved its log, once per crash") {
+    CHECK(pstore_reason("Panic#2 Part1\n<0>[ 12.3] Kernel panic - not syncing\n") == "panic");
+    CHECK(pstore_reason("Oops#1 Part1\n") == "oops");
+    CHECK(pstore_reason("Shutdown#1 Part1") == "shutdown");
+    CHECK(pstore_reason("Strange#1 Part1\n") == "unknown");
+    CHECK(pstore_reason("Panic#2 Part2\n").empty()); // the same crash, its next part
+    CHECK(pstore_reason("Panic#2 Part11\n").empty());
+    CHECK(pstore_reason("Panic# Part1\n").empty());
+    CHECK(pstore_reason("#1 Part1\n").empty());
+    CHECK(pstore_reason("").empty());
+    CHECK(pstore_reason(std::string_view{"\x78\x9c\0\xff", 4}).empty()); // still compressed
+}
+
 TEST_CASE("A crontab's jobs are its lines that are neither comments nor settings") {
     CHECK(count_cron_jobs("") == 0);
     CHECK(count_cron_jobs("SHELL=/bin/bash\nMAILTO=root\n# m h dom mon dow user command\n"
