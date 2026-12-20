@@ -404,7 +404,9 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
     conmon("10", "abc", me, "/store/abc");
     system.write("proc/10/cgroup",
                  "0::/user.slice/user@" + me + ".service/app.slice/web.service/supervisor\n");
-    system.write("run/user/" + me + "/systemd/generator/web.service",
+    // Where Quadlet's generator writes for this user; for root (as in CI), the system's folder.
+    system.write((me == "0" ? std::string{"run/systemd"} : "run/user/" + me + "/systemd") +
+                     "/generator/web.service",
                  "[Unit]\nSourcePath=/home/demo/.config/containers/systemd/web.container\n");
     conmon("11", "abc", me, "/store/abc");     // podman exec: the same container once more
     conmon("12", "def", "4242", "/store/abc"); // claims files that aren't its own
