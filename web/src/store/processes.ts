@@ -80,6 +80,9 @@ export interface Activity {
   /** eBPF programs it holds: the kernel's ID and its bpf_prog_type. */
   readonly bpfPrograms: readonly { readonly id: number; readonly kind: number }[];
   readonly bpfMaps: number;
+  /** KVM virtual machines it runs, and their processors. */
+  readonly virtualMachines: number;
+  readonly virtualProcessors: number;
 }
 
 /** How fast something went between the last two looks at it, per second. */

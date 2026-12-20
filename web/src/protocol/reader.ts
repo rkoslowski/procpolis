@@ -545,6 +545,8 @@ function readActivities(frame: Frame): Activity[] | null {
         return { id: program?.id() ?? 0, kind: program?.kind() ?? 0 };
       }),
       bpfMaps: activity.bpfMaps(),
+      virtualMachines: activity.virtualMachines(),
+      virtualProcessors: activity.virtualProcessors(),
     };
     const numbers = [result.read ?? 0, result.written ?? 0, result.yielded, result.preempted];
     if (!numbers.every(Number.isFinite)) {

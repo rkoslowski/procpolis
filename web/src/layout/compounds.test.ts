@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FactStore } from '../store/facts';
 import { ProcessStore, type Process } from '../store/processes';
-import { facts, process, rights } from '../store/testing';
+import { activity, facts, process, rights } from '../store/testing';
 import { compoundsQuarter } from './compounds';
 import { Desk, type Building } from './quarter';
 
@@ -53,6 +53,25 @@ describe('Flatpak apps', () => {
     expect(only(apps, 'org.example.Notes').about).toContain('next login');
     expect(section('Sandboxes', people, store)).toEqual([]);
   });
+});
+
+it('has a building for each process that runs a virtual machine', () => {
+  const processes = new ProcessStore();
+  processes.apply(
+    [
+      process(1, { command: 'qemu-system-x86_64\0-name\0guest=demo,debug-threads=on\0' }),
+      process(2),
+    ],
+    null,
+    null,
+    [activity(1, { virtualMachines: 1, virtualProcessors: 4 })],
+  );
+  const found = compoundsQuarter(new Desk(new FactStore()), processes).sections.find(
+    ({ name }) => name === 'Virtual machines',
+  );
+  expect(found?.buildings.map(({ name, summary, people: own }) => [name, summary, own])).toEqual([
+    ['demo', '1 virtual machine with 4 processors', [1]],
+  ]);
 });
 
 describe('containers', () => {

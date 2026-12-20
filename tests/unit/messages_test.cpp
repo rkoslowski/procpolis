@@ -383,6 +383,8 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.inputs = {pick(32)};
                 activity.bpf_programs = {{.id = pick(1000), .kind = pick(32)}};
                 activity.bpf_maps = pick(9);
+                activity.virtual_machines = pick(3);
+                activity.virtual_processors = pick(17);
             }
             delta.activities.push_back(std::move(activity));
         }

@@ -133,6 +133,8 @@ it('says which input devices and eBPF programs a process holds', () => {
         { id: 9, kind: 8 },
       ],
       bpfMaps: 1,
+      virtualMachines: 1,
+      virtualProcessors: 2,
     }),
   ]);
   const known = new FactStore();
@@ -144,4 +146,5 @@ it('says which input devices and eBPF programs a process holds', () => {
   const lines = new Map(inspectProcess(subject, processes, known, new SocketStore()));
   expect(lines.get('Reads input from')).toBe('A keyboard (keyboard), event9');
   expect(lines.get('eBPF')).toBe('2 programs: filters the packets of a control group. 1 map');
+  expect(lines.get('Runs')).toBe('1 virtual machine with 2 processors');
 });

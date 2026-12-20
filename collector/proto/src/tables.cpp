@@ -100,7 +100,8 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
         activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
         activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
         activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
-        programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps);
+        programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps,
+        activity.virtual_machines, activity.virtual_processors);
 }
 
 flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
@@ -233,6 +234,8 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
         }
     }
     activity.bpf_maps = table.bpf_maps();
+    activity.virtual_machines = table.virtual_machines();
+    activity.virtual_processors = table.virtual_processors();
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
             if (!std::isfinite(file->size())) {

@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 122 | Works end to end |
-| Open | 62 | In one of the tracks R2 to R7, before M6 |
+| Done | 123 | Works end to end |
+| Open | 61 | In one of the tracks R2 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -32,7 +32,7 @@ extended attributes, SELinux denials and the audit log.
 | Track | Theme | Open rows |
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
-| R2 | Compounds: VMs, image layers, Quadlets | 3 |
+| R2 | Compounds: image layers, Quadlets | 2 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
@@ -169,7 +169,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
-## Namespaces and containers (done 9, open 2, out 0)
+## Namespaces and containers (done 10, open 1, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -182,7 +182,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Flatpak sandboxes | R2 | Place | yes | A compound per running app with the processes of its scope; red if a permission leads out (host or home writable, `org.freedesktop.Flatpak`, the whole session bus), what it shares listed (network, all devices, X11, SSH agent, keyring). From `/.flatpak-info` through `/proc/PID/root`, only files of the process's owner (ADR 0029). Its processes then don't count as sandboxed in the safety check |
 | Container networking | R2 | Detail | yes | On the compound: pasta or slirp4netns (matched by the namespace path on their command line) with the ports forwarded from the host, a bridge, none, the host's network, or another container's (a pod) |
 | chroot and pivot_root | M3 ride | Detail | yes | Inspector, if the root differs from `/` |
-| Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
+| Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
 | Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
 ## Security (done 18, open 2, out 5)

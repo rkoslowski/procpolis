@@ -282,6 +282,9 @@ struct ProcessActivity {
     std::vector<std::uint32_t> inputs{};
     std::vector<HeldProgram> bpf_programs{};
     std::uint32_t bpf_maps{};
+    /// KVM virtual machines it runs, and their processors.
+    std::uint32_t virtual_machines{};
+    std::uint32_t virtual_processors{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;

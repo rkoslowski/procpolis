@@ -1,3 +1,4 @@
+import { describeMachines } from '../store/machines';
 import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
 import { displayName } from '../sanitize/name';
 import type { FactStore } from '../store/facts';
@@ -251,6 +252,15 @@ export function inspectProcess(
       ]
         .filter((part) => part !== '')
         .join('. '),
+    ]);
+  }
+  if ((activity?.virtualMachines ?? 0) > 0) {
+    result.push([
+      'Runs',
+      describeMachines({
+        machines: activity?.virtualMachines ?? 0,
+        processors: activity?.virtualProcessors ?? 0,
+      }),
     ]);
   }
   const uptime = facts.number('load', '', 'uptime');

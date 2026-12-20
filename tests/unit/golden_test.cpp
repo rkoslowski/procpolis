@@ -523,6 +523,51 @@ void record_small_held(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_compounds(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::Batch scan;
+    scan.roots = {dir("/usr", 1)};
+    const auto in = [](std::uint32_t pid, std::string name, std::string cgroup) {
+        auto seen =
+            process(pid, 1, 2.5, {.threads = 1, .state = 'S'},
+                    proto::ProcessInfo{.name = std::move(name), .cgroup = std::move(cgroup)});
+        return seen;
+    };
+    auto shell = in(40, "bash", "/user.slice/libpod-ab12.scope/container");
+    auto notes = in(41, "notes", "/user.slice/app.slice/app-flatpak-org.example.Notes-7.scope");
+    auto machine = in(42, "qemu-system-x86_64", "/machine.slice/machine-qemu\\x2d1\\x2ddemo.scope");
+    machine.activity = proto::ProcessActivity{.virtual_machines = 1, .virtual_processors = 4};
+    scan.processes = {.read_ns = 1'000, .processes = {shell, notes, machine}};
+    const auto text = [](std::string item, std::string key, std::string value) {
+        return proto::FactEntry{
+            .item = std::move(item), .key = std::move(key), .number = 0, .text = std::move(value)};
+    };
+    scan.facts = {
+        proto::Facts{.name = "containers",
+                     .read_ns = 1'000,
+                     .entries = {text("ab12", "name", "dev"), text("ab12", "kind", "distrobox"),
+                                 text("ab12", "privileged", "yes"),
+                                 text("ab12", "network", "the host's"),
+                                 text("ab12", "host folders", "/ \xe2\x86\x92 /run/host/\n")}},
+        proto::Facts{
+            .name = "flatpak apps",
+            .read_ns = 1'000,
+            .entries = {text("org.example.Notes", "files", "home, xdg-download"),
+                        text("org.example.Notes", "session bus", "org.freedesktop.Flatpak")}}};
+    studio.world().apply(std::move(scan));
+    studio.keyframe();
+    studio.live();
+
+    // The machine gets two more processors.
+    machine.activity = proto::ProcessActivity{.virtual_machines = 1, .virtual_processors = 6};
+    model::Batch later;
+    later.processes = {.read_ns = 2'000, .processes = {shell, notes, machine}};
+    studio.world().apply(std::move(later));
+    studio.live();
+    studio.keyframe();
+    studio.live();
+}
+
 void record_small_labels(const std::filesystem::path& path) {
     Studio studio{path};
     model::World& world = studio.world();
@@ -709,7 +754,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"labels", {.live_frames = 3, .keyframes = 2}},
         Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}},
         Golden{"held", {.live_frames = 3, .keyframes = 2}},
-        Golden{"programs", {.live_frames = 3, .keyframes = 2}});
+        Golden{"programs", {.live_frames = 3, .keyframes = 2}},
+        Golden{"compounds", {.live_frames = 3, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -746,6 +792,10 @@ TEST_CASE("Record labels.ppr again", "[.][record-golden-labels]") {
 TEST_CASE("Record audit.ppr again", "[.][record-golden-audit]") {
     record_small_audit(fixture("audit.ppr"));
 }
+TEST_CASE("Record compounds.ppr again", "[.][record-golden-compounds]") {
+    record_small_compounds(fixture("compounds.ppr"));
+}
+
 TEST_CASE("Record programs.ppr again", "[.][record-golden-programs]") {
     record_small_programs(fixture("programs.ppr"));
 }

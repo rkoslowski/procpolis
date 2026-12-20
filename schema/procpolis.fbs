@@ -477,6 +477,10 @@ table Activity {
   bpf_programs: [BpfProgram];
   /// How many eBPF maps it holds a descriptor of.
   bpf_maps: uint;
+  /// Virtual machines it runs through KVM (anon_inode:kvm-vm), and their processors
+  /// (anon_inode:kvm-vcpu:N). Holding /dev/kvm alone runs nothing: tools open it to ask.
+  virtual_machines: uint;
+  virtual_processors: uint;
 }
 
 /// An eBPF program that a process holds.

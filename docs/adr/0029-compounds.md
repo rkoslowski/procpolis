@@ -68,4 +68,6 @@ in a list flies there. The guest house block "From elsewhere" keeps only process
 - Host folders contain paths of the person's home. They reach the browser like file names do, and recordings carry them
   like any path (redaction in M6).
 - Installed apps that don't run are not shown, as with stopped containers.
-- Next in R2: virtual machines from holders of `/dev/kvm`, then networking, image layers and Quadlets.
+- Virtual machines are found in the fd walk: a descriptor `anon_inode:kvm-vm` per machine, `anon_inode:kvm-vcpu:N` per
+  virtual processor (two counters at the end of `Activity`). Their compound is the QEMU process, named after its
+  `-name`; libvirt is not asked.

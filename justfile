@@ -131,7 +131,7 @@ inspect *args: (build "release" "procpolis-inspect")
 
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
-    for name in small facts processes lives storm network labels audit held programs; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
+    for name in small facts processes lives storm network labels audit held programs compounds; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done
     git diff --stat tests/fixtures
 
 # Format C++ and web sources in place

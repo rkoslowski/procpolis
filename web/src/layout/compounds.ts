@@ -11,6 +11,7 @@ import {
 } from '../store/containers';
 import { FLATPAK_APPS, flatpakApps, reachOfApp, type FlatpakApp } from '../store/flatpaks';
 import { findSandboxes, type Sandbox } from '../store/groups';
+import { describeMachines, machineName, virtualMachines, type Machine } from '../store/machines';
 import type { ProcessStore } from '../store/processes';
 import { formatMap, NAMESPACES } from '../store/rights';
 import { formatPeople } from '../ui/format';
@@ -87,6 +88,21 @@ function app(desk: Desk, flatpak: FlatpakApp, people: readonly number[]): Buildi
   });
 }
 
+function machine(found: Machine): Building {
+  const { process } = found;
+  return building({
+    id: `machines/${String(process.id)}`,
+    name: machineName(process.command) ?? processName(process),
+    height: 0.04 + 0.96 * logarithmic(found.processors, 64),
+    shade: 'good',
+    summary: describeMachines(found),
+    about:
+      'A virtual machine: a whole computer that this process imitates, with a kernel of its own. The processor keeps it apart with help from the hardware (KVM), more strictly than namespaces keep a container apart: what runs in it doesn’t see the host’s kernel at all.',
+    facts: [],
+    people: [process.id],
+  });
+}
+
 function sandbox({ id, own, people }: Sandbox): Building[] {
   const [oldest] = people;
   if (oldest === undefined) {
@@ -126,6 +142,7 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
   const apps = flatpakApps(desk.store).map((flatpak) =>
     app(desk, flatpak, members.get(`flatpak/${flatpak.id}`) ?? []),
   );
+  const machines = virtualMachines(processes).map(machine);
   const sandboxes = findSandboxes(processes, ({ cgroup }) => compoundIdOf(cgroup) !== null).flatMap(
     sandbox,
   );
@@ -133,7 +150,7 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
     name: 'Compounds',
     about:
       'Programs that live apart from the system, more or less: containers and other sandboxes.',
-    summary: `${String(boxes.length)} containers, ${String(apps.length)} Flatpak apps, ${String(sandboxes.length)} other sandboxes`,
+    summary: `${String(boxes.length)} containers, ${String(apps.length)} Flatpak apps, ${String(machines.length)} virtual machines, ${String(sandboxes.length)} other sandboxes`,
     sections: [
       {
         name: 'Containers',
@@ -148,6 +165,13 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
           'Flatpak apps that run now. Red: a permission leads out of the sandbox, so the app can do what the person who started it can. Read from the file /.flatpak-info that Flatpak puts into each sandbox.',
         buildings: apps,
         weight: 40,
+      },
+      {
+        name: 'Virtual machines',
+        about:
+          'Processes that run a virtual machine through KVM, such as QEMU for GNOME Boxes or virt-manager. Higher: more virtual processors.',
+        buildings: machines,
+        weight: 20,
       },
       {
         name: 'Sandboxes',
