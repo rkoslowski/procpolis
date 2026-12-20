@@ -5,6 +5,7 @@ import { capabilityNames } from '../store/capabilities';
 import type { FactStore } from '../store/facts';
 import { checkProcess, STANDINGS } from '../store/process-check';
 import type { Process, ProcessStore } from '../store/processes';
+import type { Display } from '../store/sockets';
 import { ownNamespaces, systemNamespaces } from '../store/groups';
 import { formatMap, groupName, idInside, NAMESPACES, userName, type Rights } from '../store/rights';
 import { formatCount } from './format';
@@ -73,8 +74,10 @@ export function inspectRights(
   process: Process,
   processes: ProcessStore,
   facts: FactStore,
+  displays: readonly Display[] = [],
 ): [string, string][] {
-  const { standing, reasons } = checkProcess(process, facts);
+  const activity = processes.activity(process.id);
+  const { standing, reasons } = checkProcess(process, facts, { activity, displays });
   const result: [string, string][] = [];
   if (!(process.flags & ProcessFlags.KernelThread)) {
     result.push(['Safety', [`${STANDINGS[standing]}.`, ...reasons].join(' ')]);

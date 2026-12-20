@@ -194,6 +194,22 @@ void read_sensors(const SystemRoot& root, FactList& facts) {
     }
 }
 
+/// What each input device is. Which processes read it is in their activity (Activity.inputs).
+void read_input_devices(const SystemRoot& root, FactList& facts) {
+    for (const auto& device : root.list("sys/class/input")) {
+        if (!device.starts_with("event")) {
+            continue; // the same devices once more, under older names (mouse0, js0) or as a whole
+        }
+        const auto base = std::format("sys/class/input/{}/", device);
+        // The name comes from the device itself: a USB stick can call itself a keyboard.
+        facts.text(device, "name", root.read_word(base + "device/name"));
+        const auto udev = root.read(std::format("run/udev/data/c{}", root.read_word(base + "dev")));
+        if (const auto kind = parse_input_kind(udev.value_or("")); !kind.empty()) {
+            facts.text(device, "kind", kind);
+        }
+    }
+}
+
 void read_power(const SystemRoot& root, FactList& facts) {
     struct Field {
         std::string_view name;
@@ -272,7 +288,9 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "power", .read = read_power},
         FactReader{.group = "users", .read = read_users},
         FactReader{.group = "groups", .read = read_groups},
+        FactReader{.group = "sudo", .read = read_sudo},
         FactReader{.group = "file locks", .read = read_file_locks},
+        FactReader{.group = "input devices", .read = read_input_devices},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
     };

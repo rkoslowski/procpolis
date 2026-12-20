@@ -17,6 +17,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <ranges>
 #include <span>
 #include <string>
@@ -56,6 +57,7 @@ constexpr std::size_t kMaxStatus = 16384;
 constexpr std::size_t kMaxOpen = 4096;
 constexpr std::size_t kMaxThreadNames = 1024;
 constexpr std::size_t kMaxMemory = 256;
+constexpr std::size_t kMaxHeld = 256; // input devices, and eBPF programs
 
 /// Reads the beginning of a file in /proc, which is all of it if it is shorter than the buffer.
 std::string_view read_start(const UniqueFd& fd, std::span<char> buffer) {
@@ -139,7 +141,9 @@ void read_rights(int proc, int dir, const ProcessStatus& status, model::ProcessS
 }
 
 /// Counts the open files by kind, from where their links lead. Opening them instead could wait for
-/// a device, or change something.
+/// a device, or change something. Of eBPF programs, fdinfo tells kind and ID. The alternative,
+/// copying the descriptor with pidfd_getfd() and asking bpf(BPF_OBJ_GET_INFO_BY_FD), would also
+/// give the name, but the sensor would hold other processes' programs, even if only for a moment.
 void read_open_files(int dir, proto::ProcessActivity& activity) {
     const UniqueFd fds{::openat(dir, "fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
     const auto names = fds ? read_names(fds.get()) : common::fail_errno();
@@ -165,6 +169,22 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
                         .push_back(*inode);
                 }
             }
+            if (const auto input = parse_input_device(target);
+                input && activity.inputs.size() < kMaxHeld) {
+                activity.inputs.push_back(*input);
+            } else if (is_bpf_map(target)) {
+                ++activity.bpf_maps;
+            } else if (is_bpf_program(target) && activity.bpf_programs.size() < kMaxHeld) {
+                const auto info = std::format("fdinfo/{}", name);
+                std::array<char, 1024> text{};
+                const UniqueFd fdinfo{::openat(dir, info.c_str(), O_RDONLY | O_CLOEXEC)};
+                if (const auto program =
+                        fdinfo ? parse_bpf_program(read_start(fdinfo, text)) : std::nullopt;
+                    program && !std::ranges::contains(activity.bpf_programs, program->id,
+                                                      &proto::HeldProgram::id)) {
+                    activity.bpf_programs.push_back(*program);
+                }
+            }
             struct statx file{};
             if (kind == proto::OpenKind::Memory && activity.memory.size() < kMaxMemory &&
                 ::statx(fds.get(), name.c_str(), AT_NO_AUTOMOUNT, STATX_INO | STATX_SIZE, &file) ==
@@ -183,6 +203,9 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
         const auto [first, last] = std::ranges::unique(*inodes);
         inodes->erase(first, last);
     }
+    std::ranges::sort(activity.inputs);
+    const auto [first, last] = std::ranges::unique(activity.inputs);
+    activity.inputs.erase(first, last);
 }
 
 /// The names of all threads, with a NUL byte after each.

@@ -2,11 +2,15 @@
 
 #include "text.hpp"
 
+#include <procpolis/sources/sudoers.hpp>
+
 #include <format>
 #include <functional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 namespace procpolis::sources {
 
@@ -73,6 +77,56 @@ void read_groups(const SystemRoot& root, FactList& facts) {
             facts.text(name, "members", rest);
         }
     });
+}
+
+void read_sudo(const SystemRoot& root, FactList& facts) {
+    // Running `sudo -l -U name` would ask sudo itself, but that is a setuid program, started by the
+    // process with the most rights. The files are read instead, as far as their simple lines go.
+    constexpr std::size_t kMaxFiles = 64;
+    SudoRules rules;
+    std::vector<std::string> files{"/etc/sudoers"};
+    std::set<std::string, std::less<>> seen;
+    for (std::size_t i = 0; i < files.size() && seen.size() < kMaxFiles; ++i) {
+        const std::string path = files[i]; // a copy: files grows
+        if (!seen.emplace(path).second) {
+            continue;
+        }
+        const auto text = root.read(path.substr(1));
+        if (!text) {
+            if (i == 0 && text.error() == std::errc::permission_denied) {
+                facts.text("", "rules", "readable only by root");
+            }
+            continue;
+        }
+        const auto includes = rules.includes.size();
+        const auto folders = rules.include_dirs.size();
+        parse_sudoers(*text, rules);
+        // Relative to the file that names them. Order across files matters only for aliases.
+        const auto absolute = [&](const std::string& name) {
+            return name.starts_with('/') ? name : path.substr(0, path.rfind('/') + 1) + name;
+        };
+        for (std::size_t j = includes; j < rules.includes.size(); ++j) {
+            files.push_back(absolute(rules.includes[j]));
+        }
+        for (std::size_t j = folders; j < rules.include_dirs.size(); ++j) {
+            const auto folder = absolute(rules.include_dirs[j]);
+            for (const std::string& name : root.list(folder.substr(1))) {
+                // sudo skips these, so that editor backups and package leftovers don't count.
+                if (name.find('.') == std::string::npos && !name.ends_with('~')) {
+                    files.push_back(std::format("{}/{}", folder, name));
+                }
+            }
+        }
+    }
+    for (const auto& [who, power] : rules.who) {
+        facts.text(who, "may", power.everything ? "do everything as root" : "run some commands");
+        if (power.everything) {
+            facts.text(who, "password", power.no_password ? "not asked" : "asked");
+        }
+        if (!power.commands.empty()) {
+            facts.text(who, "commands", power.commands);
+        }
+    }
 }
 
 } // namespace procpolis::sources

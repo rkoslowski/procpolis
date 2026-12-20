@@ -157,6 +157,15 @@ std::string line(const proto::ProcessActivity& activity) {
         std::format_to(std::back_inserter(result), "channels {} sockets={} pipes={}\n", activity.id,
                        numbers(activity.sockets), numbers(activity.pipes));
     }
+    if (!activity.inputs.empty() || !activity.bpf_programs.empty() || activity.bpf_maps > 0) {
+        std::string programs;
+        for (const proto::HeldProgram& program : activity.bpf_programs) {
+            std::format_to(std::back_inserter(programs), "{}{}:{}", programs.empty() ? "" : ",",
+                           program.id, program.kind);
+        }
+        std::format_to(std::back_inserter(result), "held {} inputs={} bpf={} maps={}\n",
+                       activity.id, numbers(activity.inputs), programs, activity.bpf_maps);
+    }
     return result;
 }
 

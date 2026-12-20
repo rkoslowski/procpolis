@@ -238,4 +238,34 @@ std::string_view parse_memory_name(std::string_view target) {
     return target;
 }
 
+std::optional<std::uint32_t> parse_input_device(std::string_view target) {
+    constexpr std::string_view kInput = "/dev/input/event";
+    return target.starts_with(kInput)
+               ? common::parse_decimal<std::uint32_t>(target.substr(kInput.size()))
+               : std::nullopt;
+}
+
+bool is_bpf_program(std::string_view target) {
+    return target == "anon_inode:bpf-prog";
+}
+
+bool is_bpf_map(std::string_view target) {
+    return target == "anon_inode:bpf-map";
+}
+
+std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text) {
+    // "pos:\t0\nflags:\t02000002\n…prog_type:\t8\n…prog_id:\t42\n…"
+    std::optional<std::uint32_t> kind;
+    std::optional<std::uint32_t> id;
+    each_line(text, [&](std::string_view line) {
+        const auto key = take_until(line, ":");
+        if (key == "prog_type") {
+            kind = common::parse_decimal<std::uint32_t>(trim(line));
+        } else if (key == "prog_id") {
+            id = common::parse_decimal<std::uint32_t>(trim(line));
+        }
+    });
+    return kind && id ? std::optional{proto::HeldProgram{.id = *id, .kind = *kind}} : std::nullopt;
+}
+
 } // namespace procpolis::sources

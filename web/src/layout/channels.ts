@@ -96,6 +96,9 @@ function aboutPath(path: string): string {
   if (/\/wayland-\d+$/.test(path)) {
     return 'The display: every program with a window talks to it here (Wayland). The people are its clients.';
   }
+  if (/\/\.X11-unix\/X\d+$/.test(path)) {
+    return 'The display for programs that only know X11 (XWayland). X11 keeps no program apart from another: each can read what is typed into the others. The people are its clients.';
+  }
   if (/(^|\/)bus$/.test(path) || path.includes('dbus')) {
     return 'A message bus (D-Bus): programs send each other messages through it. The people are those connected.';
   }

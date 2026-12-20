@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type FactGroup } from '../store/facts';
-import { facts } from '../store/testing';
+import { ProcessStore } from '../store/processes';
+import { activity, facts, process } from '../store/testing';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
 import { BLOCKS, type Crowd, type Home } from './people';
@@ -183,6 +184,23 @@ describe('planQuarters', () => {
     expect(find(store, 'modules/evdi').shade).toBe('weak');
     expect(find(store, 'modules/ext4').shade).toBe('plain');
     expect(find(store, 'kernel/').about).toContain('a module from outside of the kernel');
+  });
+
+  it('lists the eBPF programs that processes hold, by kind', () => {
+    const processes = new ProcessStore();
+    processes.apply([process(1), process(2)], null, null, [
+      activity(1, {
+        bpfPrograms: [
+          { id: 7, kind: 8 },
+          { id: 9, kind: 8 },
+        ],
+      }),
+      activity(2, { bpfPrograms: [{ id: 7, kind: 8 }] }), // the same program, handed on
+    ]);
+    const plan = planQuarters(storeWith(...SYSTEM), undefined, processes);
+    const program = buildingsOf(plan).find(({ id }) => id === 'ebpf/8');
+    expect(program?.summary).toBe('2 programs');
+    expect(program?.people).toEqual([1, 2]);
   });
 
   it('puts build options that protect into the wall, and the others into the keep', () => {

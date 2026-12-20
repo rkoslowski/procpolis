@@ -15,7 +15,8 @@ export const peopleLenses = (facts: FactStore, processes: ProcessStore): PeopleL
   {
     label: 'Safety',
     categories: STANDINGS,
-    categoryOf: (process) => checkProcess(process, facts).standing,
+    categoryOf: (process) =>
+      checkProcess(process, facts, { activity: processes.activity(process.id) }).standing,
   },
   {
     label: 'User',

@@ -6,6 +6,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { FactStore } from '../store/facts';
 import { FsStore } from '../store/fs-store';
 import { ProcessStore, type Process } from '../store/processes';
+import { SocketStore } from '../store/sockets';
 import { activity, columns, dir, facts, file, pass, process } from '../store/testing';
 import { busiest, formatLoad, inspectProcess, processName, relatives } from './process';
 
@@ -23,7 +24,7 @@ const inspected = (subject: Process, uptime?: number): Map<string, string> => {
     };
     facts.apply([{ name: 'load', readNs: 0n, facts: [value] }]);
   }
-  return new Map(inspectProcess(subject, processes, facts));
+  return new Map(inspectProcess(subject, processes, facts, new SocketStore()));
 };
 
 it('tells a process from everything else that one can point at', () => {
@@ -120,4 +121,27 @@ it('leads to whom it shares memory and pipes with, and to the files it locks', (
     [personSpot(11), 'Pipe to: p11', '1 pipe'],
     [2, 'Lock: a.db', '/srv/a.db'],
   ]);
+});
+
+it('says which input devices and eBPF programs a process holds', () => {
+  const processes = new ProcessStore();
+  processes.apply([process(1)], null, null, [
+    activity(1, {
+      inputs: [3, 9],
+      bpfPrograms: [
+        { id: 7, kind: 8 },
+        { id: 9, kind: 8 },
+      ],
+      bpfMaps: 1,
+    }),
+  ]);
+  const known = new FactStore();
+  known.apply([facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } })]);
+  const subject = processes.byId.get(1);
+  if (subject === undefined) {
+    throw new Error('no process');
+  }
+  const lines = new Map(inspectProcess(subject, processes, known, new SocketStore()));
+  expect(lines.get('Reads input from')).toBe('A keyboard (keyboard), event9');
+  expect(lines.get('eBPF')).toBe('2 programs: filters the packets of a control group. 1 map');
 });

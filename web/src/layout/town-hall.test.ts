@@ -100,6 +100,39 @@ describe('users', () => {
   });
 });
 
+describe('sudo', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('users', {
+      anna: { id: 1000, group: 1000 },
+      ben: { id: 1001, group: 1001 },
+      cleo: { id: 1002 },
+    }),
+    facts('groups', { anna: { id: 1000 }, ben: { id: 1001 }, wheel: { id: 10, members: 'anna' } }),
+    facts('sudo', {
+      '%wheel': { may: 'do everything as root', password: 'asked' },
+      ben: { may: 'do everything as root', password: 'not asked' },
+      '#1002': { may: 'run some commands', commands: '/usr/bin/systemctl' },
+    }),
+  ]);
+  const users = section('Users', [], store);
+  const groups = section('Groups of users', [], store);
+
+  it('says who may become root, and through which rule', () => {
+    expect(only(users, 'anna').summary).toBe('runs nothing, may become root');
+    expect(only(users, 'anna').about).toContain('the rule for %wheel');
+    expect(only(users, 'ben').shade).toBe('weak'); // without a password
+    expect(only(users, 'ben').summary).toBe('runs nothing, may become root without a password');
+    expect(only(users, 'cleo').about).toContain('some commands');
+    expect(only(users, 'cleo').facts.map(({ key }) => key)).toContain('commands');
+  });
+
+  it('lets the rules, once known, speak for wheel', () => {
+    expect(only(groups, 'wheel').about).toContain('Each member may become root with sudo');
+    expect(only(groups, 'wheel').facts.map(({ group }) => group)).toContain('sudo');
+  });
+});
+
 describe('sandboxes', () => {
   const inside = (namespaces: number[], values = {}) => ({
     rights: rights({ namespaces, ...values }),

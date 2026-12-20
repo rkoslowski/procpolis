@@ -100,6 +100,40 @@ TEST_CASE("Sensors get a name, a unit and a limit") {
                 "spd5118 temp1|temperature|-5", "spd5118 #2 fan1|speed|1984"});
 }
 
+TEST_CASE("Input devices are named, and udev says what they are") {
+    const FakeSystem system;
+    system.write("sys/class/input/event3/device/name", "A keyboard\n");
+    system.write("sys/class/input/event3/dev", "13:67\n");
+    system.write("run/udev/data/c13:67", "E:ID_INPUT=1\nE:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=1\n");
+    system.write("sys/class/input/event4/device/name", "A mouse\n");
+    system.write("sys/class/input/event4/dev", "13:68\n");
+    system.write("run/udev/data/c13:68", "E:ID_INPUT_MOUSE=1\n");
+    system.write("sys/class/input/event5/device/name", "No udev\n");
+    system.write("sys/class/input/event5/dev", "13:69\n");
+    system.write("sys/class/input/mouse0/dev", "13:32\n");
+    CHECK(system.read("input devices") == Lines{"event3|name|A keyboard", "event3|kind|keyboard",
+                                                "event4|name|A mouse", "event4|kind|mouse",
+                                                "event5|name|No udev"});
+    CHECK(sources::parse_input_kind("E:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=0\n") == "buttons");
+    CHECK(sources::parse_input_kind("").empty());
+}
+
+TEST_CASE("sudo's files are followed where they include others") {
+    const FakeSystem system;
+    system.write("etc/sudoers",
+                 "root ALL=(ALL) ALL\n%wheel ALL=(ALL) ALL\n@includedir /etc/sudoers.d\n"
+                 "@include local\n@include /etc/sudoers\n");
+    system.write("etc/sudoers.d/admins", "alice ALL=(ALL) NOPASSWD: ALL\n");
+    system.write("etc/sudoers.d/old.rpmsave", "mallory ALL=(ALL) ALL\n"); // skipped, as by sudo
+    system.write("etc/sudoers.d/backup~", "mallory ALL=(ALL) ALL\n");
+    system.write("etc/local", "bob ALL=/usr/bin/systemctl\n");
+    CHECK(system.read("sudo") == Lines{"%wheel|may|do everything as root", "%wheel|password|asked",
+                                       "alice|may|do everything as root",
+                                       "alice|password|not asked", "bob|may|run some commands",
+                                       "bob|commands|/usr/bin/systemctl",
+                                       "root|may|do everything as root", "root|password|asked"});
+}
+
 TEST_CASE("The battery is described without what identifies it") {
     const FakeSystem system;
     system.write(
@@ -132,6 +166,18 @@ TEST_CASE("Protection is reported as it is, without a judgment") {
     CHECK(has("lockdown|value|integrity"));
     system.write("proc/sys/kernel/yama/ptrace_scope", "1\n");
     CHECK(has("kernel.yama.ptrace_scope|value|1"));
+
+    const std::string integrity = "sys/kernel/security/integrity/";
+    CHECK_FALSE(has("IMA|value|measures nothing")); // no securityfs: no tower
+    system.write(integrity + "ima/runtime_measurements_count", "1\n");
+    system.write(integrity + "evm/evm", "0");
+    CHECK(has("IMA|value|measures nothing"));
+    CHECK(has("EVM|value|off"));
+    system.write(integrity + "ima/runtime_measurements_count", "1834\n");
+    system.write(integrity + "evm/evm", "6");
+    CHECK(has("IMA|value|measures files"));
+    CHECK(has("IMA|measured|1834"));
+    CHECK(has("EVM|value|on"));
 
     system.write("sys/kernel/security/lsm", "capability,,yama,bpf");
     CHECK(system.read("security modules") ==

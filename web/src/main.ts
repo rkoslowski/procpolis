@@ -128,7 +128,7 @@ function run(token: string, status: StatusLine): void {
     if (process !== undefined) {
       return {
         title: processName(process),
-        facts: inspectProcess(process, processes, facts),
+        facts: inspectProcess(process, processes, facts, sockets),
         nearby: () => relatives(process, processes, store, facts),
       };
     }

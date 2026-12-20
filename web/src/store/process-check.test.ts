@@ -5,7 +5,7 @@ import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.
 import { FactStore } from './facts';
 import { checkProcess, Standing } from './process-check';
 import type { Process } from './processes';
-import { facts, process, rights, rootRights } from './testing';
+import { activity, facts, process, rights, rootRights } from './testing';
 
 const system = (selinux = 'enforcing'): FactStore => {
   const store = new FactStore();
@@ -76,4 +76,32 @@ it('never calls something harmless that it can’t see', () => {
   const limited = { flags: ProcessFlags.Hidden, rights: rootRights(confined) };
   expect(check(limited).standing).toBe(Standing.Powerful);
   expect(check({ flags: ProcessFlags.Hidden, rights: rootRights() }).standing).toBe(Standing.Weak);
+});
+
+it('notes X11, without calling the program weak for it', () => {
+  const program = process(1, { exe: '/usr/bin/x', rights: rights() });
+  const { standing, reasons } = checkProcess(program, system(), { displays: ['X11'] });
+  expect(standing).toBe(Standing.Ordinary);
+  expect(reasons.join(' ')).toContain('X11');
+  expect(
+    checkProcess(program, system(), { displays: ['Wayland'] }).reasons.join(' '),
+  ).not.toContain('X11');
+});
+
+it('worries about whoever reads a keyboard, unless it is the desktop', () => {
+  const known = system();
+  known.apply([
+    facts('input devices', {
+      event3: { name: 'A keyboard', kind: 'keyboard' },
+      event4: { name: 'A mouse', kind: 'mouse' },
+    }),
+  ]);
+  const reads = (exe: string, inputs: number[]) =>
+    checkProcess(process(1, { exe, rights: rights() }), known, {
+      activity: activity(1, { inputs }),
+    });
+  expect(reads('/home/someone/logger', [3]).standing).toBe(Standing.Weak);
+  expect(reads('/home/someone/logger', [4]).standing).toBe(Standing.Ordinary); // a mouse
+  expect(reads('/usr/bin/gnome-shell', [3, 4]).standing).toBe(Standing.Ordinary);
+  expect(reads('/opt/gnome-shell', [3]).standing).toBe(Standing.Weak); // only the name
 });

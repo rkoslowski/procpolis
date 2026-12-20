@@ -1,0 +1,11 @@
+coverage scanning=0 unwatched=0
+facts "input devices" read=1000 count=3
+fact "input devices" "event3" "name" "A keyboard" unit=0 counter=0
+fact "input devices" "event3" "kind" "keyboard" unit=0 counter=0
+fact "input devices" "event4" "name" "A \xff mouse" unit=0 counter=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/usr"
+process 2 parent=0 program=0 pid=30 started=1.000000000 flags=0 "shell" command="" exe="" cwd="" root=""
+usage read=2000
+usage 2 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+activity 2 time=2000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""
+held 2 inputs=4 bpf=9:29 maps=0

@@ -376,6 +376,9 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.memory = {{.inode = rng(), .size = 4096, .name = random_text()}};
                 activity.sockets = {rng(), rng()};
                 activity.pipes = {rng()};
+                activity.inputs = {pick(32)};
+                activity.bpf_programs = {{.id = pick(1000), .kind = pick(32)}};
+                activity.bpf_maps = pick(9);
             }
             delta.activities.push_back(std::move(activity));
         }

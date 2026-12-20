@@ -30,6 +30,9 @@ describe('checkSetting', () => {
     expect(mark('kernel.modules_disabled', 0)).toBe('info');
     expect(mark('kernel.kexec_load_disabled', 0)).toBe('info'); // kdump needs it
     expect(mark('kernel.dmesg_restrict', 'readable only by root')).toBe('info');
+    expect(mark('IMA', 'measures nothing')).toBe('info'); // few desktops give it rules
+    expect(mark('IMA', 'measures files')).toBe('good');
+    expect(mark('EVM', 'off')).toBe('info');
     expect(checkSetting('kernel.new_thing', 1)).toBeNull();
     expect(checkSetting('constructor', 1)).toBeNull();
   });

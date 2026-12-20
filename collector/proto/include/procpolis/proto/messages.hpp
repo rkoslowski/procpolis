@@ -239,6 +239,14 @@ struct MemoryFile {
     bool operator==(const MemoryFile&) const = default;
 };
 
+/// An eBPF program that a process holds (schema: BpfProgram).
+struct HeldProgram {
+    std::uint32_t id{};
+    std::uint32_t kind{};
+
+    bool operator==(const HeldProgram&) const = default;
+};
+
 /// What a process has done, and what it has open (schema: Activity).
 struct ProcessActivity {
     std::uint32_t id{};
@@ -257,6 +265,10 @@ struct ProcessActivity {
     /// Inodes, each once, sorted.
     std::vector<std::uint64_t> sockets{};
     std::vector<std::uint64_t> pipes{};
+    /// N of /dev/input/eventN, each once, sorted.
+    std::vector<std::uint32_t> inputs{};
+    std::vector<HeldProgram> bpf_programs{};
+    std::uint32_t bpf_maps{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;

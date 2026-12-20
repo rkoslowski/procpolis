@@ -86,14 +86,21 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
         memory.push_back(
             CreateSharedMemory(fbb, file.inode, file.size, create_optional_bytes(fbb, file.name)));
     }
-    return CreateActivity(fbb, activity.id, activity.read_ns, activity.read, activity.written,
-                          activity.yielded, activity.preempted, activity.oom_score,
-                          activity.processor,
-                          activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
-                          memory.empty() ? 0 : fbb.CreateVector(memory),
-                          create_optional_bytes(fbb, activity.thread_names),
-                          activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
-                          activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes));
+    std::vector<BpfProgram> programs;
+    programs.reserve(activity.bpf_programs.size());
+    for (const HeldProgram& program : activity.bpf_programs) {
+        programs.emplace_back(program.id, program.kind);
+    }
+    return CreateActivity(
+        fbb, activity.id, activity.read_ns, activity.read, activity.written, activity.yielded,
+        activity.preempted, activity.oom_score, activity.processor,
+        activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
+        memory.empty() ? 0 : fbb.CreateVector(memory),
+        create_optional_bytes(fbb, activity.thread_names),
+        activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
+        activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
+        activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
+        programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps);
 }
 
 flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
@@ -217,6 +224,15 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
     if (table.pipes() != nullptr) {
         activity.pipes.assign(table.pipes()->begin(), table.pipes()->end());
     }
+    if (table.inputs() != nullptr) {
+        activity.inputs.assign(table.inputs()->begin(), table.inputs()->end());
+    }
+    if (table.bpf_programs() != nullptr) {
+        for (const BpfProgram* program : *table.bpf_programs()) {
+            activity.bpf_programs.push_back({.id = program->id(), .kind = program->kind()});
+        }
+    }
+    activity.bpf_maps = table.bpf_maps();
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
             if (!std::isfinite(file->size())) {

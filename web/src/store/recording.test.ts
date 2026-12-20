@@ -6,6 +6,8 @@ import labelsGolden from '../../../tests/fixtures/labels.txt?raw';
 import labelsRecording from '../../../tests/fixtures/labels.ppr?inline';
 import auditGolden from '../../../tests/fixtures/audit.txt?raw';
 import auditRecording from '../../../tests/fixtures/audit.ppr?inline';
+import heldGolden from '../../../tests/fixtures/held.txt?raw';
+import heldRecording from '../../../tests/fixtures/held.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
@@ -202,6 +204,12 @@ function canonical(
           `channels ${String(id)} sockets=${a.sockets.join(',')} pipes=${a.pipes.join(',')}`,
         );
       }
+      if (a.inputs.length > 0 || a.bpfPrograms.length > 0 || a.bpfMaps > 0) {
+        const bpf = a.bpfPrograms.map((p) => `${String(p.id)}:${String(p.kind)}`).join(',');
+        lines.push(
+          `held ${String(id)} inputs=${a.inputs.join(',')} bpf=${bpf} maps=${String(a.bpfMaps)}`,
+        );
+      }
     }
   }
   const hex = (bytes: Uint8Array) =>
@@ -228,6 +236,7 @@ it.each([
   ['sockets and pipes', networkRecording, networkGolden],
   ['labels, ACLs and other attributes', labelsRecording, labelsGolden],
   ['SELinux denials', auditRecording, auditGolden],
+  ['input devices and eBPF programs', heldRecording, heldGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);

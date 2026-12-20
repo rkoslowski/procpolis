@@ -489,6 +489,40 @@ void record_small_audit(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_held(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::Batch scan;
+    scan.roots = {dir("/usr", 1)};
+    auto shell =
+        process(30, 0, 1, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "shell"});
+    shell.activity =
+        proto::ProcessActivity{.inputs = {3, 4},
+                               .bpf_programs = {{.id = 7, .kind = 8}, {.id = 9, .kind = 29}},
+                               .bpf_maps = 2};
+    scan.processes = {.read_ns = 1'000, .processes = {shell}};
+    const auto device = [](std::string item, std::string key, std::string text) {
+        return proto::FactEntry{
+            .item = std::move(item), .key = std::move(key), .number = 0, .text = std::move(text)};
+    };
+    scan.facts = {proto::Facts{.name = "input devices",
+                               .read_ns = 1'000,
+                               .entries = {device("event3", "name", "A keyboard"),
+                                           device("event3", "kind", "keyboard"),
+                                           device("event4", "name", "A \xff mouse")}}};
+    studio.world().apply(std::move(scan));
+    studio.keyframe();
+    studio.live();
+
+    // It lets go of the keyboard and one program.
+    shell.activity = proto::ProcessActivity{.inputs = {4}, .bpf_programs = {{.id = 9, .kind = 29}}};
+    model::Batch later;
+    later.processes = {.read_ns = 2'000, .processes = {shell}};
+    studio.world().apply(std::move(later));
+    studio.live();
+    studio.keyframe();
+    studio.live();
+}
+
 void record_small_labels(const std::filesystem::path& path) {
     Studio studio{path};
     model::World& world = studio.world();
@@ -635,7 +669,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}},
         Golden{"network", {.live_frames = 3, .keyframes = 2}},
         Golden{"labels", {.live_frames = 3, .keyframes = 2}},
-        Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}});
+        Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}},
+        Golden{"held", {.live_frames = 3, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -671,6 +706,9 @@ TEST_CASE("Record labels.ppr again", "[.][record-golden-labels]") {
 }
 TEST_CASE("Record audit.ppr again", "[.][record-golden-audit]") {
     record_small_audit(fixture("audit.ppr"));
+}
+TEST_CASE("Record held.ppr again", "[.][record-golden-held]") {
+    record_small_held(fixture("held.ppr"));
 }
 TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
     record_small_facts(fixture("facts.ppr"));

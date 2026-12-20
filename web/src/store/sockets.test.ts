@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ProcessStore } from './processes';
 import {
   formatAddress,
+  displaysOf,
   holders,
   isDoor,
   pipePartners,
@@ -66,5 +67,32 @@ describe('sockets', () => {
     expect([...pipePartners(1, processes)]).toEqual([[2, 2]]);
     expect([...pipePartners(3, processes)]).toEqual([]);
     expect([...pipePartners(4, processes)]).toEqual([]);
+  });
+
+  it('knows which display a process shows its windows on', () => {
+    const processes = new ProcessStore();
+    processes.apply([process(1), process(2), process(3)], null, null, [
+      activity(1, { sockets: [11n, 21n] }), // XWayland: the server's ends
+      activity(2, { sockets: [12n] }), // an X11 program, by the abstract name
+      activity(3, { sockets: [22n] }), // a Wayland program
+    ]);
+    const sockets = new SocketStore();
+    sockets.apply(
+      [
+        socket(1, { kind: SocketKind.Unix, inode: 11n, peer: 12n, path: '@/tmp/.X11-unix/X0' }),
+        socket(2, { kind: SocketKind.Unix, inode: 12n, peer: 11n }),
+        socket(3, {
+          kind: SocketKind.Unix,
+          inode: 21n,
+          peer: 22n,
+          path: '/run/user/1000/wayland-0',
+        }),
+        socket(4, { kind: SocketKind.Unix, inode: 22n, peer: 21n }),
+      ],
+      null,
+    );
+    expect(displaysOf(2, sockets, processes)).toEqual(['X11']);
+    expect(displaysOf(3, sockets, processes)).toEqual(['Wayland']);
+    expect(displaysOf(1, sockets, processes)).toEqual([]); // it serves, it isn't a client
   });
 });

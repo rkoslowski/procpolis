@@ -25,6 +25,7 @@ add_executable(procpolis_unit_tests
     unit/mounts_test.cpp
     unit/network_test.cpp
     unit/sockets_test.cpp
+    unit/sudoers_test.cpp
     unit/options_test.cpp
     unit/outbox_test.cpp
     unit/parse_test.cpp
@@ -73,6 +74,7 @@ if(PROCPOLIS_FUZZ)
         target_link_options(fuzz_${name} PRIVATE -fsanitize=fuzzer)
     endfunction()
     procpolis_fuzz_target(audit procpolis::sources)
+    procpolis_fuzz_target(sudoers procpolis::sources)
     procpolis_fuzz_target(capabilities procpolis::sources)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(facts procpolis::sources)
