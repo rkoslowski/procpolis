@@ -19,6 +19,8 @@ it('sends everyone to where their program is, and the others to a block', () => 
       process(14, { flags: ProcessFlags.ProgramDeleted }),
       process(15),
       process(16, { program: 99 }), // a file the browser hasn't heard of
+      process(17, { cgroup: '/user.slice/libpod-ab12.scope/container' }),
+      process(18, { cgroup: '/app.slice/app-flatpak-org.example.App-7.scope' }),
     ],
     null,
     null,
@@ -30,6 +32,8 @@ it('sends everyone to where their program is, and the others to a block', () => 
       [BLOCKS.hidden, [13]],
       [BLOCKS.homeless, [14]],
       [BLOCKS.foreign, [15, 16]],
+      ['containers/ab12', [17]],
+      ['flatpak/org.example.App', [18]],
     ]),
   );
 });

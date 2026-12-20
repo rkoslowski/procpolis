@@ -177,6 +177,10 @@ std::string line(const proto::ProcessActivity& activity) {
         std::format_to(std::back_inserter(result), "held {} inputs={} bpf={} maps={}\n",
                        activity.id, numbers(activity.inputs), programs, activity.bpf_maps);
     }
+    if (activity.virtual_machines > 0 || activity.virtual_processors > 0) {
+        std::format_to(std::back_inserter(result), "machines {} vms={} vcpus={}\n", activity.id,
+                       activity.virtual_machines, activity.virtual_processors);
+    }
     return result;
 }
 

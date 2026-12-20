@@ -174,6 +174,9 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
                 activity.inputs.push_back(*input);
             } else if (is_bpf_map(target)) {
                 ++activity.bpf_maps;
+            } else if (const auto part = parse_kvm_part(target); part != KvmPart::None) {
+                ++(part == KvmPart::Machine ? activity.virtual_machines
+                                            : activity.virtual_processors);
             } else if (is_bpf_program(target) && activity.bpf_programs.size() < kMaxHeld) {
                 const auto info = std::format("fdinfo/{}", name);
                 std::array<char, 1024> text{};

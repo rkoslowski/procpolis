@@ -1,4 +1,5 @@
 import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
+import { compoundIdOf } from '../store/compounds';
 import type { FsStore } from '../store/fs-store';
 import type { Process, ProcessStore } from '../store/processes';
 
@@ -13,20 +14,24 @@ export const BLOCKS = {
   hidden: 'guests/hidden',
   /** Their program was deleted or replaced while they ran it. */
   homeless: 'guests/deleted',
-  /** Their program is in a container, or in a folder that isn't part of the city. */
+  /** Their program is in a folder that isn't part of the city, or in a container it doesn't know. */
   foreign: 'guests/elsewhere',
 } as const;
 
-/** The row of a file, or the ID of a block. */
-export type Home = number | (typeof BLOCKS)[keyof typeof BLOCKS];
+/** The row of a file, the ID of a block, or the building of a compound ("containers/<id>"). */
+export type Home = number | string;
 
-export function homeOf({ program, flags }: Process, files: FsStore): Home {
+export function homeOf({ program, flags, cgroup }: Process, files: FsStore): Home {
   const row = files.indexOf(program);
   if (row !== undefined) {
     return row;
   }
   if (flags & ProcessFlags.KernelThread) {
     return BLOCKS.staff;
+  }
+  const compound = compoundIdOf(cgroup);
+  if (compound !== null) {
+    return compound;
   }
   if (flags & ProcessFlags.Hidden) {
     return BLOCKS.hidden;

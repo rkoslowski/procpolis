@@ -8,6 +8,8 @@ import auditGolden from '../../../tests/fixtures/audit.txt?raw';
 import auditRecording from '../../../tests/fixtures/audit.ppr?inline';
 import heldGolden from '../../../tests/fixtures/held.txt?raw';
 import heldRecording from '../../../tests/fixtures/held.ppr?inline';
+import compoundsGolden from '../../../tests/fixtures/compounds.txt?raw';
+import compoundsRecording from '../../../tests/fixtures/compounds.ppr?inline';
 import programsGolden from '../../../tests/fixtures/programs.txt?raw';
 import programsRecording from '../../../tests/fixtures/programs.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
@@ -220,6 +222,11 @@ function canonical(
           `held ${String(id)} inputs=${a.inputs.join(',')} bpf=${bpf} maps=${String(a.bpfMaps)}`,
         );
       }
+      if (a.virtualMachines > 0 || a.virtualProcessors > 0) {
+        lines.push(
+          `machines ${String(id)} vms=${String(a.virtualMachines)} vcpus=${String(a.virtualProcessors)}`,
+        );
+      }
     }
   }
   const hex = (bytes: Uint8Array) =>
@@ -248,6 +255,7 @@ it.each([
   ['SELinux denials', auditRecording, auditGolden],
   ['input devices and eBPF programs', heldRecording, heldGolden],
   ['what files are', programsRecording, programsGolden],
+  ['compounds and virtual machines', compoundsRecording, compoundsGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);

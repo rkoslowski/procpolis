@@ -3,8 +3,11 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace procpolis::sources {
@@ -27,6 +30,19 @@ public:
     /// The contents of a file.
     [[nodiscard]] common::Result<std::string> read(const std::string& path) const;
 
+    /// The contents of a regular file that belongs to `owner`, at most `limit` bytes. For paths
+    /// that a process names, such as a container's files on the command line of conmon: the sensor
+    /// must not read for a user what that user couldn't read anyway. A symlink as the last part
+    /// fails (ELOOP), another owner with EPERM, a larger file with EFBIG.
+    [[nodiscard]] common::Result<std::string>
+    read_owned(const std::string& path, std::uint32_t owner, std::size_t limit) const;
+    /// The same for a file as process `pid` sees it, below its root directory (/proc/PID/root).
+    /// That is a magic link, which RESOLVE_IN_ROOT refuses: so /proc/PID is opened in this root,
+    /// and the rest from there with openat(), which follows it into the process's view.
+    [[nodiscard]] common::Result<std::string> read_owned_in(std::string_view pid,
+                                                            const std::string& path,
+                                                            std::uint32_t owner,
+                                                            std::size_t limit) const;
     /// The contents without blanks and line breaks around them. Empty if the file can't be read:
     /// the usual reason is that this kernel or machine doesn't have it.
     [[nodiscard]] std::string read_word(const std::string& path) const;

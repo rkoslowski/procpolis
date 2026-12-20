@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 116 | Works end to end |
-| Open | 68 | In one of the tracks R2 to R7, before M6 |
+| Done | 125 | Works end to end |
+| Open | 59 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -32,7 +32,7 @@ extended attributes, SELinux denials and the audit log.
 | Track | Theme | Open rows |
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
-| R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
+| R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 3, open 12, out 3)
+## systemd, services and boot (done 4, open 11, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Service sandboxing | R3 | Detail |  | Inspector and safety check |
 | Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
 | Drop-ins and generators | R3 | Detail |  | Moved from Out (ADR 0028): where a unit is defined and what changes it, `/usr` or `/etc` |
-| Podman Quadlets | R2 | Detail |  | On the compound: declared as unit X |
+| Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
@@ -169,21 +169,21 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
-## Namespaces and containers (done 4, open 7, out 0)
+## Namespaces and containers (done 11, open 0, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Namespace types | M3 ride | Detail | yes | All eight, in the inspector of a process |
-| Namespace groups | M3 ride | Place | yes | Town hall, the sandboxes: who shares one with whom. They become compounds in R2 |
+| Namespace groups | M3 ride | Place | yes | Compounds, the sandboxes: who shares one with whom; processes of a container are in its compound instead (ADR 0029) |
 | User namespace mappings | M3 ride | Detail | yes | Inspector: who root in there really is |
-| Podman containers | R2 | Place |  | A compound: name, image, state; from the control group, the command line of `conmon` and the state files of Podman, no API |
-| Image layers | R2 | Detail |  | On the compound: image, layers, where writes go |
-| toolbox / distrobox | R2 | Place |  | A compound marked "shares your home" |
-| Flatpak sandboxes | R2 | Place |  | A compound per app; its permissions in the inspector and the safety check |
-| Container networking | R2 | Detail |  | On the compound: pasta, bridge, own interfaces |
+| Podman containers | R2 | Place | yes | A compound per running container, with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
+| Image layers | R2 | Detail | yes | On the compound: the image's layers below its own and their size, and the folder its writes go to; from `layers.json` (and `volatile-layers.json`), followed down from the container's own layer |
+| toolbox / distrobox | R2 | Place | yes | A compound of that kind, which says what it shares on purpose: home, session, the host's files |
+| Flatpak sandboxes | R2 | Place | yes | A compound per running app with the processes of its scope; red if a permission leads out (host or home writable, `org.freedesktop.Flatpak`, the whole session bus), what it shares listed (network, all devices, X11, SSH agent, keyring). From `/.flatpak-info` through `/proc/PID/root`, only files of the process's owner (ADR 0029). Its processes then don't count as sandboxed in the safety check |
+| Container networking | R2 | Detail | yes | On the compound: pasta or slirp4netns (matched by the namespace path on their command line) with the ports forwarded from the host, a bridge, none, the host's network, or another container's (a pod) |
 | chroot and pivot_root | M3 ride | Detail | yes | Inspector, if the root differs from `/` |
-| Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
-| Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
+| Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
+| Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
 ## Security (done 18, open 2, out 5)
 
@@ -324,7 +324,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
 | Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
 
-## Desktop and session layer (done 2, open 1, out 5)
+## Desktop and session layer (done 3, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -332,7 +332,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | XWayland apps | R1 | Detail | yes | The X11 sockets are local sockets in the City gates with their clients; the inspector of a process says which display its windows use, and the safety check notes that X11 keeps no program apart from another |
 | Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
-| Flatpak apps | R2 | Place |  | Running apps are compounds; installed apps that don't run are not shown |
+| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime; installed apps that don't run are not shown |
 | Session services | Out |  |  | Session bus, out of reach (ADR 0028) |
 | Media graph | Out |  |  | PipeWire, in the session of the user (ADR 0028) |
 | Notifications | Out |  |  | Session bus, out of reach (ADR 0028) |

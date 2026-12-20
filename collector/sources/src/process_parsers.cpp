@@ -253,6 +253,13 @@ bool is_bpf_map(std::string_view target) {
     return target == "anon_inode:bpf-map";
 }
 
+KvmPart parse_kvm_part(std::string_view target) {
+    if (target == "anon_inode:kvm-vm") {
+        return KvmPart::Machine;
+    }
+    return target.starts_with("anon_inode:kvm-vcpu:") ? KvmPart::Processor : KvmPart::None;
+}
+
 std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text) {
     // "pos:\t0\nflags:\t02000002\n…prog_type:\t8\n…prog_id:\t42\n…"
     std::optional<std::uint32_t> kind;

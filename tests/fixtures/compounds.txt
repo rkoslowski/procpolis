@@ -1,0 +1,23 @@
+coverage scanning=0 unwatched=0
+facts "containers" read=1000 count=5
+fact "containers" "ab12" "name" "dev" unit=0 counter=0
+fact "containers" "ab12" "kind" "distrobox" unit=0 counter=0
+fact "containers" "ab12" "privileged" "yes" unit=0 counter=0
+fact "containers" "ab12" "network" "the host's" unit=0 counter=0
+fact "containers" "ab12" "host folders" "/ \xe2\x86\x92 /run/host/\x0a" unit=0 counter=0
+facts "flatpak apps" read=1000 count=2
+fact "flatpak apps" "org.example.Notes" "files" "home, xdg-download" unit=0 counter=0
+fact "flatpak apps" "org.example.Notes" "session bus" "org.freedesktop.Flatpak" unit=0 counter=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/usr"
+process 2 parent=0 program=0 pid=40 started=2.500000000 flags=0 "bash" command="" exe="" cwd="" root=""
+cgroup 2 "/user.slice/libpod-ab12.scope/container"
+process 3 parent=0 program=0 pid=41 started=2.500000000 flags=0 "notes" command="" exe="" cwd="" root=""
+cgroup 3 "/user.slice/app.slice/app-flatpak-org.example.Notes-7.scope"
+process 4 parent=0 program=0 pid=42 started=2.500000000 flags=0 "qemu-system-x86_64" command="" exe="" cwd="" root=""
+cgroup 4 "/machine.slice/machine-qemu\x5cx2d1\x5cx2ddemo.scope"
+usage read=2000
+usage 2 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+usage 3 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+usage 4 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+activity 4 time=2000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""
+machines 4 vms=1 vcpus=6

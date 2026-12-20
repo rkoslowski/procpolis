@@ -24,8 +24,8 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
 | Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
 | Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, a mark for a crash or an OOM kill; a glow while it reads or writes files | M4, R3, R6 |
-| Processes whose program isn't in the city | Guest house | Blocks for those hidden from us and for deleted programs | M3 |
-| Containers, toolboxes, Flatpak apps, VMs | Compounds | One walled compound each; red when it can reach the host | R2 |
+| Processes whose program isn't in the city | Guest house | Blocks for those hidden from us, for deleted programs, and for programs in folders the city doesn't show; those of compounds live there | M3, R2 |
+| Containers, toolboxes, Flatpak apps, VMs, other sandboxes | Compounds, east of the City gates | One compound each, with its processes; red when it has a way out to the host. Beside them, processes that share namespaces without being a known container | R2 |
 | Control groups and systemd units, users | Town hall | Plates inside plates like the real hierarchy; failed units red, frozen ones iced; a lens for how well a service is locked in | M3, R3 |
 | Timers and the clock | Town hall, the timetable | One building per timer; the clock green when synchronized | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |

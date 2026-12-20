@@ -70,11 +70,15 @@ export function sandboxId(
     : `sandboxes/${process.rights?.namespaces.join('-') ?? ''}`;
 }
 
-export function findSandboxes(processes: ProcessStore): Sandbox[] {
+/** `skip`: who has a better place, such as the processes of a container. */
+export function findSandboxes(
+  processes: ProcessStore,
+  skip: (process: Process) => boolean = () => false,
+): Sandbox[] {
   const system = systemNamespaces(processes);
   const byId = new Map<string, Process[]>();
   for (const process of processes.byId.values()) {
-    const id = sandboxId(process, system);
+    const id = skip(process) ? null : sandboxId(process, system);
     if (id !== null) {
       byId.set(id, [...(byId.get(id) ?? []), process]);
     }

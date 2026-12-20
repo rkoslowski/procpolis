@@ -1,5 +1,6 @@
 #include <procpolis/sources/facts.hpp>
 
+#include "container_facts.hpp"
 #include "group_facts.hpp"
 #include "kernel_facts.hpp"
 #include "lock_facts.hpp"
@@ -291,6 +292,8 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "sudo", .read = read_sudo},
         FactReader{.group = "file locks", .read = read_file_locks},
         FactReader{.group = "input devices", .read = read_input_devices},
+        FactReader{.group = "containers", .read = read_containers},
+        FactReader{.group = "flatpak apps", .read = read_flatpak_apps},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
     };

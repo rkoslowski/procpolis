@@ -19,6 +19,9 @@ add_library(procpolis_sources
     src/sudoers.cpp
     src/process_parsers.cpp
     src/programs.cpp
+    src/containers.cpp
+    src/container_facts.cpp
+    src/flatpak.cpp
     src/processes.cpp
     src/syscalls.cpp
     src/system_root.cpp

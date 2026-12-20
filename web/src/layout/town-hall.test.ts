@@ -132,30 +132,3 @@ describe('sudo', () => {
     expect(only(groups, 'wheel').facts.map(({ group }) => group)).toContain('sudo');
   });
 });
-
-describe('sandboxes', () => {
-  const inside = (namespaces: number[], values = {}) => ({
-    rights: rights({ namespaces, ...values }),
-  });
-  const system = [1, 2, 3, 4, 5, 6, 7, 8];
-  const people = [
-    process(1, { pid: 1, ...inside(system) }),
-    process(2, inside(system)),
-    process(3, { started: 9, ...inside([1, 2, 30, 4, 5, 6, 7, 8]) }),
-    process(4, { started: 5, ...inside([1, 2, 30, 4, 5, 6, 7, 8]) }),
-    process(5, inside([1, 2, 31, 41, 51, 6, 71, 8], { uidMap: [0, 1000, 1] })),
-    process(6, { rights: rights() }), // hidden from us
-  ];
-
-  it('are what doesn’t share everything with the system', () => {
-    const boxes = section('Sandboxes', people);
-    expect(boxes.map(({ name, people: own }) => [name, own])).toEqual([
-      ['p4', [4, 3]], // named after the one that has run longest
-      ['p5', [5]],
-    ]);
-    expect(only(boxes, 'p4').about).toContain('Has its own: files.');
-    expect(only(boxes, 'p5').about).toContain('container');
-    expect(only(boxes, 'p5').about).toContain('0 is 1000');
-    expect(only(boxes, 'p5').height).toBe(0.5);
-  });
-});

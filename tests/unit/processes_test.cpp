@@ -256,6 +256,11 @@ TEST_CASE("parse_open_kind tells open files apart") {
     CHECK(sources::is_bpf_program("anon_inode:bpf-prog"));
     CHECK_FALSE(sources::is_bpf_program("anon_inode:bpf-map"));
     CHECK(sources::is_bpf_map("anon_inode:bpf-map"));
+    using sources::KvmPart;
+    CHECK(sources::parse_kvm_part("anon_inode:kvm-vm") == KvmPart::Machine);
+    CHECK(sources::parse_kvm_part("anon_inode:kvm-vcpu:0") == KvmPart::Processor);
+    CHECK(sources::parse_kvm_part("/dev/kvm") == KvmPart::None); // asking, not running
+    CHECK(sources::parse_kvm_part("anon_inode:kvm-vm2") == KvmPart::None);
 }
 
 TEST_CASE("parse_bpf_program reads kind and ID from fdinfo, or nothing") {

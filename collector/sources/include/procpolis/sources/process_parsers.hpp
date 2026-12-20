@@ -92,6 +92,11 @@ struct ProcessTraffic {
 [[nodiscard]] bool is_bpf_program(std::string_view target);
 [[nodiscard]] bool is_bpf_map(std::string_view target);
 
+/// What a KVM descriptor is: a virtual machine ("anon_inode:kvm-vm") or one of its processors
+/// ("anon_inode:kvm-vcpu:3"). KVM gives out one of each kind per machine and per processor.
+enum class KvmPart : std::uint8_t { None, Machine, Processor };
+[[nodiscard]] KvmPart parse_kvm_part(std::string_view target);
+
 /// /proc/PID/fdinfo/N of an eBPF program: its ID and kind. Nothing if one of them is missing.
 [[nodiscard]] std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text);
 

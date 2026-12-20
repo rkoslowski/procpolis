@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,7 @@
 #include <vector>
 
 using namespace procpolis;
+using namespace std::string_view_literals;
 
 namespace {
 
@@ -373,4 +375,91 @@ TEST_CASE("read_file_locks finds the file behind a lock among those that its own
           Lines{path + "|kind|POSIX", path + "|locked for writing by|7",
                 "inode 5 on 00:24|kind|FLOCK", "inode 5 on 00:24|locked for reading by|77",
                 "inode 5 on 00:24|waiting|8", "inode 6 on 00:24|kind|OFDLCK"});
+}
+
+TEST_CASE("Containers are found through conmon, and only their owner's files are read") {
+    const FakeSystem system;
+    const auto me = std::to_string(::getuid());
+    const auto conmon = [&](const std::string& pid, std::string_view id, std::string_view uid,
+                            std::string_view bundle) {
+        system.write("proc/" + pid + "/comm", "conmon\n");
+        system.write("proc/" + pid + "/status",
+                     std::format("Name:\tconmon\nUid:\t{0}\t{0}\t{0}\t{0}\n", uid));
+        system.write("proc/" + pid + "/cmdline",
+                     std::format("conmon\0-c\0{}\0-n\0web\0-b\0{}\0--exit-command-arg\0--root\0"
+                                 "--exit-command-arg\0/store\0"sv,
+                                 id, bundle));
+    };
+    system.write("store/abc/config.json",
+                 R"({"annotations": {"io.podman.annotations.privileged": "TRUE"},
+                     "mounts": [{"type": "bind", "source": "/srv", "destination": "/srv"}],
+                     "linux": {"namespaces": [{"type": "pid"},
+                                              {"type": "network", "path": "/run/netns/n1"}]}})");
+    system.write("store/overlay-containers/containers.json", "[]");
+    // Started with --rm: listed apart.
+    system.write("store/overlay-containers/volatile-containers.json",
+                 R"([{"id": "abc", "layer": "own", "metadata": "{\"image-name\":\"demo:1\"}"}])");
+    system.write("store/overlay-layers/layers.json",
+                 R"([{"id": "base", "diff-size": 2048}, {"id": "own", "parent": "base"}])");
+    conmon("10", "abc", me, "/store/abc");
+    system.write("proc/10/cgroup",
+                 "0::/user.slice/user@" + me + ".service/app.slice/web.service/supervisor\n");
+    // Where Quadlet's generator writes for this user; for root (as in CI), the system's folder.
+    system.write((me == "0" ? std::string{"run/systemd"} : "run/user/" + me + "/systemd") +
+                     "/generator/web.service",
+                 "[Unit]\nSourcePath=/home/demo/.config/containers/systemd/web.container\n");
+    conmon("11", "abc", me, "/store/abc");     // podman exec: the same container once more
+    conmon("12", "def", "4242", "/store/abc"); // claims files that aren't its own
+    system.link("store/link/config.json", "../abc/config.json");
+    conmon("13", "ghi", me, "/store/link"); // a symlink in the last place
+    system.write("proc/14/comm", "bash\n");
+    system.write("proc/15/comm", "pasta.avx2\n");
+    system.write("proc/15/cmdline", "pasta\0-t\08080:80\0--netns\0/run/netns/n1\0"sv);
+    CHECK(system.read("containers") ==
+          Lines{"abc|name|web",
+                "abc|user|" + me,
+                "abc|image|demo:1",
+                "abc|image layers|1",
+                "abc|image size|2048",
+                "abc|writes go to|/store/overlay/own/diff",
+                "abc|kind|container",
+                "abc|unit|web.service",
+                "abc|declared in|/home/demo/.config/containers/systemd/web.container",
+                "abc|privileged|yes",
+                "abc|own namespaces|network, pid",
+                "abc|network|pasta",
+                "abc|ports from the host|tcp 8080:80",
+                "abc|rights|0",
+                "abc|seccomp|no",
+                "abc|SELinux|none",
+                "abc|host folders|/srv → /srv\n",
+                "def|name|web",
+                "def|user|4242",
+                "def|kind|container",
+                "ghi|name|web",
+                "ghi|user|" + me,
+                "ghi|kind|container"});
+}
+
+TEST_CASE("Flatpak apps are found in their scope, through their own view of the files") {
+    const FakeSystem system;
+    const auto me = std::to_string(::getuid());
+    const auto process = [&](const std::string& pid, std::string_view scope, std::string_view uid) {
+        system.write("proc/" + pid + "/cgroup",
+                     std::format("0::/user.slice/app.slice/{}/x\n", scope));
+        system.write("proc/" + pid + "/status", std::format("Uid:\t{0}\t{0}\t{0}\t{0}\n", uid));
+    };
+    const std::string notes =
+        "[Application]\nname=org.example.Notes\n[Context]\nfilesystems=home;\n";
+    process("10", "app-flatpak-org.example.Notes-1.scope", me); // bwrap: the host's files
+    process("11", "app-flatpak-org.example.Notes-1.scope", me);
+    system.write("proc/11/root/.flatpak-info", notes);
+    process("12", "app-flatpak-org.example.Notes-2.scope", me); // a second window
+    system.write("proc/12/root/.flatpak-info", notes);
+    process("13", "app-flatpak-org.example.Other-3.scope", "4242"); // not its owner's file
+    system.write("proc/13/root/.flatpak-info", "[Application]\nname=org.example.Other\n");
+    process("14", "app-gnome-editor-4.scope", me);
+    system.write("proc/14/root/.flatpak-info", "[Application]\nname=org.example.Fake\n");
+    CHECK(system.read("flatpak apps") ==
+          Lines{"org.example.Notes|user|" + me, "org.example.Notes|files|home"});
 }
