@@ -43,6 +43,14 @@ for line in "${expected[@]}"; do
     journalctl --unit procpolis-sensor --output cat --no-pager | grep -qF "$line" || fail "it doesn't say: $line"
 done
 
+# Something for the journal (ADR 0031): a warning, and in the VM a crash. Not in the container: the
+# kernel hands a core dump to the handler of the host, whose journal it would land in.
+logger --tag procpolis-check --priority user.warning "a warning for the test"
+if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
+    bash -c 'kill -SEGV $$' || true
+    sleep 1 # systemd-coredump writes to the journal after the program is gone
+fi
+
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
 # 8 seconds: in the VM, the first round of systemd's units (a call for each unit) takes some seconds.
@@ -72,6 +80,14 @@ if [[ -S /run/dbus/system_bus_socket ]]; then
     }
     city '^fact "bus names" "org.freedesktop.systemd1" "process" 1\.0+ ' > /dev/null ||
         fail "it can't ask the bus who owns systemd's name"
+fi
+# The journal, with the right to read files that only root and its group may read.
+city '^fact "journal" "[^"]+" "last message" "a warning for the test"' > /dev/null || {
+    journalctl -u procpolis-sensor --no-pager | tail -5 >&2 || true
+    fail "it can't read the journal"
+}
+if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
+    city '^fact "crashes" "/usr/bin/bash" "signal" "SIGSEGV"' > /dev/null || fail "it didn't see the crash"
 fi
 # adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
 city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"

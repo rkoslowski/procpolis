@@ -35,5 +35,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0028](0028-fewer-stronger-rows.md) | Fewer, stronger rows: a row stays if it teaches and fits | Accepted |
 | [0029](0029-compounds.md) | Compounds: containers found through conmon, judged in the browser | Accepted |
 | [0030](0030-system-bus.md) | The sensor asks systemd over the system bus, with sd-bus | Accepted |
+| [0031](0031-journal.md) | The sensor reads the journal with sd-journal: warnings, errors and core dumps | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

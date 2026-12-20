@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 145 | Works end to end |
-| Open | 39 | In one of the tracks R3 to R7, before M6 |
+| Done | 149 | Works end to end |
+| Open | 35 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 5 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 1 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -260,7 +260,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (done 11, open 4, out 5)
+## Kernel internals (done 12, open 3, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -278,7 +278,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Loaded eBPF programs and maps | R1 | Detail | yes | With Loaded eBPF programs; maps as a count per process |
 | Tracing infrastructure | Out |  |  | A list of tracepoints; meta, not system state |
 | sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
-| Kernel log | R3 | Look |  | Through the journal (`dmesg_restrict` is 1 on Fedora): warnings and errors as a mark on the keep |
+| Kernel log | R3 | Look | yes | Through the journal (`dmesg_restrict` is 1, and `/dev/kmsg` would need `CAP_SYSLOG`): the keep is red while the kernel wrote errors in the last hour; warnings and errors counted, the last message in the inspector (ADR 0031) |
 | Crashes and oopses | R3 | Detail |  | On the keep: the last boot ended in a crash (pstore) |
 | Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
@@ -311,17 +311,17 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
 | TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 
-## Time, logging and observability (done 5, open 3, out 0)
+## Time, logging and observability (done 8, open 0, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Uptime and load average | M2 ride | Place | yes | Power station, the load tower |
 | Pressure stall info | M2 ride | Look | yes | Power station, the control room |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
-| Journal | R3 | Look |  | sd-journal with `CAP_DAC_READ_SEARCH`: a mark on a unit, program or the keep while it has recent warnings or errors; its last messages in the inspector |
-| Journal live stream | R3 | Look |  | With Journal; no news ticker |
+| Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit's town hall building is red while it wrote errors in the last hour, with the counts and its last message; what has no building (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
+| Journal live stream | R3 | Look | yes | The same reading as Journal: marks come as entries arrive (at most once a second) and go after an hour. No ticker of messages |
 | Scheduled jobs | R3 | Place | yes | In the timetable, with Timers; cron and at only if they exist (not on Fedora Atomic): how many jobs per file, which users have a crontab, never what a job runs |
-| Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
+| Core dumps | R3 | Look | yes | From systemd-coredump's entries in all journals (a user's crash is in the user's journal), since the boot began: the section "Crashes" in the town hall, one red building per program with how often and the last signal; the inspector of the program's file says it crashed. Program, signal, time, process and unit only; never the message, which holds the stack (ADR 0031) |
 | Package changes | R3 | Detail | yes | In the shipyard: packages added on top of each image and taken out of it, and when each image arrived (the update); "updated" with the date of the last one on the quarter. From the origin files that `rpm-ostree status` reads too, not rpm-ostree's D-Bus: that daemon starts on demand and ends when idle, and asking every 10 seconds would keep it running. When an image was built is in the ostree commit (binary), and left out. No list of Homebrew |
 
 ## Desktop and session layer (done 3, open 0, out 5)
