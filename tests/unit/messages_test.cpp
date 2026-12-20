@@ -300,6 +300,10 @@ TEST_CASE("read_frame returns what encode_delta was given") {
             if (pick(3) == 0) {
                 meta.xattrs = random_text();
             }
+            if (pick(3) == 0) {
+                meta.program = proto::ProgramInfo{.kind = static_cast<proto::ContentKind>(pick(5)),
+                                                  .interpreter = random_text()};
+            }
             const auto id = static_cast<std::uint32_t>(delta.changed.size() + 1);
             delta.changed.push_back(
                 {.id = id, .parent = pick(100), .meta = std::move(meta), .name = name});

@@ -18,6 +18,7 @@ add_library(procpolis_sources
     src/sockets.cpp
     src/sudoers.cpp
     src/process_parsers.cpp
+    src/programs.cpp
     src/processes.cpp
     src/syscalls.cpp
     src/system_root.cpp

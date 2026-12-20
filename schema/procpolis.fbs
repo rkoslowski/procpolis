@@ -128,6 +128,52 @@ table FileXattrs {
 /// columns. An ID the client knows already is replaced: a change carries the complete entity.
 /// All vectors have the same length n, except the offsets (n + 1), the bytes they point into, and
 /// `capabilities`.
+/// What a file that can be run is, from its first bytes (ADR 0028, track R1). Values are stable forever.
+enum ContentKind : ubyte {
+  /// None of the others: data, a text, or a script without "#!".
+  Other,
+  /// ELF with an interpreter (the dynamic loader) or of a fixed address: a program.
+  Program,
+  /// ELF that is loaded into programs: a shared library.
+  Library,
+  /// ELF of another kind, such as an object file.
+  OtherElf,
+  /// Starts with "#!": its interpreter runs it.
+  Script,
+}
+
+/// How an ELF program or library protects itself against attacks on its memory, as checksec reports it.
+enum ElfHardening : ushort (bit_flags) {
+  /// The others were read. Without it, nothing is known.
+  Checked,
+  /// It can be loaded at a random address (PIE for programs; libraries always can).
+  Pie,
+  /// Its stack can't be run as code (PT_GNU_STACK without X).
+  NoExecStack,
+  /// The tables of addresses are made read-only after loading (RELRO).
+  Relro,
+  /// All of them at once, at the start, so none stays writable (with Relro: full RELRO).
+  BindNow,
+  /// Notices a written-over stack (it uses __stack_chk_fail).
+  StackProtector,
+  /// Uses the checked versions of memcpy and its kind (_FORTIFY_SOURCE).
+  Fortify,
+}
+
+/// Only for regular files with an execute bit, and files named like a library (".so"). Every other
+/// file is left to its name: reading the start of 200,000 files would make the scan many times slower.
+table FileProgram {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  kind: ContentKind;
+  /// Scripts: the last part of the interpreter's path, after "env" if that is used ("python3").
+  /// Raw bytes, at most 64.
+  interpreter: [ubyte];
+  /// Programs and libraries only: ElfHardening bits. A plain number, because flatc's TypeScript reads
+  /// a missing bit-flags field as its first flag (Checked) instead of 0.
+  hardening: ushort;
+}
+
 table FsCreates {
   ids: [uint];
   /// ID of the parent directory; 0 for a root.
@@ -169,6 +215,7 @@ table FsCreates {
   /// Only for the few entities that have any.
   acls: [FileAcl];
   xattrs: [FileXattrs];
+  programs: [FileProgram];
 }
 
 /// How much of the filesystem is followed live.

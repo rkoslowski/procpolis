@@ -3,6 +3,7 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { displayName } from '../sanitize/name';
 import { capabilityNames, type Capabilities } from '../store/capabilities';
+import { describeHardening, describeProgram } from '../store/content';
 import type { FactStore } from '../store/facts';
 import type { FsStore } from '../store/fs-store';
 import { isSparse } from '../store/lens';
@@ -105,6 +106,14 @@ export function inspect(
     ['Path', displayName(path, MAX_PATH)],
     ['Type', typeName(mode)],
   ];
+  const content = describeProgram(store.programs.get(row));
+  if (content !== null) {
+    facts.push(['Content', content]);
+  }
+  const hardening = describeHardening(store.programs.get(row));
+  if (hardening !== null) {
+    facts.push(['Hardening', hardening]);
+  }
   const target = store.targets.get(row);
   if (target !== undefined) {
     facts.push(['Points to', displayName(target, MAX_PATH)]);

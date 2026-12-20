@@ -573,6 +573,44 @@ void record_small_labels(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_programs(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    model::Batch first;
+    first.roots = {dir("/demo", 1)};
+    world.apply(std::move(first));
+    const auto runnable = [](std::string name, std::uint64_t ino, proto::ContentKind kind,
+                             std::string interpreter) {
+        auto entry = file(std::move(name), ino, 100);
+        entry.meta.mode = 0100755;
+        entry.meta.program =
+            proto::ProgramInfo{.kind = kind, .interpreter = std::move(interpreter)};
+        return entry;
+    };
+    auto tool = runnable("tool", 10, proto::ContentKind::Script, "python3");
+    auto lib = file("libdemo.so.1", 11, 100);
+    using enum proto::ElfHardening;
+    lib.meta.program = proto::ProgramInfo{
+        .kind = proto::ContentKind::Library, .interpreter = {}, .hardening = Checked | Relro};
+    auto odd = runnable("odd", 12, proto::ContentKind::Script, "a\xff");
+    see(world, {found(1, tool), found(1, lib), found(1, std::move(odd)),
+                found(1, file("notes.txt", 13, 5))});
+    (void)world.take_delta();
+    studio.keyframe();
+
+    // The script is replaced by a program; the library goes.
+    tool.meta.program = proto::ProgramInfo{.kind = proto::ContentKind::Program,
+                                           .interpreter = {},
+                                           .hardening = Checked | Pie | NoExecStack | Relro |
+                                                        BindNow | StackProtector | Fortify};
+    see(world, {found(1, std::move(tool))});
+    studio.live();
+    studio.keyframe();
+    see(world, {gone(1, "libdemo.so.1")});
+    studio.live();
+    studio.live();
+}
+
 void record_small_network(const std::filesystem::path& path) {
     Studio studio{path};
     model::World& world = studio.world();
@@ -670,7 +708,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"network", {.live_frames = 3, .keyframes = 2}},
         Golden{"labels", {.live_frames = 3, .keyframes = 2}},
         Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}},
-        Golden{"held", {.live_frames = 3, .keyframes = 2}});
+        Golden{"held", {.live_frames = 3, .keyframes = 2}},
+        Golden{"programs", {.live_frames = 3, .keyframes = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -706,6 +745,9 @@ TEST_CASE("Record labels.ppr again", "[.][record-golden-labels]") {
 }
 TEST_CASE("Record audit.ppr again", "[.][record-golden-audit]") {
     record_small_audit(fixture("audit.ppr"));
+}
+TEST_CASE("Record programs.ppr again", "[.][record-golden-programs]") {
+    record_small_programs(fixture("programs.ppr"));
 }
 TEST_CASE("Record held.ppr again", "[.][record-golden-held]") {
     record_small_held(fixture("held.ppr"));

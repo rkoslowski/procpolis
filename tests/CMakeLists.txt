@@ -30,6 +30,7 @@ add_executable(procpolis_unit_tests
     unit/outbox_test.cpp
     unit/parse_test.cpp
     unit/processes_test.cpp
+    unit/programs_test.cpp
     unit/recorder_test.cpp
     unit/replay_test.cpp
     unit/static_files_test.cpp
@@ -75,6 +76,7 @@ if(PROCPOLIS_FUZZ)
     endfunction()
     procpolis_fuzz_target(audit procpolis::sources)
     procpolis_fuzz_target(sudoers procpolis::sources)
+    procpolis_fuzz_target(programs procpolis::sources)
     procpolis_fuzz_target(capabilities procpolis::sources)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(facts procpolis::sources)

@@ -4,6 +4,7 @@ import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
 import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
+import type { Program } from './content';
 import type { FactGroup } from './facts';
 import type { Mount } from './mounts';
 import type { Activity, Process, Usage, UsagePass } from './processes';
@@ -30,6 +31,7 @@ export interface Item {
   readonly label?: string;
   readonly acl?: Acl;
   readonly xattrs?: readonly string[];
+  readonly program?: Program;
 }
 
 export const dir = (id: number, parent: number, name: Item['name'] = `d${String(id)}`): Item => ({
@@ -71,7 +73,11 @@ export function columns(items: readonly Item[]): FsColumns {
   const labelNames: string[] = [];
   const acls = new Map<number, Acl>();
   const xattrs = new Map<number, readonly string[]>();
+  const programs = new Map<number, Program>();
   for (const item of items) {
+    if (item.program !== undefined) {
+      programs.set(item.id, item.program);
+    }
     if (item.label !== undefined && !labelNames.includes(item.label)) {
       labelNames.push(item.label);
     }
@@ -116,6 +122,7 @@ export function columns(items: readonly Item[]): FsColumns {
     labelNames,
     acls,
     xattrs,
+    programs,
   };
 }
 

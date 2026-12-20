@@ -8,6 +8,8 @@ import auditGolden from '../../../tests/fixtures/audit.txt?raw';
 import auditRecording from '../../../tests/fixtures/audit.ppr?inline';
 import heldGolden from '../../../tests/fixtures/held.txt?raw';
 import heldRecording from '../../../tests/fixtures/held.ppr?inline';
+import programsGolden from '../../../tests/fixtures/programs.txt?raw';
+import programsRecording from '../../../tests/fixtures/programs.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
@@ -121,6 +123,7 @@ function canonical(
     const target = store.targets.get(row);
     const caps = store.capabilities.get(row);
     const xattrs = store.xattrs.get(row);
+    const program = store.programs.get(row);
     lines.push(
       `${String(id)} parent=${String(value(store.parents))} kind=${String(value(store.kinds))} ` +
         `mode=${value(store.modes).toString(8)} attrs=${String(value(store.attrs))} ` +
@@ -136,7 +139,14 @@ function canonical(
         (store.labelOf(row) === '' ? '' : ` label=${quote(store.labelOf(row))}`) +
         aclText('acl', store.acls.get(row)?.access) +
         aclText('default_acl', store.acls.get(row)?.defaults) +
-        (xattrs === undefined ? '' : ` xattrs=${quote(xattrs.map((n) => `${n}\0`).join(''))}`),
+        (xattrs === undefined ? '' : ` xattrs=${quote(xattrs.map((n) => `${n}\0`).join(''))}`) +
+        (program === undefined ? '' : ` content=${String(program.kind)}`) +
+        (program === undefined || program.interpreter === ''
+          ? ''
+          : ` interpreter=${quote(program.interpreter)}`) +
+        (program === undefined || program.hardening === 0
+          ? ''
+          : ` hardening=${String(program.hardening)}`),
     );
   }
   const running = [...processes.byId.values()].sort((a, b) => a.id - b.id);
@@ -237,6 +247,7 @@ it.each([
   ['labels, ACLs and other attributes', labelsRecording, labelsGolden],
   ['SELinux denials', auditRecording, auditGolden],
   ['input devices and eBPF programs', heldRecording, heldGolden],
+  ['what files are', programsRecording, programsGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);

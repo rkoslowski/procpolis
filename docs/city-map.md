@@ -6,7 +6,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Part of the inventory | Where it is | What you see | From |
 | --- | --- | --- | --- |
 | Folders and files | The files: folders are districts, files are buildings | Height is size; a building flashes when it changes | M1 |
-| File types, rights, filesystems, SELinux labels | The files | Five lenses: file type, "more rights or anyone may change it", filesystem, SELinux labels, running programs | M1, T1 |
+| File types, rights, filesystems, SELinux labels | The files | Five lenses: what a file is (program, library, script, text, …), "more rights or anyone may change it", filesystem, SELinux labels, running programs | M1, T1 |
 | Mounts, disks | A mount starts a district on its own ground; the storage stack under the city: disk, partition, LUKS, btrfs | How full the ground is | M1, R4 |
 | Page cache | The files | Lit windows: files that are in memory | R5 |
 | Processors, load, GPU, energy | Power station | One tower per processor and one for the GPU, filled as far as they are busy; a queue in front of each processor | M2, R4, R5 |

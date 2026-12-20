@@ -86,6 +86,17 @@ std::string line(const proto::FsEntity& entity) {
     if (!meta.xattrs.empty()) {
         result += " xattrs=" + quote(meta.xattrs);
     }
+    if (meta.program) {
+        std::format_to(std::back_inserter(result), " content={}",
+                       std::to_underlying(meta.program->kind));
+        if (!meta.program->interpreter.empty()) {
+            result += " interpreter=" + quote(meta.program->interpreter);
+        }
+        if (meta.program->hardening != proto::ElfHardening{}) {
+            std::format_to(std::back_inserter(result), " hardening={}",
+                           std::to_underlying(meta.program->hardening));
+        }
+    }
     return result += '\n';
 }
 
