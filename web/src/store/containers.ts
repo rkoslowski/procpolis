@@ -30,6 +30,9 @@ export interface Container {
   readonly network: string;
   /** What pasta forwards from the host: "tcp 8080:80". */
   readonly ports: string;
+  /** The image's layers below its own, and their size; null if unknown. */
+  readonly layers: number | null;
+  readonly imageSize: number | null;
   /** The host user that "root" inside is; null without a user namespace, where root is root. */
   readonly rootIs: number | null;
   readonly seccomp: boolean;
@@ -72,6 +75,8 @@ export function containerById(store: FactStore, id: string): Container | null {
     joined: text('joined namespaces') === '' ? [] : text('joined namespaces').split(', '),
     network: text('network'),
     ports: text('ports from the host'),
+    layers: store.number(CONTAINERS, id, 'image layers'),
+    imageSize: store.number(CONTAINERS, id, 'image size'),
     rootIs: store.number(CONTAINERS, id, 'root is host user'),
     seccomp: text('seccomp') === 'yes',
     hostFolders: parseFolders(text('host folders')),
@@ -143,6 +148,17 @@ export function reachOf(container: Container, home: string | null): Reach {
     }
   }
   return { escapes, shares };
+}
+
+/** How a container's files are made, in a sentence; '' if unknown. */
+export function describeLayers(
+  { layers, imageSize }: Container,
+  size: (bytes: number) => string,
+): string {
+  if (layers === null) {
+    return '';
+  }
+  return `Its files: ${layers === 1 ? '1 layer' : `${String(layers)} layers`} of the image (${size(imageSize ?? 0)}), read-only and shared with every container of that image, and on top a layer of its own, which takes what it changes and goes when the container is removed.`;
 }
 
 /** How a container reaches the network, in a sentence; '' if unknown. */

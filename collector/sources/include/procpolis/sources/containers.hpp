@@ -98,9 +98,33 @@ struct NetworkHelper {
 struct ContainerImage {
     std::string id;
     std::string image;
+    /// Its own layer, where what it changes is written.
+    std::string layer;
 
     bool operator==(const ContainerImage&) const = default;
 };
 [[nodiscard]] std::vector<ContainerImage> parse_container_images(std::string_view json);
+
+/// layers.json lists every layer of every image and container: 500 bytes each.
+inline constexpr std::size_t kMaxLayerFile = std::size_t{8} << 20U;
+
+/// One layer of the storage, from layers.json.
+struct Layer {
+    std::string id;
+    std::string parent;
+    std::uint64_t size{};
+
+    bool operator==(const Layer&) const = default;
+};
+[[nodiscard]] std::vector<Layer> parse_layers(std::string_view json);
+
+/// The layers below `top` (without it), and their size. A loop or a missing parent ends the count.
+struct LayerChain {
+    std::size_t count{};
+    std::uint64_t size{};
+
+    bool operator==(const LayerChain&) const = default;
+};
+[[nodiscard]] LayerChain layers_below(std::span<const Layer> layers, std::string_view top);
 
 } // namespace procpolis::sources

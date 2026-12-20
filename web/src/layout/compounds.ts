@@ -3,6 +3,7 @@ import {
   containers,
   CONTAINERS,
   homeFolderOf,
+  describeLayers,
   describeNetwork,
   KIND_NAMES,
   reachOf,
@@ -14,7 +15,7 @@ import { findSandboxes, type Sandbox } from '../store/groups';
 import { describeMachines, machineName, virtualMachines, type Machine } from '../store/machines';
 import type { ProcessStore } from '../store/processes';
 import { formatMap, NAMESPACES } from '../store/rights';
-import { formatPeople } from '../ui/format';
+import { formatPeople, formatSize } from '../ui/format';
 import { processName } from '../ui/process';
 import { building, logarithmic, type Building, type Desk, type Quarter } from './quarter';
 
@@ -58,7 +59,13 @@ function compound(desk: Desk, container: Container, people: readonly number[]): 
     shade,
     summary: `${kind}${container.image === '' ? '' : ` from ${container.image}`}, ${formatPeople(people.length)}`,
     about:
-      [ABOUT[container.kind] ?? '', describeNetwork(container)].filter(Boolean).join(' ') + about,
+      [
+        ABOUT[container.kind] ?? '',
+        describeLayers(container, formatSize),
+        describeNetwork(container),
+      ]
+        .filter(Boolean)
+        .join(' ') + about,
     // One folder per line on the wire, where no path has a line break; the inspector shows breaks as
     // escapes, so here they become commas.
     facts: desk

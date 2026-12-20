@@ -29,6 +29,10 @@ itself (`/run/user/1000/netns/...`) and names it. Only a path in `/proc` joins a
 pasta and slirp4netns name the same path on their command line, which tells how the container reaches the network and
 which ports pasta forwards from the host.
 
+The storage's `layers.json` (and `volatile-layers.json`) links each layer to its parent. Followed down from the
+container's own layer, it gives how many layers of the image lie below and their size; the container's own layer is
+where its writes go.
+
 **Only files of the conmon's owner are read** (`SystemRoot::read_owned`: a regular file, not a symlink in the last place,
 owned by the process's real user, at most 1 MiB). Anyone can start a process called conmon with any arguments. Without
 the rule, the privileged sensor would read root-only files for them; with it, nobody learns from the sensor what they

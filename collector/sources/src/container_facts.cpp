@@ -18,6 +18,8 @@ namespace procpolis::sources {
 
 namespace {
 
+using proto::FactUnit;
+
 constexpr std::size_t kMaxContainers = 256;
 
 /// The real user of a process, from its status file.
@@ -67,6 +69,7 @@ std::string joined(const std::vector<std::string>& list) {
 void read_containers(const SystemRoot& root, FactList& facts) {
     std::set<std::string, std::less<>> seen;
     std::map<std::string, std::vector<ContainerImage>, std::less<>> images; // by storage folder
+    std::map<std::string, std::vector<Layer>, std::less<>> layers;          // by storage folder
     std::vector<std::string> conmons;
     std::vector<NetworkHelper> helpers;
     for (const std::string& pid : root.folders("proc")) {
@@ -122,6 +125,30 @@ void read_containers(const SystemRoot& root, FactList& facts) {
             const auto found = std::ranges::find(known, id, &ContainerImage::id);
             if (found != known.end()) {
                 facts.text(id, "image", found->image);
+            }
+            if (found != known.end() && !found->layer.empty()) {
+                const auto layers_folder =
+                    std::format("{}/{}-layers", conmon->storage.substr(1), conmon->driver);
+                if (!layers.contains(layers_folder)) {
+                    auto& all = layers[layers_folder];
+                    for (const std::string_view list : {"layers.json", "volatile-layers.json"}) {
+                        auto more =
+                            parse_layers(root.read_owned(std::format("{}/{}", layers_folder, list),
+                                                         *owner, kMaxLayerFile)
+                                             .value_or(""));
+                        all.insert(all.end(), more.begin(), more.end());
+                    }
+                }
+                const auto chain = layers_below(layers[layers_folder], found->layer);
+                if (chain.count > 0) {
+                    facts.number(id, "image layers", static_cast<double>(chain.count));
+                    facts.number(id, "image size", static_cast<double>(chain.size),
+                                 FactUnit::Bytes);
+                }
+                // Overlay: the image's layers below, read-only; what changes goes to its own.
+                facts.text(
+                    id, "writes go to",
+                    std::format("{}/{}/{}/diff", conmon->storage, conmon->driver, found->layer));
             }
         }
         facts.text(id, "kind", kind_name(config->kind));

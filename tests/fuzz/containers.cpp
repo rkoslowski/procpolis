@@ -23,5 +23,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         std::abort();
     }
     static_cast<void>(parse_container_images(bytes));
+    static_cast<void>(parse_network_helper("pasta", bytes));
+    const auto layers = parse_layers(bytes);
+    if (!layers.empty() && layers_below(layers, layers.front().id).count > 512) {
+        std::abort();
+    }
     return 0;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   containerById,
+  describeLayers,
   describeNetwork,
   containerOf,
   containers,
@@ -26,6 +27,8 @@ const box: Container = {
   joined: [],
   network: 'pasta',
   ports: '',
+  layers: null,
+  imageSize: null,
   rootIs: 1,
   seccomp: true,
   hostFolders: [],
@@ -79,6 +82,8 @@ it('turns the facts into containers', () => {
     joined: [],
     network: '',
     ports: '',
+    layers: null,
+    imageSize: null,
     rootIs: 1,
     seccomp: false,
     hostFolders: [{ source: '/home/demo', destination: '/home/demo', readOnly: false }],
@@ -98,6 +103,14 @@ it('says how a container reaches the network', () => {
   expect(describeNetwork({ ...box, network: 'bridge' })).toContain('podman0');
   expect(describeNetwork({ ...box, network: 'none' })).toBe('It has no network.');
   expect(describeNetwork({ ...box, network: 'the host’s' })).toBe(''); // said with what it shares
+});
+
+it('says how a container’s files are made', () => {
+  const size = (bytes: number) => `${String(bytes)} B`;
+  expect(describeLayers({ ...box, layers: 3, imageSize: 1200 }, size)).toContain(
+    '3 layers of the image (1200 B)',
+  );
+  expect(describeLayers(box, size)).toBe('');
 });
 
 it('knows a pod from the host', () => {

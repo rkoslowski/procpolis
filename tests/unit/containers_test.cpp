@@ -159,7 +159,28 @@ TEST_CASE("parse_container_images reads the image of each container") {
                   {"id": "def", "metadata": "not json"},
                   {"id": "../x", "metadata": "{\"image-name\":\"bad\"}"},
                   {"metadata": "{\"image-name\":\"no id\"}"}, 5])") ==
-        std::vector<ContainerImage>{{.id = "abc", .image = "registry.example/demo:1"}});
+        std::vector<ContainerImage>{
+            {.id = "abc", .image = "registry.example/demo:1", .layer = ""}});
     CHECK(parse_container_images("{}").empty());
     CHECK(parse_container_images("").empty());
+}
+
+TEST_CASE("Layers are followed down from a container's own") {
+    const auto layers = parse_layers(R"([
+        {"id": "base", "diff-size": 1000},
+        {"id": "mid", "parent": "base", "diff-size": 200},
+        {"id": "mapped", "parent": "mid"},
+        {"id": "own", "parent": "mapped"},
+        {"id": "loop1", "parent": "loop2"}, {"id": "loop2", "parent": "loop1"},
+        {"id": "lost", "parent": "nowhere"},
+        {"id": "../bad", "parent": "base"}, {"parent": "base"}, 7,
+        {"id": "neg", "diff-size": -5}])");
+    CHECK(layers.size() == 8);
+    CHECK(layers_below(layers, "own") == LayerChain{.count = 3, .size = 1200});
+    CHECK(layers_below(layers, "base") == LayerChain{});
+    CHECK(layers_below(layers, "unknown") == LayerChain{});
+    CHECK(layers_below(layers, "lost") == LayerChain{});
+    CHECK(layers_below(layers, "loop1").count == 512); // stops
+    CHECK(parse_layers("").empty());
+    CHECK(parse_layers("{}").empty());
 }

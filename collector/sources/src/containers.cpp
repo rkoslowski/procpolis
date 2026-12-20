@@ -11,6 +11,7 @@
 #include <array>
 #include <cctype>
 #include <format>
+#include <map>
 #include <ranges>
 #include <set>
 #include <span>
@@ -29,10 +30,8 @@ constexpr std::size_t kMaxName = 256;
 /// Real files nest five deep; Boost's default would allow 32.
 constexpr std::size_t kMaxDepth = 16;
 
-std::optional<json::value> parse_json(std::string_view text) {
-    if (text.size() > kMaxContainerFile) {
-        return std::nullopt;
-    }
+/// Any size: the callers limit it.
+std::optional<json::value> parse_json_any(std::string_view text) {
     json::parse_options options;
     options.max_depth = kMaxDepth;
     boost::system::error_code error;
@@ -41,6 +40,10 @@ std::optional<json::value> parse_json(std::string_view text) {
         return std::nullopt;
     }
     return value;
+}
+
+std::optional<json::value> parse_json(std::string_view text) {
+    return text.size() > kMaxContainerFile ? std::nullopt : parse_json_any(text);
 }
 
 const json::value* member(const json::value* value, std::string_view key) {
@@ -251,12 +254,51 @@ std::vector<ContainerImage> parse_container_images(std::string_view text) {
         // The metadata is JSON in a string.
         const auto metadata = parse_json(text_of(member(&entry, "metadata")));
         const auto image = text_of(member(metadata ? &*metadata : nullptr, "image-name"));
+        const auto layer = text_of(member(&entry, "layer"));
         if (is_id(id) && !image.empty() && images.size() < kMaxImages) {
-            images.push_back(
-                {.id = std::string{id}, .image = std::string{image.substr(0, kMaxName)}});
+            images.push_back({.id = std::string{id},
+                              .image = std::string{image.substr(0, kMaxName)},
+                              .layer = is_id(layer) ? std::string{layer} : std::string{}});
         }
     }
     return images;
+}
+
+std::vector<Layer> parse_layers(std::string_view text) {
+    constexpr std::size_t kMaxLayers = 20'000;
+    std::vector<Layer> layers;
+    const auto document = text.size() <= kMaxLayerFile ? parse_json_any(text) : std::nullopt;
+    for (const json::value& entry : array_of(document ? &*document : nullptr)) {
+        const auto id = text_of(member(&entry, "id"));
+        const auto parent = text_of(member(&entry, "parent"));
+        if (is_id(id) && layers.size() < kMaxLayers) {
+            layers.push_back({.id = std::string{id},
+                              .parent = is_id(parent) ? std::string{parent} : std::string{},
+                              .size = number_of(member(&entry, "diff-size")).value_or(0)});
+        }
+    }
+    return layers;
+}
+
+LayerChain layers_below(std::span<const Layer> layers, std::string_view top) {
+    constexpr std::size_t kMaxLayersDeep = 512; // images have tens; a loop would never end
+    std::map<std::string_view, const Layer*, std::less<>> by_id;
+    for (const Layer& layer : layers) {
+        by_id.emplace(layer.id, &layer);
+    }
+    LayerChain chain;
+    const auto first = by_id.find(top);
+    std::string_view next = first == by_id.end() ? std::string_view{} : first->second->parent;
+    while (!next.empty() && chain.count < kMaxLayersDeep) {
+        const auto found = by_id.find(next);
+        if (found == by_id.end()) {
+            break;
+        }
+        ++chain.count;
+        chain.size += found->second->size;
+        next = found->second->parent;
+    }
+    return chain;
 }
 
 } // namespace procpolis::sources
