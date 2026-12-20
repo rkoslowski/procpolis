@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 149 | Works end to end |
-| Open | 35 | In one of the tracks R3 to R7, before M6 |
+| Done | 150 | Works end to end |
+| Open | 34 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 1 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -260,7 +260,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (done 12, open 3, out 5)
+## Kernel internals (done 13, open 2, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -279,7 +279,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Tracing infrastructure | Out |  |  | A list of tracepoints; meta, not system state |
 | sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
 | Kernel log | R3 | Look | yes | Through the journal (`dmesg_restrict` is 1, and `/dev/kmsg` would need `CAP_SYSLOG`): the keep is red while the kernel wrote errors in the last hour; warnings and errors counted, the last message in the inspector (ADR 0031) |
-| Crashes and oopses | R3 | Detail |  | On the keep: the last boot ended in a crash (pstore) |
+| Crashes and oopses | R3 | Detail | yes | On the keep: how many crash reports the kernel saved in pstore (still in `/sys/fs/pstore`, or kept by systemd-pstore in `/var/lib/systemd/pstore`), and whether the last was a panic or an oops, and when. From the header of each report's first part ("Panic#1 Part1"), so a crash counts once; the rest of the log stays unread. Root-only, read with `CAP_DAC_READ_SEARCH` |
 | Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |

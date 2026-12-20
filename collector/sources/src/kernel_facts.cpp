@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -161,6 +162,16 @@ void read_modules(const SystemRoot& root, FactList& facts) {
 
 namespace {
 
+/// When a file or folder was last changed, in seconds since the Unix epoch.
+std::optional<double> modified(const SystemRoot& root, const std::string& path) {
+    auto opened = root.open(path, O_PATH | O_CLOEXEC);
+    struct stat info{};
+    if (!opened || ::fstat(opened->get(), &info) != 0) {
+        return std::nullopt;
+    }
+    return static_cast<double>(info.st_mtim.tv_sec);
+}
+
 /// "a;b;c;" as "a, b, c": how rpm-ostree writes package lists in an origin file.
 std::string package_list(std::string_view text) {
     std::string result;
@@ -227,14 +238,49 @@ void read_images(const SystemRoot& root, FactList& facts) {
             facts.text(item, "added packages", package_list(value_of(origin, "requested")));
             facts.text(item, "removed packages", package_list(value_of(origin, "remove")));
             // ostree makes the folder of an image when it puts the image in place: the update.
-            if (auto folder = root.open(path, O_PATH | O_DIRECTORY | O_CLOEXEC)) {
-                struct stat info{};
-                if (::fstat(folder->get(), &info) == 0) {
-                    facts.number(item, "arrived", static_cast<double>(info.st_mtim.tv_sec),
-                                 proto::FactUnit::UnixTime);
-                }
+            if (const auto arrived = modified(root, path)) {
+                facts.number(item, "arrived", *arrived, proto::FactUnit::UnixTime);
             }
         }
+    }
+}
+
+void read_kernel_crashes(const SystemRoot& root, FactList& facts) {
+    // The kernel saves its log there when it crashes, if the firmware or a reserved part of memory
+    // keeps it. systemd-pstore moves the reports to /var/lib at the next start.
+    double crashes = 0;
+    double last = 0;
+    std::string reason;
+    const auto look = [&](const std::string& folder) {
+        for (const auto& name : root.list(folder)) {
+            const auto path = std::format("{}/{}", folder, name);
+            if (!name.starts_with("dmesg-")) {
+                continue;
+            }
+            auto found = pstore_reason(root.read(path).value_or(""));
+            if (found.empty()) {
+                continue;
+            }
+            ++crashes;
+            if (const auto time = modified(root, path); time && *time >= last) {
+                last = *time;
+                reason = std::move(found);
+            }
+        }
+    };
+    look("sys/fs/pstore");
+    const std::string kept = "var/lib/systemd/pstore";
+    look(kept);
+    for (const auto& folder : root.folders(kept)) {
+        look(std::format("{}/{}", kept, folder));
+    }
+    if (crashes == 0) {
+        return;
+    }
+    facts.number("", "crashes", crashes);
+    facts.text("", "last reason", reason);
+    if (last > 0) {
+        facts.number("", "last at", last, proto::FactUnit::UnixTime);
     }
 }
 

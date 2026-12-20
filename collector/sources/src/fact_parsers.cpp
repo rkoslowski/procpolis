@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -513,6 +514,35 @@ void parse_clock(int state, const ::timex& clock, FactList& facts) {
                  proto::FactUnit::Seconds);
     facts.number(kItem, "maximum error", static_cast<double>(clock.maxerror) * 1e-6,
                  proto::FactUnit::Seconds);
+}
+
+std::string pstore_reason(std::string_view record) {
+    // The header that kmsg_dump writes: "%s#%d Part%u", the reason from kmsg_dump_reason_str().
+    const auto line = record.substr(0, record.find('\n'));
+    const auto hash = line.find('#');
+    if (hash == std::string_view::npos || hash == 0) {
+        return {};
+    }
+    auto rest = line.substr(hash + 1);
+    const auto digits = rest.find_first_not_of("0123456789");
+    if (digits == 0 || digits == std::string_view::npos) {
+        return {};
+    }
+    rest.remove_prefix(digits);
+    if (!rest.starts_with(' ') || trim(rest) != "Part1") {
+        return {};
+    }
+    const auto reason = line.substr(0, hash);
+    for (const auto known : {"Panic", "Oops", "Emergency", "Shutdown"}) {
+        if (reason == known) {
+            std::string lower{reason};
+            std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            return lower;
+        }
+    }
+    return "unknown";
 }
 
 std::size_t count_cron_jobs(std::string_view crontab) {

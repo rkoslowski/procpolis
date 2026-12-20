@@ -109,6 +109,7 @@ const SYSTEM: readonly FactGroup[] = [
     'a-program': { errors: 0, warnings: 4 },
   }),
   facts('crashes', { '/usr/bin/editor': { times: 2, signal: 'SIGSEGV' } }),
+  facts('kernel crashes', { '': { crashes: 1, 'last reason': 'panic', 'last at': 1_700_000_000 } }),
   facts('firewall', { public: { default: 'yes', target: 'default', 'lets in': '22/tcp' } }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
 ];
@@ -204,7 +205,10 @@ describe('planQuarters', () => {
     const store = storeWith(...SYSTEM);
     const keep = find(store, 'kernel/');
     expect(keep.shade).toBe('weak');
-    expect(keep.summary).toBe('tainted, 1 error');
+    expect(keep.summary).toBe('tainted, 1 error, 1 crash saved');
+    expect(keep.about).toContain(
+      'the last was a panic, after which the computer had to start again, on 2023-11-14.',
+    );
     const service = find(store, 'control groups//b.service');
     expect(service.shade).toBe('weak');
     expect(service.summary).toContain('2 errors');

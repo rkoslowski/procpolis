@@ -15,5 +15,7 @@ void read_vulnerabilities(const SystemRoot& root, FactList& facts);
 void read_modules(const SystemRoot& root, FactList& facts);
 void read_images(const SystemRoot& root, FactList& facts);
 void read_boot_entries(const SystemRoot& root, FactList& facts);
+/// Reports of crashes that the kernel saved in pstore: still there, or kept by systemd-pstore.
+void read_kernel_crashes(const SystemRoot& root, FactList& facts);
 
 } // namespace procpolis::sources

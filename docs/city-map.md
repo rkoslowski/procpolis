@@ -13,7 +13,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |
-| Kernel version, taint, livepatches | Citadel, the keep | The tallest tower; a mark while the kernel reports errors | M2, R3 |
+| Kernel version, taint, livepatches, saved crashes | Citadel, the keep | The tallest tower; red while the kernel reports errors; how many crash reports it saved, and the last | M2, R3 |
 | Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
 | Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
 | eBPF programs that processes hold | Citadel, inside the wall | One house per kind of program, its holders as people | R1 |

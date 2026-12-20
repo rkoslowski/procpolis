@@ -589,6 +589,18 @@ function citadel(
   const release = store.text('kernel', '', 'release');
   // The kernel's log, from the journal (dmesg needs a right that the sensor doesn't have).
   const kernelLog = complaintsOf(store, 'kernel');
+  const crashed = store.number('kernel crashes', '', 'crashes') ?? 0;
+  const crashedAt = new Date((store.number('kernel crashes', '', 'last at') ?? 0) * 1000);
+  const crashReport =
+    crashed === 0
+      ? []
+      : [
+          `It saved ${crashed === 1 ? 'a report of a crash' : `reports of ${String(crashed)} crashes`} (pstore): the last was ${store.text('kernel crashes', '', 'last reason') === 'panic' ? 'a panic, after which the computer had to start again' : `an ${store.text('kernel crashes', '', 'last reason') ?? 'oops'}`}${
+            Number.isNaN(crashedAt.getTime()) || crashedAt.getTime() === 0
+              ? ''
+              : `, on ${crashedAt.toISOString().slice(0, 10)}`
+          }.`,
+        ];
   const keep =
     release === null
       ? []
@@ -598,8 +610,17 @@ function citadel(
             name: `Linux ${release}`,
             height: 1,
             // Not weak for a taint: that mark is for those who read reports about errors.
-            shade: complaintsMark(kernelLog) ?? (reasons.length > 0 ? 'info' : 'good'),
-            summary: [reasons.length > 0 ? 'tainted' : 'clean', summarizeComplaints(kernelLog)]
+            shade:
+              complaintsMark(kernelLog) ?? (reasons.length > 0 || crashed > 0 ? 'info' : 'good'),
+            summary: [
+              reasons.length > 0 ? 'tainted' : 'clean',
+              summarizeComplaints(kernelLog),
+              crashed === 0
+                ? ''
+                : crashed === 1
+                  ? '1 crash saved'
+                  : `${String(crashed)} crashes saved`,
+            ]
               .filter((part) => part !== '')
               .join(', '),
             about: [
@@ -610,8 +631,14 @@ function citadel(
                   ]
                 : []),
               ...describeComplaints(kernelLog),
+              ...crashReport,
             ].join(' '),
-            facts: [...desk.take('kernel', ''), ...traits, ...desk.take(JOURNAL, 'kernel')],
+            facts: [
+              ...desk.take('kernel', ''),
+              ...traits,
+              ...desk.take(JOURNAL, 'kernel'),
+              ...desk.take('kernel crashes', ''),
+            ],
           }),
         ];
   const threads = crowd.get(BLOCKS.staff) ?? [];

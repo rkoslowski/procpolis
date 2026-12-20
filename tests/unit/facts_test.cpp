@@ -187,6 +187,24 @@ TEST_CASE("Protection is reported as it is, without a judgment") {
           Lines{"capability|position|1", "yama|position|3", "bpf|position|4"});
 }
 
+TEST_CASE("Kernel crashes: reports in pstore, and those systemd-pstore kept") {
+    const FakeSystem system;
+    CHECK(system.read("kernel crashes").empty());
+    // Two parts of one oops, still in the firmware's memory.
+    system.write("sys/fs/pstore/dmesg-efi-171000000001001", "Oops#1 Part1\n<4>[ 1.0] BUG\n");
+    system.write("sys/fs/pstore/dmesg-efi-171000000001002", "Oops#1 Part2\n<4>[ 0.9] before\n");
+    system.write("sys/fs/pstore/console-ramoops-0", "Panic#9 Part1\n"); // not a dmesg record
+    // A panic that systemd-pstore moved at an earlier start.
+    const std::string kept = "var/lib/systemd/pstore/1690000000/dmesg-efi-169000000001001";
+    system.write(kept, "Panic#1 Part1\n");
+    std::filesystem::last_write_time(
+        system.path(kept), std::chrono::clock_cast<std::chrono::file_clock>(
+                               std::chrono::sys_seconds{std::chrono::seconds{1'600'000'000}}));
+    const auto lines = system.read("kernel crashes");
+    CHECK(std::ranges::contains(lines, "|crashes|2"));
+    CHECK(std::ranges::contains(lines, "|last reason|oops")); // the newer one
+}
+
 TEST_CASE("Images: which one runs, which one is next, which one is kept") {
     const FakeSystem system;
     const std::string deploy = "sysroot/ostree/deploy/default/deploy/";
