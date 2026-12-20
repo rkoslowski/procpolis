@@ -516,6 +516,51 @@ void parse_clock(int state, const ::timex& clock, FactList& facts) {
                  proto::FactUnit::Seconds);
 }
 
+std::string_view udev_property(std::string_view udev, std::string_view key) {
+    std::string_view found;
+    each_line(udev, [&](std::string_view line) {
+        if (found.empty() && line.starts_with("E:") && line.substr(2).starts_with(key) &&
+            line.substr(2 + key.size()).starts_with('=')) {
+            found = trim(line.substr(3 + key.size()));
+        }
+    });
+    return found;
+}
+
+std::string_view usb_class_name(std::string_view code) {
+    static constexpr auto kClasses = std::to_array<std::pair<std::string_view, std::string_view>>({
+        {"01", "sound"},
+        {"02", "communication"},
+        {"03", "input"},
+        {"05", "physical"},
+        {"06", "camera for pictures"},
+        {"07", "printer"},
+        {"08", "storage"},
+        {"09", "hub"},
+        {"0a", "communication data"},
+        {"0b", "smart card"},
+        {"0d", "content security"},
+        {"0e", "video"},
+        {"0f", "health"},
+        {"10", "audio and video"},
+        {"11", "billboard"},
+        {"12", "USB-C bridge"},
+        {"dc", "diagnostics"},
+        {"e0", "wireless"},
+        {"ef", "miscellaneous"},
+        {"fe", "special purpose"},
+    });
+    const auto lower = trim(code);
+    for (const auto& [number, name] : kClasses) {
+        if (lower.size() == 2 && std::ranges::equal(lower, number, [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == b;
+            })) {
+            return name;
+        }
+    }
+    return {};
+}
+
 std::string pstore_reason(std::string_view record) {
     // The header that kmsg_dump writes: "%s#%d Part%u", the reason from kmsg_dump_reason_str().
     const auto line = record.substr(0, record.find('\n'));
@@ -543,6 +588,86 @@ std::string pstore_reason(std::string_view record) {
         }
     }
     return "unknown";
+}
+
+std::string block_kind(std::string_view name, bool partition, std::string_view mapper_uuid,
+                       std::string_view raid_level) {
+    if (partition) {
+        return "partition";
+    }
+    if (mapper_uuid.starts_with("CRYPT-")) {
+        // "CRYPT-LUKS2-<uuid>-<name>"; "CRYPT-PLAIN-<name>" has no format worth naming.
+        auto format = mapper_uuid.substr(6);
+        format = format.substr(0, format.find('-'));
+        return format.starts_with("LUKS") ? std::format("encrypted ({})", format) : "encrypted";
+    }
+    if (mapper_uuid.starts_with("LVM-")) {
+        return "logical volume";
+    }
+    if (name.starts_with("dm-")) {
+        return "mapped";
+    }
+    if (name.starts_with("md")) {
+        return raid_level.empty() ? "RAID" : std::format("RAID ({})", raid_level);
+    }
+    if (name.starts_with("zram")) {
+        return "compressed memory";
+    }
+    if (name.starts_with("loop")) {
+        return "loop";
+    }
+    return "disk";
+}
+
+std::vector<Subvolume> mount_subvolumes(std::string_view mountinfo) {
+    std::vector<Subvolume> found;
+    each_line(mountinfo, [&](std::string_view line) {
+        // Spaces inside a field are escaped as \040, so " - " can only be the separator before the
+        // filesystem's part: "- btrfs /dev/nvme0n1p3 rw,ssd,subvol=/home".
+        const auto dash = line.find(" - ");
+        if (dash == std::string_view::npos) {
+            return;
+        }
+        auto rest = line.substr(dash + 3);
+        if (take_until(rest, " ") != "btrfs") {
+            return;
+        }
+        Subvolume subvolume{.source = unescape(take_until(rest, " ")), .name = {}};
+        while (!rest.empty()) {
+            const auto option = take_until(rest, ",");
+            if (option.starts_with("subvol=")) {
+                subvolume.name = unescape(option.substr(7));
+            }
+        }
+        if (!subvolume.source.empty() && !subvolume.name.empty() &&
+            !std::ranges::contains(found, subvolume)) {
+            found.push_back(std::move(subvolume));
+        }
+    });
+    return found;
+}
+
+std::optional<double> current_clock(std::string_view levels) {
+    std::optional<double> found;
+    each_line(levels, [&](std::string_view line) {
+        take_until(line, ":");
+        auto value = trim(line);
+        if (!value.ends_with('*')) {
+            return;
+        }
+        value.remove_suffix(1); // the star
+        value = trim(value);
+        constexpr double kMega = 1e6;
+        for (const auto unit : {"Mhz", "MHz"}) {
+            if (value.ends_with(unit)) {
+                value.remove_suffix(3);
+                if (const auto number = common::parse_decimal<std::uint32_t>(value)) {
+                    found = *number * kMega;
+                }
+            }
+        }
+    });
+    return found;
 }
 
 std::size_t count_cron_jobs(std::string_view crontab) {

@@ -1,6 +1,7 @@
 #include <procpolis/sources/facts.hpp>
 
 #include "container_facts.hpp"
+#include "device_facts.hpp"
 #include "group_facts.hpp"
 #include "kernel_facts.hpp"
 #include "lock_facts.hpp"
@@ -265,6 +266,7 @@ std::span<const FactReader> vital_facts() noexcept {
         FactReader{.group = "interrupts", .read = read_interrupts},
         FactReader{.group = "softirqs", .read = read_softirqs},
         FactReader{.group = "swap", .read = read_swap},
+        FactReader{.group = "gpus", .read = read_gpus},
     };
     return kReaders;
 }
@@ -296,6 +298,9 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "scheduled jobs", .read = read_scheduled_jobs},
         FactReader{.group = "file locks", .read = read_file_locks},
         FactReader{.group = "input devices", .read = read_input_devices},
+        FactReader{.group = "pci devices", .read = read_pci_devices},
+        FactReader{.group = "usb devices", .read = read_usb_devices},
+        FactReader{.group = "block devices", .read = read_block_devices},
         FactReader{.group = "containers", .read = read_containers},
         FactReader{.group = "flatpak apps", .read = read_flatpak_apps},
         FactReader{.group = "sensors",

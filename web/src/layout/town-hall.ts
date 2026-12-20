@@ -392,8 +392,6 @@ export function townHall(
 ): Quarter {
   // Locks are told on the file and the process (ADR 0028); taken here, so they don't end up unsorted.
   lockedFiles(desk.store).forEach((path) => desk.take('file locks', path));
-  // Shown on the processes that read them, until the workshop has the devices (R4).
-  desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
   // Told on the process that owns them (ADR 0030).
   desk.store.items(BUS_NAMES).forEach((name) => desk.take(BUS_NAMES, name));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo

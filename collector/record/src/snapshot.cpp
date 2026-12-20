@@ -181,6 +181,10 @@ std::string line(const proto::ProcessActivity& activity) {
         std::format_to(std::back_inserter(result), "machines {} vms={} vcpus={}\n", activity.id,
                        activity.virtual_machines, activity.virtual_processors);
     }
+    if (activity.gpu_time > 0 || activity.gpu_memory > 0) {
+        std::format_to(std::back_inserter(result), "gpu {} time={} memory={}\n", activity.id,
+                       activity.gpu_time, activity.gpu_memory);
+    }
     return result;
 }
 

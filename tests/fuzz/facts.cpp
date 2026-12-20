@@ -14,7 +14,7 @@
 using namespace procpolis::sources;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    static constexpr std::array<void (*)(std::string_view, FactList&), 24> kParsers{
+    static constexpr std::array<void (*)(std::string_view, FactList&), 29> kParsers{
         parse_meminfo,
         parse_vmstat,
         [](std::string_view text, FactList& facts) { parse_stat(text, 100, facts); },
@@ -44,6 +44,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             facts.number("", "", static_cast<double>(count_cron_jobs(text)));
         },
         [](std::string_view text, FactList& facts) { facts.text("", "", pstore_reason(text)); },
+        [](std::string_view text, FactList& facts) {
+            facts.text("", "", udev_property(text, "ID_MODEL_FROM_DATABASE"));
+        },
+        [](std::string_view text, FactList& facts) { facts.text("", "", usb_class_name(text)); },
+        [](std::string_view text, FactList& facts) {
+            facts.text("", "", block_kind(text, text.size() % 2 == 0, text, text));
+        },
+        [](std::string_view text, FactList& facts) {
+            if (const auto clock = current_clock(text)) {
+                facts.number("", "", *clock);
+            }
+        },
+        [](std::string_view text, FactList& facts) {
+            for (const auto& subvolume : mount_subvolumes(text)) {
+                facts.text(subvolume.source, subvolume.name, "");
+            }
+        },
         [](std::string_view text, FactList& facts) {
             if (const auto lock = parse_lock(text)) {
                 facts.text(lock->device, lock->kind, "");

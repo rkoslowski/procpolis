@@ -4,6 +4,7 @@
 
 #include <procpolis/sources/process_parsers.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -37,5 +38,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     (void)parse_input_device(text);
     (void)parse_bpf_program(text);
+    if (const auto client = parse_gpu_client(text);
+        client && (!std::isfinite(client->busy) || !std::isfinite(client->memory))) {
+        std::abort(); // readers of the stream reject the whole frame
+    }
     return 0;
 }

@@ -100,4 +100,23 @@ enum class KvmPart : std::uint8_t { None, Machine, Processor };
 /// /proc/PID/fdinfo/N of an eBPF program: its ID and kind. Nothing if one of them is missing.
 [[nodiscard]] std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text);
 
+/// Whether the target of /proc/PID/fd/* is a GPU's device file ("/dev/dri/card1", "renderD128").
+[[nodiscard]] bool is_gpu_device(std::string_view target);
+
+/// What a process has used of a GPU through one client, from /proc/PID/fdinfo/N of a GPU device
+/// (Documentation/gpu/drm-usage-stats.rst). One client can be behind several descriptors.
+struct GpuClient {
+    /// The GPU: its PCI address (drm-pdev), and the client's number there (drm-client-id).
+    std::string device;
+    std::uint64_t id{};
+    /// Seconds its work ran on any of the GPU's engines (drm-engine-<name>), summed.
+    double busy{};
+    /// Bytes of memory its buffers take up in all regions: the GPU's own (vram), and RAM that is
+    /// mapped for the GPU (gtt, system). Buffers that it shares with others count for each.
+    double memory{};
+};
+
+/// Nothing if the text has no drm-client-id.
+[[nodiscard]] std::optional<GpuClient> parse_gpu_client(std::string_view text);
+
 } // namespace procpolis::sources

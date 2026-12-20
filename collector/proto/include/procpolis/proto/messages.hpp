@@ -285,6 +285,9 @@ struct ProcessActivity {
     /// KVM virtual machines it runs, and their processors.
     std::uint32_t virtual_machines{};
     std::uint32_t virtual_processors{};
+    /// Seconds its work ran on GPUs, and bytes of memory its GPU buffers take up.
+    double gpu_time{};
+    double gpu_memory{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;

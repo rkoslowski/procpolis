@@ -547,8 +547,17 @@ function readActivities(frame: Frame): Activity[] | null {
       bpfMaps: activity.bpfMaps(),
       virtualMachines: activity.virtualMachines(),
       virtualProcessors: activity.virtualProcessors(),
+      gpuTime: activity.gpuTime(),
+      gpuMemory: activity.gpuMemory(),
     };
-    const numbers = [result.read ?? 0, result.written ?? 0, result.yielded, result.preempted];
+    const numbers = [
+      result.read ?? 0,
+      result.written ?? 0,
+      result.yielded,
+      result.preempted,
+      result.gpuTime,
+      result.gpuMemory,
+    ];
     if (!numbers.every(Number.isFinite)) {
       return null;
     }

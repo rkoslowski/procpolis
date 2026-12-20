@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type FactGroup } from '../store/facts';
 import { ProcessStore } from '../store/processes';
-import { activity, facts, process } from '../store/testing';
+import { activity, facts, mount, process } from '../store/testing';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
 import { BLOCKS, type Crowd, type Home } from './people';
@@ -109,6 +109,29 @@ const SYSTEM: readonly FactGroup[] = [
     'a-program': { errors: 0, warnings: 4 },
   }),
   facts('crashes', { '/usr/bin/editor': { times: 2, signal: 'SIGSEGV' } }),
+  facts('pci devices', { '0000:c4:00.0': { kind: 'VGA compatible controller', driver: 'amdgpu' } }),
+  facts('usb devices', { usb1: { kind: 'hub' }, '1-3': { model: 'Hub', behind: 'usb1' } }),
+  facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } }),
+  facts('gpus', {
+    card0: { driver: 'evdi', displays: 'DVI-I-1' },
+    card1: {
+      driver: 'amdgpu',
+      device: '0000:c4:00.0',
+      power: 'active',
+      busy: 25,
+      clock: 2.7e9,
+      memory: 2 ** 30,
+      'memory used': 2 ** 29,
+      displays: 'eDP-1',
+    },
+    card2: { driver: 'nvidia', device: '0000:01:00.0', power: 'suspended' },
+  }),
+  facts('block devices', {
+    vda: { kind: 'disk', size: 2e9, model: 'Example SSD' },
+    vda1: { kind: 'partition', size: 1e9, on: 'vda', filesystem: 'ext4' },
+    vda2: { kind: 'partition', size: 1e9, on: 'vda' },
+    zram0: { kind: 'compressed memory', size: 1e9, filesystem: 'swap' },
+  }),
   facts('kernel crashes', { '': { crashes: 1, 'last reason': 'panic', 'last at': 1_700_000_000 } }),
   facts('firewall', { public: { default: 'yes', target: 'default', 'lets in': '22/tcp' } }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
@@ -218,6 +241,68 @@ describe('planQuarters', () => {
     const crash = find(store, 'crashes//usr/bin/editor');
     expect(crash.name).toBe('editor');
     expect(crash.summary).toBe('SIGSEGV, 2 times');
+  });
+
+  it('puts every device into the workshop', () => {
+    const store = storeWith(...SYSTEM);
+    const workshop = planQuarters(store).find(({ name }) => name === 'Workshop');
+    expect(workshop?.summary).toBe('2 devices'); // not the root hub
+    expect(find(store, 'pci devices/0000:c4:00.0').summary).toBe(
+      'VGA compatible controller, amdgpu',
+    );
+    expect(find(store, 'usb devices/usb1').name).toBe('USB bus 1');
+    expect(find(store, 'input devices/event3').name).toBe('A keyboard');
+  });
+
+  it('puts a tower for each GPU into the power station, with the programs that use it', () => {
+    const store = storeWith(...SYSTEM);
+    const processes = new ProcessStore();
+    processes.apply([process(7), process(8)], null, null, [activity(7, { gpuMemory: 1e6 })]);
+    const gpu = find(store, 'gpus/card1');
+    expect(gpu.summary).toBe('25% busy, 2.7 GHz, 512.0 MiB of 1.0 GiB, drives eDP-1');
+    expect(gpu.level).toBe(0.25);
+    expect(find(store, 'gpus/card2').summary).toBe('asleep');
+    expect(find(store, 'gpus/card0').name).toBe('card0 (evdi)');
+    expect(find(store, 'gpus/card0').shade).toBe('quiet');
+    // Two real GPUs: whose memory is where is not known, so nobody is shown.
+    const power = planQuarters(store, undefined, processes).find(
+      ({ name }) => name === 'Power station',
+    );
+    const towers = power?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    expect(towers.map(({ people }) => people)).toEqual([[], [], []]);
+    const single = storeWith(
+      ...SYSTEM.filter(({ name }) => name !== 'gpus'),
+      facts('gpus', { card1: { device: '0000:c4:00.0' } }),
+    );
+    const [tower] =
+      planQuarters(single, undefined, processes)
+        .find(({ name }) => name === 'Power station')
+        ?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    expect(tower?.people).toEqual([7]);
+    expect(tower?.name).toBe('VGA compatible controller');
+  });
+
+  it('stacks partitions on their disk in the storage quarter', () => {
+    const store = storeWith(...SYSTEM);
+    const quarter = planQuarters(
+      store,
+      undefined,
+      undefined,
+      [],
+      undefined,
+      [],
+      [{ ...mount(4, 2, '/boot', 'ext4'), source: '/dev/vda1' }],
+    ).find(({ name }) => name === 'Storage');
+    expect(quarter?.summary).toBe('1 disk, 1.9 GiB');
+    const [disks, others] = quarter?.sections ?? [];
+    const [disk] = disks?.buildings ?? [];
+    expect(disk?.name).toBe('Example SSD');
+    expect(disk?.inside?.map(({ summary }) => summary)).toEqual([
+      'partition, 953.7 MiB, ext4, at /boot',
+      'partition, 953.7 MiB',
+    ]);
+    expect(disk?.inside?.map(({ shade }) => shade)).toEqual(['plain', 'quiet']);
+    expect(others?.buildings.map(({ id }) => id)).toEqual(['block devices/zram0']);
   });
 
   it('says when the system was updated last', () => {

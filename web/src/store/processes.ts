@@ -83,6 +83,9 @@ export interface Activity {
   /** KVM virtual machines it runs, and their processors. */
   readonly virtualMachines: number;
   readonly virtualProcessors: number;
+  /** Seconds its work ran on GPUs in all, and bytes its GPU buffers take up. */
+  readonly gpuTime: number;
+  readonly gpuMemory: number;
 }
 
 /** How fast something went between the last two looks at it, per second. */
@@ -91,6 +94,8 @@ export interface Pace {
   readonly written: number;
   readonly yielded: number;
   readonly preempted: number;
+  /** Seconds of GPU work per second: 0.5 kept a GPU engine busy half of the time. */
+  readonly gpu: number;
 }
 
 const NANOS_PER_SECOND = 1e9;
@@ -223,6 +228,7 @@ export class ProcessStore {
         written: perSecond(activity.written, before.written),
         yielded: perSecond(activity.yielded, before.yielded),
         preempted: perSecond(activity.preempted, before.preempted),
+        gpu: perSecond(activity.gpuTime, before.gpuTime),
       });
     }
     this.activities.set(activity.id, activity);

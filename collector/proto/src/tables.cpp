@@ -91,17 +91,18 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
     for (const HeldProgram& program : activity.bpf_programs) {
         programs.emplace_back(program.id, program.kind);
     }
-    return CreateActivity(
-        fbb, activity.id, activity.read_ns, activity.read, activity.written, activity.yielded,
-        activity.preempted, activity.oom_score, activity.processor,
-        activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
-        memory.empty() ? 0 : fbb.CreateVector(memory),
-        create_optional_bytes(fbb, activity.thread_names),
-        activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
-        activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
-        activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
-        programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps,
-        activity.virtual_machines, activity.virtual_processors);
+    return CreateActivity(fbb, activity.id, activity.read_ns, activity.read, activity.written,
+                          activity.yielded, activity.preempted, activity.oom_score,
+                          activity.processor,
+                          activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
+                          memory.empty() ? 0 : fbb.CreateVector(memory),
+                          create_optional_bytes(fbb, activity.thread_names),
+                          activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
+                          activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
+                          activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
+                          programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs),
+                          activity.bpf_maps, activity.virtual_machines, activity.virtual_processors,
+                          activity.gpu_time, activity.gpu_memory);
 }
 
 flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
@@ -236,6 +237,11 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
     activity.bpf_maps = table.bpf_maps();
     activity.virtual_machines = table.virtual_machines();
     activity.virtual_processors = table.virtual_processors();
+    activity.gpu_time = table.gpu_time();
+    activity.gpu_memory = table.gpu_memory();
+    if (!std::isfinite(activity.gpu_time) || !std::isfinite(activity.gpu_memory)) {
+        return std::nullopt;
+    }
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
             if (!std::isfinite(file->size())) {

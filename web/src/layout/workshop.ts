@@ -1,0 +1,98 @@
+import { describePci, describeUsb, deviceName, PCI, USB } from '../store/devices';
+import { building, type Building, type Desk, type Quarter } from './quarter';
+
+// The workshop (track R4, ADR 0028): one building per device, by how it is connected. Plain blocks
+// until all data is there (ADR 0023). Pure TypeScript, no DOM and no Three.js.
+
+const INPUT = 'input devices';
+
+function pciDevices(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(PCI).map((address) => {
+    const driver = store.text(PCI, address, 'driver');
+    const isBridge = /bridge/i.test(store.text(PCI, address, 'kind') ?? '');
+    return building({
+      id: `${PCI}/${address}`,
+      name: deviceName(store, PCI, address),
+      height: isBridge ? 0.12 : 0.3,
+      shade: driver === null ? 'quiet' : 'plain',
+      summary: [store.text(PCI, address, 'kind') ?? '', driver ?? 'no driver']
+        .filter((part) => part !== '')
+        .join(', '),
+      about: describePci(store, address),
+      facts: desk.take(PCI, address),
+    });
+  });
+}
+
+function usbDevices(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(USB).map((item) => {
+    const speed = store.number(USB, item, 'speed in Mbit/s');
+    const isRoot = item.startsWith('usb');
+    return building({
+      id: `${USB}/${item}`,
+      name: isRoot ? `USB bus ${item.slice(3)}` : deviceName(store, USB, item),
+      height: isRoot ? 0.1 : 0.25,
+      shade: isRoot ? 'quiet' : store.text(USB, item, 'driver') === null ? 'quiet' : 'plain',
+      summary: [
+        store.text(USB, item, 'kind') ?? '',
+        speed === null ? '' : `${String(speed)} Mbit/s`,
+      ]
+        .filter((part) => part !== '')
+        .join(', '),
+      about: describeUsb(store, item),
+      facts: desk.take(USB, item),
+    });
+  });
+}
+
+function inputDevices(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(INPUT).map((device) =>
+    building({
+      id: `${INPUT}/${device}`,
+      name: store.text(INPUT, device, 'name') ?? device,
+      height: 0.2,
+      shade: 'plain',
+      summary: store.text(INPUT, device, 'kind') ?? '',
+      about:
+        'An input device as the kernel offers it to programs (/dev/input). The name comes from the device itself. Which processes read it, their inspector says.',
+      facts: desk.take(INPUT, device),
+    }),
+  );
+}
+
+export function workshop(desk: Desk): Quarter {
+  const pci = pciDevices(desk);
+  const usb = usbDevices(desk);
+  const input = inputDevices(desk);
+  const count = pci.length + usb.filter(({ id }) => !id.startsWith(`${USB}/usb`)).length;
+  return {
+    name: 'Workshop',
+    about:
+      'The devices of the computer, by how they are connected, with the drivers that serve them.',
+    summary: count === 0 ? '' : `${String(count)} devices`,
+    sections: [
+      {
+        name: 'PCI devices',
+        about:
+          'Devices on the PCI bus inside the computer: the processor’s helpers, graphics, network, storage, and the bridges they hang on. Gray: no driver has taken it.',
+        buildings: pci,
+        weight: Math.max(pci.length, 3),
+      },
+      {
+        name: 'USB devices',
+        about: 'Devices plugged in over USB, and the hubs between them and the computer.',
+        buildings: usb,
+        weight: Math.max(usb.length, 3),
+      },
+      {
+        name: 'Input devices',
+        about: 'What the kernel offers to programs as keyboards, mice, buttons and switches.',
+        buildings: input,
+        weight: Math.max(input.length, 2),
+      },
+    ],
+  };
+}

@@ -7,7 +7,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | --- | --- | --- | --- |
 | Folders and files | The files: folders are districts, files are buildings | Height is size; a building flashes when it changes | M1 |
 | File types, rights, filesystems, SELinux labels | The files | Five lenses: what a file is (program, library, script, text, …), "more rights or anyone may change it", filesystem, SELinux labels, running programs | M1, T1 |
-| Mounts, disks | A mount starts a district on its own ground; the storage stack under the city: disk, partition, LUKS, btrfs | How full the ground is | M1, R4 |
+| Mounts, disks | A mount starts a district on its own ground; the quarter Storage in the east: each disk a plate, its partitions on it, LUKS or LVM on those | How full the ground is; a device that holds nothing mounted is gray | M1, R4 |
 | Page cache | The files | Lit windows: files that are in memory | R5 |
 | Processors, load, GPU, energy | Power station | One tower per processor and one for the GPU, filled as far as they are busy; a queue in front of each processor | M2, R4, R5 |
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
@@ -30,6 +30,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Timers and the clock | Town hall, the timetable | One building per timer, with what it starts and when; the clock green when synchronized; cron and at only where they exist | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Warnings, errors and crashes | Town hall, on the unit; sections Journal and Crashes | A unit is red while it wrote errors to the journal in the last hour; what has no building gets one in Journal; each program that crashed since the boot is a red building in Crashes | R3 |
+| Devices: PCI, USB, input | Workshop, in the east | One building per device, by how it is connected, with its driver, module and IOMMU group; gray without a driver; the root of each USB bus low | R4 |
 | Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
 | Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through; the firewall's zones stand next to the gates. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients. A socket that systemd made says which unit it starts | M5, R3 |
 | Devices | Workshop | One building per device (PCI, USB, input, camera, microphone), appearing and vanishing live; camera and microphone light up while in use | R4 |

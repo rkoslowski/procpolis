@@ -3,6 +3,7 @@ add_library(procpolis_sources
     src/audit.cpp
     src/capabilities.cpp
     src/fact_parsers.cpp
+    src/device_facts.cpp
     src/facts.cpp
     src/fs_ops.cpp
     src/fs_source.cpp

@@ -167,6 +167,8 @@ export const activity = (id: number, values: Partial<Activity> = {}): Activity =
   bpfMaps: 0,
   virtualMachines: 0,
   virtualProcessors: 0,
+  gpuTime: 0,
+  gpuMemory: 0,
   ...values,
 });
 

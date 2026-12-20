@@ -198,6 +198,71 @@ TEST_CASE("The clock is synchronized until the kernel says it isn't") {
     CHECK(parse(parse_clock, TIME_ERROR, clock)[0].text == "no");
 }
 
+TEST_CASE("udev's database gives a device's properties by their names") {
+    const std::string_view data = "I:123\nE:ID_MODEL=Hub\nE:ID_MODEL_FROM_DATABASE=USB Hub 2.0  \n"
+                                  "E:ID_VENDOR_FROM_DATABASE=\nG:seat\n";
+    CHECK(udev_property(data, "ID_MODEL") ==
+          "Hub"); // not ID_MODEL_FROM_DATABASE, which only begins so
+    CHECK(udev_property(data, "ID_MODEL_FROM_DATABASE") == "USB Hub 2.0");
+    CHECK(udev_property(data, "ID_VENDOR_FROM_DATABASE").empty());
+    CHECK(udev_property(data, "seat").empty()); // a tag, not a property
+    CHECK(udev_property("", "ID_MODEL").empty());
+    CHECK(udev_property("E:ID_MODEL", "ID_MODEL").empty()); // no "="
+}
+
+TEST_CASE("USB class codes have names, except those that say nothing by themselves") {
+    CHECK(usb_class_name("03") == "input");
+    CHECK(usb_class_name("0E") == "video");
+    CHECK(usb_class_name("e0\n") == "wireless");
+    CHECK(usb_class_name("00").empty());
+    CHECK(usb_class_name("ff").empty());
+    CHECK(usb_class_name("3").empty());
+    CHECK(usb_class_name("").empty());
+}
+
+TEST_CASE("A block device's kind follows from its name, its partition and its mapper UUID") {
+    CHECK(block_kind("nvme0n1", false, "", "") == "disk");
+    CHECK(block_kind("nvme0n1p3", true, "", "") == "partition");
+    CHECK(block_kind("dm-0", false, "CRYPT-LUKS2-0123abcd-luks-0123abcd", "") ==
+          "encrypted (LUKS2)");
+    CHECK(block_kind("dm-1", false, "CRYPT-PLAIN-swap", "") == "encrypted");
+    CHECK(block_kind("dm-2", false, "LVM-abcdef", "") == "logical volume");
+    CHECK(block_kind("dm-3", false, "", "") == "mapped");
+    CHECK(block_kind("md127", false, "", "raid1") == "RAID (raid1)");
+    CHECK(block_kind("zram0", false, "", "") == "compressed memory");
+    CHECK(block_kind("loop4", false, "", "") == "loop");
+    CHECK(block_kind("dm-4", false, "CRYPT-", "") == "encrypted");
+    CHECK(block_kind("", false, "", "") == "disk");
+}
+
+TEST_CASE("A GPU's clock is the level with the star") {
+    CHECK(current_clock("0: 800Mhz *\n1: 1100Mhz \n2: 2700Mhz \n") == 800e6);
+    CHECK(current_clock("0: 1000Mhz \n2: 1600MHz *\n") == 1600e6);
+    CHECK_FALSE(current_clock("0: 800Mhz\n1: 1100Mhz\n"));
+    CHECK_FALSE(current_clock("0: 2.5GT/s, x8 *\n")); // the PCIe table has other units
+    CHECK_FALSE(current_clock("0: Mhz *\n"));
+    CHECK_FALSE(current_clock("*"));
+    CHECK_FALSE(current_clock(""));
+}
+
+TEST_CASE("Mounted btrfs subvolumes come from the option subvol=, each once") {
+    const std::string table =
+        "60 1 0:36 /root /sysroot ro shared:1 - btrfs /dev/vda3 rw,ssd,subvolid=256,subvol=/root\n"
+        "61 60 0:36 /root/etc /etc rw shared:2 - btrfs /dev/vda3 rw,subvol=/root\n"
+        "62 60 0:36 /home /var/home rw - btrfs /dev/mapper/luks-x subvol=/home,ssd\n"
+        "63 60 0:37 / /boot rw - ext4 /dev/vda2 rw,subvol=/not-btrfs\n"
+        "64 60 0:38 / /space rw - btrfs /dev/vda4 rw,subvol=/with\\040space\n"
+        "65 60 0:39 / /none rw - btrfs /dev/vda5 rw,ssd\n"
+        "66 60 0:40 / /x rw btrfs /dev/vda6 subvol=/no-dash\n";
+    CHECK(mount_subvolumes(table) ==
+          std::vector<Subvolume>{{.source = "/dev/vda3", .name = "/root"},
+                                 {.source = "/dev/mapper/luks-x", .name = "/home"},
+                                 {.source = "/dev/vda4", .name = "/with space"}});
+    CHECK(mount_subvolumes("").empty());
+    CHECK(mount_subvolumes(" - btrfs").empty());
+    CHECK(mount_subvolumes(" - btrfs  subvol=").empty());
+}
+
 TEST_CASE("A pstore record says why the kernel saved its log, once per crash") {
     CHECK(pstore_reason("Panic#2 Part1\n<0>[ 12.3] Kernel panic - not syncing\n") == "panic");
     CHECK(pstore_reason("Oops#1 Part1\n") == "oops");

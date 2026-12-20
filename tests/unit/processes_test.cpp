@@ -276,6 +276,36 @@ TEST_CASE("parse_bpf_program reads kind and ID from fdinfo, or nothing") {
     }
 }
 
+TEST_CASE("parse_gpu_client sums a GPU client's engines and memory") {
+    const auto client = must(sources::parse_gpu_client(
+        "drm-driver:\tamdgpu\ndrm-client-id:\t32\ndrm-pdev:\t0000:c4:00.0\n"
+        "drm-total-vram:\t900 KiB\ndrm-resident-gtt:\t2 KiB\ndrm-resident-vram:\t1 MiB\n"
+        "drm-memory-vram:\t1 MiB\ndrm-engine-gfx:\t1500000000 ns\n"
+        "drm-engine-compute:\t500000000 ns\ndrm-engine-capacity-gfx:\t4\n"
+        "drm-cycles-gfx:\t99\n"));
+    CHECK(client.device == "0000:c4:00.0");
+    CHECK(client.id == 32);
+    CHECK(client.busy == 2.0);
+    CHECK(client.memory == 2048 + 1024 * 1024); // resident only; drm-memory-* is the same again
+    // An older kernel: drm-memory-* only, in bytes without a unit.
+    const auto older =
+        must(sources::parse_gpu_client("drm-client-id:\t1\ndrm-memory-vram:\t4096\n"));
+    CHECK(older.memory == 4096);
+    CHECK(older.busy == 0);
+    for (const std::string_view other :
+         {"", "drm-pdev:\t0000:c4:00.0\n", "drm-client-id:\tx\n", "drm-client-id:\t-1\n"}) {
+        CAPTURE(other);
+        CHECK_FALSE(sources::parse_gpu_client(other));
+    }
+    const auto odd = must(sources::parse_gpu_client(
+        "drm-client-id:\t1\ndrm-engine-gfx:\t5 ms\ndrm-resident-vram:\t3 GiB\n"
+        "drm-engine-x:\t18446744073709551615 ns\n"));
+    CHECK(odd.memory == 0); // an unknown unit counts nothing rather than something wrong
+    CHECK(odd.busy > 1e10);
+    CHECK(sources::is_gpu_device("/dev/dri/renderD128"));
+    CHECK_FALSE(sources::is_gpu_device("/dev/drix"));
+}
+
 TEST_CASE("ProcessSource reads what a process has done and has open, until it stops") {
     const test::FakeSystem system;
     system.write("proc/42/stat", stat_line(42, "worker"));
@@ -297,6 +327,16 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     system.write("proc/42/fdinfo/9", "pos:\t0\nprog_type:\t8\nprog_id:\t17\n");
     system.link("proc/42/fd/10", "anon_inode:bpf-prog"); // gone before its fdinfo was read
     system.link("proc/42/fd/11", "anon_inode:bpf-map");
+    const std::string client = "drm-pdev:\t0000:c4:00.0\ndrm-client-id:\t5\n"
+                               "drm-resident-vram:\t1024 KiB\ndrm-engine-gfx:\t2500000000 ns\n";
+    system.link("proc/42/fd/12", "/dev/dri/card1");
+    system.write("proc/42/fdinfo/12", client);
+    system.link("proc/42/fd/13", "/dev/dri/renderD128"); // the same client, through the other door
+    system.write("proc/42/fdinfo/13", client);
+    system.link("proc/42/fd/14", "/dev/dri/renderD128");
+    system.write("proc/42/fdinfo/14",
+                 "drm-pdev:\t0000:c4:00.0\ndrm-client-id:\t6\n"
+                 "drm-resident-gtt:\t1 MiB\ndrm-engine-compute:\t500000000 ns\n");
     const auto root = system.root();
     sources::ProcessSource source{root};
 
@@ -311,7 +351,7 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     const auto count = [&](proto::OpenKind kind) {
         return activity.open.at(static_cast<std::size_t>(kind));
     };
-    CHECK(count(proto::OpenKind::Device) == 4);
+    CHECK(count(proto::OpenKind::Device) == 7);
     CHECK(count(proto::OpenKind::Socket) == 2);
     CHECK(count(proto::OpenKind::Pipe) == 2);
     CHECK(count(proto::OpenKind::File) == 0);
@@ -320,6 +360,8 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     CHECK(activity.inputs == std::vector<std::uint32_t>{1, 3});
     CHECK(activity.bpf_programs == std::vector<proto::HeldProgram>{{.id = 17, .kind = 8}});
     CHECK(activity.bpf_maps == 1);
+    CHECK(activity.gpu_time == 3.0);
+    CHECK(activity.gpu_memory == 2 * 1024 * 1024);
 
     // It does nothing more. One more look says so, and then there is nothing new to say.
     int looks = 0;

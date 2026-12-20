@@ -48,6 +48,8 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   'Guest house': plot(0.86, 0.16, 0.3),
   'City gates': plot(1.04, 0.24, 0.3),
   Compounds: plot(1.31, 0.22, 0.3),
+  Workshop: plot(1.56, 0.24, 0.3),
+  Storage: plot(1.83, 0.2, 0.3),
   'Town hall': plot(-1.03, 0.35, 0.38),
 };
 /** In the far west, because it is empty most of the time. */

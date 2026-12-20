@@ -187,6 +187,164 @@ TEST_CASE("Protection is reported as it is, without a judgment") {
           Lines{"capability|position|1", "yama|position|3", "bpf|position|4"});
 }
 
+TEST_CASE("PCI devices: what each is, its driver and module, IOMMU group and bridge") {
+    const FakeSystem system;
+    const std::string bridge = "sys/devices/pci0000:00/0000:00:08.1";
+    const std::string gpu = bridge + "/0000:c4:00.0";
+    system.write(bridge + "/class", "0x060400\n");
+    system.write(gpu + "/class", "0x030000\n");
+    system.write(gpu + "/vendor", "0x1002\n");
+    system.write(gpu + "/device", "0x15bf\n");
+    system.write("sys/module/amdgpu/refcnt", "1\n");
+    system.link("sys/bus/pci/drivers/amdgpu/module", "../../../../module/amdgpu");
+    system.link(gpu + "/driver", "../../../../bus/pci/drivers/amdgpu");
+    system.write("sys/kernel/iommu_groups/13/type", "DMA\n");
+    system.link(gpu + "/iommu_group", "../../../../kernel/iommu_groups/13");
+    system.link("sys/bus/pci/devices/0000:00:08.1", "../../../devices/pci0000:00/0000:00:08.1");
+    system.link("sys/bus/pci/devices/0000:c4:00.0",
+                "../../../devices/pci0000:00/0000:00:08.1/0000:c4:00.0");
+    system.write("run/udev/data/+pci:0000:c4:00.0",
+                 "E:ID_PCI_CLASS_FROM_DATABASE=Display controller\n"
+                 "E:ID_PCI_SUBCLASS_FROM_DATABASE=VGA compatible controller\n"
+                 "E:ID_VENDOR_FROM_DATABASE=Example Graphics\nE:ID_MODEL_FROM_DATABASE=Phoenix\n");
+    CHECK(system.read("pci devices") ==
+          Lines{"0000:00:08.1|kind|0x060400", "0000:c4:00.0|kind|VGA compatible controller",
+                "0000:c4:00.0|class|Display controller", "0000:c4:00.0|vendor|Example Graphics",
+                "0000:c4:00.0|model|Phoenix", "0000:c4:00.0|driver|amdgpu",
+                "0000:c4:00.0|module|amdgpu", "0000:c4:00.0|IOMMU group|13",
+                "0000:c4:00.0|behind|0000:00:08.1"});
+}
+
+TEST_CASE("Block devices: disk, partition, encryption and btrfs, each on the one below") {
+    const FakeSystem system;
+    const std::string disk = "sys/devices/pci0000:00/0000:00:02.4/0000:03:00.0/nvme/nvme0/nvme0n1";
+    system.write("sys/bus/pci/devices/0000:03:00.0/class", "0x010802\n");
+    system.write(disk + "/size", "2000\n");
+    system.write(disk + "/dev", "259:0\n");
+    system.write(disk + "/removable", "0\n");
+    system.write(disk + "/ro", "0\n");
+    system.write(disk + "/queue/rotational", "0\n");
+    system.write(disk + "/device/model", "Example SSD 1TB      \n");
+    system.write(disk + "/nvme0n1p2/size", "1000\n");
+    system.write(disk + "/nvme0n1p2/partition", "2\n");
+    system.write(disk + "/nvme0n1p2/dev", "259:2\n");
+    system.write("run/udev/data/b259:2", "E:ID_FS_TYPE=crypto_LUKS\nE:ID_FS_UUID=0123\n");
+    const std::string mapped = "sys/devices/virtual/block/dm-0";
+    system.write(mapped + "/size", "990\n");
+    system.write(mapped + "/dev", "253:0\n");
+    system.write(mapped + "/dm/name", "luks-0123\n");
+    system.write(mapped + "/dm/uuid", "CRYPT-LUKS2-0123-luks-0123\n");
+    system.link(mapped + "/slaves/nvme0n1p2", "../../../../pci0000:00/0000:00:02.4/0000:03:00.0/"
+                                              "nvme/nvme0/nvme0n1/nvme0n1p2");
+    system.write("run/udev/data/b253:0", "E:ID_FS_TYPE=btrfs\n");
+    system.write("sys/devices/virtual/block/loop0/size", "0\n");
+    system.write("proc/1/mountinfo",
+                 "60 1 0:36 /root / rw - btrfs /dev/mapper/luks-0123 rw,subvol=/root\n"
+                 "61 60 0:36 /home /home rw - btrfs /dev/mapper/luks-0123 rw,subvol=/home\n");
+    system.link("sys/class/block/nvme0n1", "../../devices/pci0000:00/0000:00:02.4/0000:03:00.0/"
+                                           "nvme/nvme0/nvme0n1");
+    system.link("sys/class/block/nvme0n1p2", "../../devices/pci0000:00/0000:00:02.4/0000:03:00.0/"
+                                             "nvme/nvme0/nvme0n1/nvme0n1p2");
+    system.link("sys/class/block/dm-0", "../../devices/virtual/block/dm-0");
+    system.link("sys/class/block/loop0", "../../devices/virtual/block/loop0");
+    CHECK(system.read("block devices") ==
+          Lines{"dm-0|kind|encrypted (LUKS2)", "dm-0|size|506880", "dm-0|on|nvme0n1p2",
+                "dm-0|device file|/dev/mapper/luks-0123", "dm-0|filesystem|btrfs",
+                "dm-0|subvolumes|/root, /home", "nvme0n1|kind|disk", "nvme0n1|size|1024000",
+                "nvme0n1|model|Example SSD 1TB", "nvme0n1|connected by|nvme",
+                "nvme0n1|behind|0000:03:00.0", "nvme0n1|medium|flash", "nvme0n1p2|kind|partition",
+                "nvme0n1p2|size|512000", "nvme0n1p2|on|nvme0n1",
+                "nvme0n1p2|filesystem|crypto_LUKS"});
+}
+
+TEST_CASE("GPUs: how busy, their memory, and the displays; a sleeping one is left asleep") {
+    const FakeSystem system;
+    const std::string gpu = "sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0";
+    system.write("sys/bus/pci/drivers/amdgpu/bind", "");
+    system.link(gpu + "/driver", "../../../../bus/pci/drivers/amdgpu");
+    system.link(gpu + "/subsystem", "../../../../bus/pci");
+    system.write(gpu + "/power/runtime_status", "active\n");
+    system.write(gpu + "/gpu_busy_percent", "37\n");
+    system.write(gpu + "/mem_info_vram_total", "1073741824\n");
+    system.write(gpu + "/pp_dpm_sclk", "0: 800Mhz \n1: 2700Mhz *\n");
+    system.write(gpu + "/drm/card1/card1-eDP-1/enabled", "enabled\n");
+    system.write(gpu + "/drm/card1/card1-DP-1/enabled", "disabled\n");
+    system.link("sys/class/drm/card1",
+                "../../devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1");
+    system.link("sys/class/drm/card1-eDP-1",
+                "../../devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-eDP-1");
+    system.link("sys/class/drm/card1-DP-1",
+                "../../devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/card1/card1-DP-1");
+    system.link("sys/class/drm/renderD128",
+                "../../devices/pci0000:00/0000:00:08.1/0000:c4:00.0/drm/renderD128");
+    system.link(gpu + "/drm/card1/device", "../../../0000:c4:00.0");
+    const std::string asleep = "sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0";
+    system.link(asleep + "/subsystem", "../../../../bus/pci");
+    system.write(asleep + "/power/runtime_status", "suspended\n");
+    system.write(asleep + "/gpu_busy_percent", "0\n"); // reading it would wake the GPU
+    system.link(asleep + "/drm/card0/device", "../../../0000:01:00.0");
+    system.link("sys/class/drm/card0",
+                "../../devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card0");
+    CHECK(system.read("gpus") ==
+          Lines{"card0|device|0000:01:00.0", "card0|power|suspended", "card1|driver|amdgpu",
+                "card1|device|0000:c4:00.0", "card1|displays|eDP-1", "card1|power|active",
+                "card1|busy|37", "card1|memory|1073741824", "card1|clock|2.7e+09"});
+}
+
+TEST_CASE("USB devices: what each is, the kinds of its interfaces, and the hub it hangs on") {
+    const FakeSystem system;
+    const std::string bus = "sys/devices/pci0000:00/0000:c4:00.3/usb1";
+    const auto device = [&](const std::string& path, const std::string& dev,
+                            const std::string& klass) {
+        system.write(path + "/dev", dev + "\n");
+        system.write(path + "/bDeviceClass", klass + "\n");
+        system.write(path + "/speed", "480\n");
+        system.write(path + "/removable", "fixed\n");
+    };
+    device(bus, "189:0", "09");
+    device(bus + "/1-3", "189:1", "09");
+    system.write(bus + "/1-3/1-3:1.0/bInterfaceClass", "09\n");
+    system.link(bus + "/1-3/1-3:1.0/driver", "../../../../../../bus/usb/drivers/hub");
+    device(bus + "/1-3/1-3.1", "189:2", "00");
+    system.write(bus + "/1-3/1-3.1/manufacturer", "Some Maker\n");
+    system.write(bus + "/1-3/1-3.1/product", "Keyboard\n");
+    system.write(bus + "/1-3/1-3.1/serial", "SECRET-123\n");
+    for (const auto* interface : {"1-3.1:1.0", "1-3.1:1.1"}) {
+        system.write(bus + "/1-3/1-3.1/" + interface + "/bInterfaceClass", "03\n");
+        system.link(bus + "/1-3/1-3.1/" + interface + "/driver",
+                    "../../../../../../../bus/usb/drivers/usbhid");
+    }
+    system.write("sys/bus/usb/drivers/hub/bind", "");
+    system.write("sys/module/usbhid/refcnt", "1\n");
+    system.link("sys/bus/usb/drivers/usbhid/module", "../../../../module/usbhid");
+    system.write("run/udev/data/c189:1",
+                 "E:ID_VENDOR_FROM_DATABASE=Hub Maker\nE:ID_MODEL_FROM_DATABASE=Hub\n");
+    system.link("sys/bus/usb/devices/usb1", "../../../devices/pci0000:00/0000:c4:00.3/usb1");
+    system.link("sys/bus/usb/devices/1-3", "../../../devices/pci0000:00/0000:c4:00.3/usb1/1-3");
+    system.link("sys/bus/usb/devices/1-3:1.0",
+                "../../../devices/pci0000:00/0000:c4:00.3/usb1/1-3/1-3:1.0");
+    system.link("sys/bus/usb/devices/1-3.1",
+                "../../../devices/pci0000:00/0000:c4:00.3/usb1/1-3/1-3.1");
+    const auto lines = system.read("usb devices");
+    const auto has = [&](const std::string& line) { return std::ranges::contains(lines, line); };
+    CHECK(has("usb1|controller|0000:c4:00.3"));
+    CHECK(has("1-3|vendor|Hub Maker"));
+    CHECK(has("1-3|kind|hub"));
+    CHECK(has("1-3|driver|hub"));
+    CHECK(has("1-3|behind|usb1"));
+    CHECK(has("1-3|removable|no"));
+    CHECK(has("1-3|speed in Mbit/s|480"));
+    CHECK(has("1-3.1|vendor|Some Maker")); // not in the database: what it calls itself
+    CHECK(has("1-3.1|model|Keyboard"));
+    CHECK(has("1-3.1|kind|input")); // from its interfaces, once
+    CHECK(has("1-3.1|driver|usbhid"));
+    CHECK(has("1-3.1|module|usbhid"));
+    CHECK(std::ranges::none_of(
+        lines, [](const auto& line) { return line.starts_with("1-3|module"); })); // built in
+    CHECK(has("1-3.1|behind|1-3"));
+    CHECK(std::ranges::none_of(lines, [](const auto& line) { return line.contains("SECRET"); }));
+}
+
 TEST_CASE("Kernel crashes: reports in pstore, and those systemd-pstore kept") {
     const FakeSystem system;
     CHECK(system.read("kernel crashes").empty());

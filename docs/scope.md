@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 150 | Works end to end |
-| Open | 34 | In one of the tracks R4 to R7, before M6 |
+| Done | 159 | Works end to end |
+| Open | 25 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -34,7 +34,7 @@ extended attributes, SELinux denials and the audit log.
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
-| R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
+| R4 | The workshop and the storage stack: devices, GPU, disks | 7 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
@@ -42,7 +42,7 @@ extended attributes, SELinux denials and the audit log.
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
 `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (done 22, open 4, out 1)
+## Filesystem and storage (done 24, open 2, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -63,8 +63,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
 | Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
-| Block devices | R4 | Place |  | The storage stack under the city: disk, partition, LUKS, btrfs |
-| btrfs subvolumes and snapshots | R4 | Place |  | In the storage stack: only mounted subvolumes (mountinfo, no root); no list of snapshots |
+| Block devices | R4 | Place | yes | The quarter Storage, east of the workshop: each disk a plate with its partitions on it, and on those what is mapped from them (LUKS, LVM, RAID); zram and loop devices in a section of their own. From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Gray: nothing mounted |
+| btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the device in the storage stack: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | R5 | Look |  | Lit windows, from a slow `cachestat` sweep over all files (about once a minute). Not "where you look": the sensor takes no input (ADR 0018) |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
@@ -285,7 +285,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
 | Loaded firmware | R4 | Detail |  | With the workshop: the firmware version of each device, a mark when fwupd has an update |
 
-## Hardware and devices (done 4, open 13, out 4)
+## Hardware and devices (done 11, open 6, out 4)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -296,18 +296,18 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Temperatures and fans | M2 ride | Place | yes | Weather station. Haze and lighting come with the visual pass (M6) |
 | Power and battery | M2 ride | Place | yes | Weather station |
 | Energy use | R4 | Look |  | Watts the processor draws, in the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
-| GPU | R4 | Place |  | A tower in the power station; use per process in the inspector (DRM `fdinfo`) |
-| PCI tree | R4 | Place |  | The workshop: one building per device |
-| USB tree | R4 | Place |  | The workshop |
+| GPU | R4 | Place | yes | A tower per GPU in the power station (`/sys/class/drm/cardN`): filled as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users stand on the tower when there is one GPU. Temperature and power are in the weather station (hwmon) |
+| PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
+| USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
 | Hotplug events | R4 | Look |  | Devices appear and vanish in the workshop (udev netlink) |
-| Device to driver to module | R4 | Detail |  | On each device, with a link to its module |
-| Input devices | R4 | Place |  | Buildings of the workshop; who reads them is in Security |
+| Device to driver to module | R4 | Detail | yes | On each PCI and USB device: its driver and the module of that, from the links in sysfs. Not clickable yet: the inspector has no links between facts (M6) |
+| Input devices | R4 | Place | yes | The workshop, section Input devices: one building per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
 | Camera and microphone | R4 | Look |  | The device lights up while it is held open; the inspector names who (often PipeWire) |
 | Sound cards | Out |  |  | They appear in the workshop as devices anyway |
-| Storage devices | R4 | Place |  | In the storage stack: model and size from sysfs; no SMART (needs raw rights) |
+| Storage devices | R4 | Place | yes | Detail on the disk in the storage stack: model, size, flash or spinning, how it is connected, and its controller in the workshop; no SMART (needs raw rights) |
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
 | ACPI | Out |  |  | Root, abstract |
-| IOMMU groups | R4 | Detail |  | On the device: which devices can reach the memory of each other |
+| IOMMU groups | R4 | Detail | yes | On each PCI device: its IOMMU group, and the other devices in it, which could reach each other's memory; "kept apart" when it is alone |
 | Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
 | TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 

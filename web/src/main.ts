@@ -341,7 +341,7 @@ function run(token: string, status: StatusLine): void {
     const start = performance.now();
     crowd = sortPeople(processes, store);
     plan = placeQuarters(
-      planQuarters(facts, crowd, processes, register(), sockets, denials.list()),
+      planQuarters(facts, crowd, processes, register(), sockets, denials.list(), mounts),
     );
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);

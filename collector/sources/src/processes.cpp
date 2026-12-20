@@ -153,6 +153,8 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
     activity.open.resize(static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
     std::array<char, PATH_MAX> buffer; // NOLINT(*-member-init): 4 KiB of zeros for each file
     std::size_t looked_at = 0;
+    // One GPU client can be behind several descriptors, such as card1 and renderD128.
+    std::vector<std::pair<std::string, std::uint64_t>> gpu_clients;
     for (const std::string& name : *names) {
         auto kind = proto::OpenKind::Other;
         if (++looked_at <= kMaxOpen) {
@@ -177,6 +179,19 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
             } else if (const auto part = parse_kvm_part(target); part != KvmPart::None) {
                 ++(part == KvmPart::Machine ? activity.virtual_machines
                                             : activity.virtual_processors);
+            } else if (is_gpu_device(target) && gpu_clients.size() < kMaxHeld) {
+                // amdgpu's fdinfo is about 1 KiB; the engines come last.
+                std::array<char, 4096> text{};
+                const UniqueFd fdinfo{
+                    ::openat(dir, std::format("fdinfo/{}", name).c_str(), O_RDONLY | O_CLOEXEC)};
+                if (auto client =
+                        fdinfo ? parse_gpu_client(read_start(fdinfo, text)) : std::nullopt;
+                    client &&
+                    !std::ranges::contains(gpu_clients, std::pair{client->device, client->id})) {
+                    gpu_clients.emplace_back(std::move(client->device), client->id);
+                    activity.gpu_time += client->busy;
+                    activity.gpu_memory += client->memory;
+                }
             } else if (is_bpf_program(target) && activity.bpf_programs.size() < kMaxHeld) {
                 const auto info = std::format("fdinfo/{}", name);
                 std::array<char, 1024> text{};

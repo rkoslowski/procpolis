@@ -385,6 +385,8 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.bpf_maps = pick(9);
                 activity.virtual_machines = pick(3);
                 activity.virtual_processors = pick(17);
+                activity.gpu_time = pick(1000) / 8.0;
+                activity.gpu_memory = pick(1U << 30U);
             }
             delta.activities.push_back(std::move(activity));
         }

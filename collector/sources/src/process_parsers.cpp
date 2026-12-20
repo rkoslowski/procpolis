@@ -275,4 +275,51 @@ std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text) {
     return kind && id ? std::optional{proto::HeldProgram{.id = *id, .kind = *kind}} : std::nullopt;
 }
 
+bool is_gpu_device(std::string_view target) {
+    return target.starts_with("/dev/dri/");
+}
+
+std::optional<GpuClient> parse_gpu_client(std::string_view text) {
+    // "drm-client-id:\t32\ndrm-pdev:\t0000:c4:00.0\ndrm-resident-vram:\t341032 KiB\n…
+    //  drm-engine-gfx:\t868778407395 ns\n"
+    GpuClient client;
+    std::optional<std::uint64_t> id;
+    double resident = 0;
+    double older = 0; // drm-memory-<region>, which kernels before 6.9 print instead
+    bool has_resident = false;
+    each_line(text, [&](std::string_view line) {
+        const auto key = take_until(line, ":");
+        const auto value = trim(line);
+        const auto number = trim(value.substr(0, value.find(' ')));
+        const auto unit = trim(value.substr(number.size()));
+        const auto amount = common::parse_decimal<std::uint64_t>(number);
+        if (key == "drm-client-id") {
+            id = amount;
+        } else if (key == "drm-pdev") {
+            client.device = value;
+        } else if (!amount) {
+            return;
+        } else if (key.starts_with("drm-engine-") && !key.starts_with("drm-engine-capacity-") &&
+                   unit == "ns") {
+            constexpr double kNanoseconds = 1e9;
+            client.busy += static_cast<double>(*amount) / kNanoseconds;
+        } else if (key.starts_with("drm-resident-") || key.starts_with("drm-memory-")) {
+            constexpr double kKibi = 1024;
+            const double factor = unit.empty() || unit == "B" ? 1
+                                  : unit == "KiB"             ? kKibi
+                                  : unit == "MiB"             ? kKibi * kKibi
+                                                              : 0;
+            const bool is_resident = key.starts_with("drm-resident-");
+            has_resident = has_resident || is_resident;
+            (is_resident ? resident : older) += static_cast<double>(*amount) * factor;
+        }
+    });
+    if (!id) {
+        return std::nullopt;
+    }
+    client.id = *id;
+    client.memory = has_resident ? resident : older;
+    return client;
+}
+
 } // namespace procpolis::sources

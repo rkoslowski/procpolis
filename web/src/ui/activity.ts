@@ -3,7 +3,7 @@ import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flag
 import { displayName } from '../sanitize/name';
 import { isLeftBehind, terminalName } from '../store/life';
 import type { Activity, Process, ProcessStore } from '../store/processes';
-import { formatCount, formatSize } from './format';
+import { formatCount, formatDuration, formatSize } from './format';
 
 // What a process does and has open, in words. Everything returned here is safe to display.
 
@@ -65,6 +65,16 @@ function formatDisk({ id, read, written }: Activity, processes: ProcessStore): s
     : `reads ${formatSize(pace.read)} and writes ${formatSize(pace.written)} per second (${total})`;
 }
 
+/** How much it uses the GPU: now, in all, and its memory there. */
+function formatGpu({ id, gpuTime, gpuMemory }: Activity, processes: ProcessStore): string {
+  const pace = processes.pace(id);
+  return [
+    pace === undefined ? '' : `${(pace.gpu * 100).toFixed(0)}% busy now, `,
+    `${formatDuration(Math.round(gpuTime))} of work in all`,
+    gpuMemory > 0 ? `, ${formatSize(gpuMemory)} of graphics memory` : '',
+  ].join('');
+}
+
 /** Whom the kernel ends first when memory runs out. */
 function formatOom({ oomScore }: Activity, processes: ProcessStore): string {
   if (oomScore === 0) {
@@ -104,6 +114,9 @@ export function inspectActivity(process: Process, processes: ProcessStore): [str
         'Its first thread',
         `stopped to wait ${perSecond(pace.yielded)} times per second, and was interrupted ${perSecond(pace.preempted)} times`,
       ]);
+    }
+    if (activity.gpuTime > 0 || activity.gpuMemory > 0) {
+      result.push(['GPU', formatGpu(activity, processes)]);
     }
     result.push(['If memory runs out', formatOom(activity, processes)]);
   }

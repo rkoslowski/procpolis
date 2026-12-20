@@ -481,6 +481,11 @@ table Activity {
   /// (anon_inode:kvm-vcpu:N). Holding /dev/kvm alone runs nothing: tools open it to ask.
   virtual_machines: uint;
   virtual_processors: uint;
+  /// Seconds its work has run on GPUs in all, summed over their engines, and bytes of memory its GPU
+  /// buffers take up, from /proc/PID/fdinfo of /dev/dri/* (drm-usage-stats). Buffers shared with
+  /// another process, such as a window and the compositor, count for both.
+  gpu_time: double;
+  gpu_memory: double;
 }
 
 /// An eBPF program that a process holds.

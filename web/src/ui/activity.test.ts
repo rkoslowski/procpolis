@@ -37,3 +37,18 @@ it('says what is hidden, and who would be ended first', () => {
   expect(texts.get('Terminal')).toBe('pts/0');
   expect(texts.get('Session')).toContain('left behind');
 });
+
+it('says how much a process uses the GPU, now and in all', () => {
+  const store = new ProcessStore();
+  const subject = process(1);
+  store.apply([subject], null, null, [activity(1, { readNs: 0n, gpuTime: 60 })]);
+  store.apply([], null, null, [
+    activity(1, { readNs: 2_000_000_000n, gpuTime: 61, gpuMemory: 3 * 2 ** 20 }),
+  ]);
+  expect(new Map(inspectActivity(subject, store)).get('GPU')).toBe(
+    '50% busy now, 1 min 1 s of work in all, 3.0 MiB of graphics memory',
+  );
+  const idle = process(2);
+  store.apply([idle], null, null, [activity(2)]);
+  expect(new Map(inspectActivity(idle, store)).has('GPU')).toBe(false);
+});
