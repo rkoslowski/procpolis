@@ -6,6 +6,7 @@ import { inputsOf, isDesktop } from './held';
 import type { Activity, Process } from './processes';
 import type { Display } from './sockets';
 import { domainOf, isBounded, isConfined, strongRights, type Rights } from './rights';
+import { describeLock, lockLevel, lockOf } from './units';
 
 // What each process could do to the system, and what keeps it from doing so. Like in security.ts,
 // the collector only reports, and the judgment is made here. Free of DOM and Three.js.
@@ -100,8 +101,12 @@ export function checkProcess(
   const strong = strongRights(rights);
   const isPowerful = rights.uids[1] === 0 || strong.length > 0;
   const notes: string[] = [];
+  const lock = lockOf(facts, process.cgroup);
   if (isPowerful) {
-    const held = limits(rights, selinux);
+    const held = [
+      ...limits(rights, selinux),
+      ...(lock !== null && lockLevel(lock) === 0 ? ['the protections of systemd'] : []),
+    ];
     const power =
       rights.uids[1] === 0
         ? 'It has the rights of root'
@@ -123,6 +128,9 @@ export function checkProcess(
     notes.push(
       'It shows its windows through X11 (XWayland), which keeps no program apart from another: every X11 program can read what is typed into the others and see their windows.',
     );
+  }
+  if (lock !== null) {
+    notes.push(describeLock(lock));
   }
   const leaky = leakyCompound(process, facts);
   if (leaky !== null) {

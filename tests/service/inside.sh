@@ -62,6 +62,13 @@ fi
 # Sockets, and who holds them: systemd listens on Unix sockets, and the sensor may look into it (ADR 0025).
 city '^socket .* kind=2 state=10 ' > /dev/null || fail "no listening Unix socket was seen"
 city '^channels [0-9]+ sockets=[0-9]' > /dev/null || fail "nobody seems to hold a socket"
+# systemd's units over the system bus (ADR 0030), where one runs: the sensor sees its own unit.
+if [[ -S /run/dbus/system_bus_socket ]]; then
+    city '^fact "units" "procpolis-sensor.service" "state" "active"' > /dev/null ||
+        fail "it can't ask systemd about its units"
+fi
+# adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
+city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
 case $1 in
     with-ebpf)
@@ -75,4 +82,5 @@ case $1 in
     without-ebpf) [[ -z $started ]] || fail "programs were seen to start, and nobody can have seen that" ;;
 esac
 systemctl is-active --quiet procpolis-sensor || fail "it didn't outlive the server"
-echo "The sensor works as a service, $1: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files."
+echo "The sensor works as a service, $1: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files," \
+    "$(city '^fact "units" "[^"]+" "state" ' | wc -l) units."

@@ -79,7 +79,8 @@ TEST_CASE("No reader needs any file to exist") {
             CAPTURE(reader.group);
             const auto facts = sources::read_facts(system.root(), reader);
             CHECK(facts.name == reader.group);
-            CHECK((facts.entries.empty() || reader.group == "security"));
+            // The clock comes from the kernel (adjtimex), not from a file.
+            CHECK((facts.entries.empty() || reader.group == "security" || reader.group == "clock"));
         }
     }
 }
@@ -307,6 +308,10 @@ TEST_CASE("read_control_groups walks the tree and says what each group uses") {
     system.write(service + "memory.max", "8192\n");
     system.write(service + "pids.current", "3\n");
     system.write(service + "pids.max", "10\n");
+    system.write(service + "cgroup.events", "populated 1\nfrozen 1\n");
+    system.write(tree + "cpuset.cpus.effective", "0-3\n");
+    system.write(tree + "system.slice/cpuset.cpus.effective", "0-3\n"); // all: nothing to say
+    system.write(service + "cpuset.cpus.effective", "1\n");
     // A disk, and an encrypted one on top of it. Nothing may count twice.
     system.write("sys/dev/block/259:0/device/model", "x");
     system.write("sys/dev/block/253:0/size", "1");
@@ -322,6 +327,8 @@ TEST_CASE("read_control_groups walks the tree and says what each group uses") {
                 "/system.slice/a\\x2db.service|written|20",
                 "/system.slice/a\\x2db.service|threads|3",
                 "/system.slice/a\\x2db.service|thread limit|10",
+                "/system.slice/a\\x2db.service|frozen|yes",
+                "/system.slice/a\\x2db.service|may use processors|1",
                 "/system.slice/a\\x2db.service|waiting for memory|1.5"});
 }
 
@@ -375,6 +382,20 @@ TEST_CASE("read_file_locks finds the file behind a lock among those that its own
           Lines{path + "|kind|POSIX", path + "|locked for writing by|7",
                 "inode 5 on 00:24|kind|FLOCK", "inode 5 on 00:24|locked for reading by|77",
                 "inode 5 on 00:24|waiting|8", "inode 6 on 00:24|kind|OFDLCK"});
+}
+
+TEST_CASE("cron and at say how many jobs they have, and never what a job runs") {
+    const FakeSystem system;
+    CHECK(system.read("scheduled jobs").empty()); // neither cron nor at: nothing to say
+    system.write("etc/crontab", "SHELL=/bin/sh\n0 4 * * * root /usr/bin/secret --token=x\n");
+    system.write("etc/cron.d/backup", "# nightly\n30 2 * * * root /usr/bin/backup\n");
+    system.write("etc/cron.daily/logrotate", "#!/bin/sh\n");
+    system.write("var/spool/cron/anna", "* * * * * private\n");
+    system.write("var/spool/at/a0001", "job\n");
+    system.write("var/spool/at/.SEQ", "1\n");
+    CHECK(system.read("scheduled jobs") ==
+          Lines{"/etc/crontab|jobs|1", "/etc/cron.d/backup|jobs|1", "/etc/cron.daily|jobs|1",
+                "/var/spool/cron|users with a crontab|anna", "/var/spool/at|jobs|1"});
 }
 
 TEST_CASE("Containers are found through conmon, and only their owner's files are read") {

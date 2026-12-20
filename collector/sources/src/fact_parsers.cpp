@@ -4,6 +4,8 @@
 
 #include <procpolis/common/parse.hpp>
 
+#include <sys/timex.h>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -483,6 +485,46 @@ std::optional<FileLock> parse_lock(std::string_view line) {
     lock.device = file.substr(0, colon);
     lock.inode = *inode;
     return lock;
+}
+
+void parse_group_cpuset(std::string_view group, std::string_view text, std::string_view all,
+                        FactList& facts) {
+    const auto may = trim(text);
+    if (!may.empty() && may != trim(all)) {
+        facts.text(group, "may use processors", may);
+    }
+}
+
+void parse_group_frozen(std::string_view group, std::string_view text, FactList& facts) {
+    if (value_of(text, "frozen", ' ') == "1") {
+        facts.text(group, "frozen", "yes");
+    }
+}
+
+void parse_clock(int state, const ::timex& clock, FactList& facts) {
+    constexpr std::string_view kItem = "system clock";
+    // TIME_ERROR comes with STA_UNSYNC: nobody has told the kernel the time for a while.
+    const bool synchronized = state != TIME_ERROR && (clock.status & STA_UNSYNC) == 0;
+    facts.text(kItem, "synchronized", synchronized ? "yes" : "no");
+    const double unit = (clock.status & STA_NANO) != 0 ? 1e-9 : 1e-6;
+    facts.number(kItem, "offset", static_cast<double>(clock.offset) * unit,
+                 proto::FactUnit::Seconds);
+    facts.number(kItem, "estimated error", static_cast<double>(clock.esterror) * 1e-6,
+                 proto::FactUnit::Seconds);
+    facts.number(kItem, "maximum error", static_cast<double>(clock.maxerror) * 1e-6,
+                 proto::FactUnit::Seconds);
+}
+
+std::size_t count_cron_jobs(std::string_view crontab) {
+    std::size_t jobs = 0;
+    while (!crontab.empty()) {
+        const auto line = trim(take_until(crontab, "\n"));
+        const auto first = line.substr(0, line.find_first_of(kSpace));
+        if (!line.empty() && !line.starts_with('#') && !first.contains('=')) {
+            ++jobs;
+        }
+    }
+    return jobs;
 }
 
 } // namespace procpolis::sources

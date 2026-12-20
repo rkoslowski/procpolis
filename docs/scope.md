@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 125 | Works end to end |
-| Open | 59 | In one of the tracks R3 to R7, before M6 |
+| Done | 140 | Works end to end |
+| Open | 44 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 10 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,22 +130,22 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 4, open 11, out 3)
+## systemd, services and boot (done 13, open 2, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Units | R3 | Place |  | Services and scopes are the town hall buildings (their control groups), then with the facts of systemd over D-Bus; targets, mounts and devices get none |
-| Unit states | R3 | Look |  | Failed units red, starting ones blinking |
-| Dependency graph | R3 | Detail |  | Needs, wanted by, starts after, clickable; no graph drawn |
+| Units | R3 | Place | yes | Services and scopes are the town hall buildings (their control groups), with the facts of systemd over the system bus (ADR 0030); units without processes (failed, or done at boot) get a section of their own; targets, mounts, devices and stopped units get none |
+| Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
+| Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
 | Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
-| Timers | R3 | Place |  | The timetable in the town hall, with Scheduled jobs and the clock |
-| User instance | R3 | Place |  | What the control groups show; the user bus can be reached by neither the sensor nor the server |
-| Service sandboxing | R3 | Detail |  | Inspector and safety check |
-| Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
-| Drop-ins and generators | R3 | Detail |  | Moved from Out (ADR 0028): where a unit is defined and what changes it, `/usr` or `/etc` |
+| Timers | R3 | Place | yes | The timetable in the town hall: one building per timer of the system, with what it starts, when (its OnCalendar= and the like), when it ran last and runs next, and whether it catches up missed times. Timers of the user's own manager are not on the system bus |
+| User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
+| Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
+| Security exposure score | R3 | Look | yes | "Group by: Locked in by systemd" for the inhabitants (lenses color files, ADR 0028): well, partly, hardly, by the share of protections on. Each counts the same, not with the weights of `systemd-analyze security` |
+| Drop-ins and generators | R3 | Detail | yes | Moved from Out (ADR 0028): "defined in" (the unit file), "changed by" (drop-ins), "generated from" (a generator's input, such as `/etc/fstab`) |
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
-| logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
+| logind sessions, seats, users | R3 | Detail | yes | On the building of the user: each session in words (a desktop on seat0, a terminal from another computer, its own systemd) and as facts (kind, class, seat, through which PAM service, since when, its first process). From logind over the system bus, not `/run/systemd/sessions`, whose files say "private data, do not parse" (ADR 0030) |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
@@ -153,7 +153,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
 
-## cgroups and resource control (done 7, open 3, out 1)
+## cgroups and resource control (done 10, open 0, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -164,9 +164,9 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | I/O | M3 ride | Detail | yes | Inspector |
 | PIDs | M3 ride | Detail | yes | Inspector, with the limit |
 | Pressure (PSI) | M3 ride | Detail | yes | Inspector |
-| cpuset | R3 | Detail |  | Only when a group may not use every core |
-| Freezer | R3 | Look |  | A frozen group looks iced (`cgroup.events`) |
-| Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
+| cpuset | R3 | Detail | yes | "may use processors" on the group, only when its `cpuset.cpus.effective` is not all of the root group's |
+| Freezer | R3 | Look | yes | A frozen group is blue and says "frozen" (`cgroup.events`); iced looks wait for the visual pass (M6) |
+| Device access | R3 | Detail | yes | On the unit: "devices" from `DevicePolicy=` and `DeviceAllow=` of systemd, not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
 ## Namespaces and containers (done 11, open 0, out 0)
@@ -185,12 +185,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
 | Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
-## Security (done 18, open 2, out 5)
+## Security (done 19, open 1, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Users and groups | M3 ride | Place | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
-| Current and past logins | R3 | Detail |  | Current logins with logind sessions; no history (ADR 0028) |
+| Current and past logins | R3 | Detail | yes | Current logins with logind sessions, including where a remote one comes from; no history (ADR 0028) |
 | Password hash algorithms | Out |  |  | Reads `/etc/shadow` as root for almost nothing to show |
 | sudo and polkit rules | R1 | Detail | yes | Town hall, users and groups: who may become root with sudo, through which rule, and whether a password is asked (weak if not). From the simple lines of `/etc/sudoers` and what it includes, read with `CAP_DAC_READ_SEARCH`; polkit rules are JavaScript and stay out (ADR 0028) |
 | Process credentials | M3 ride | Detail | yes | See Credentials |
@@ -311,16 +311,16 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
 | TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
 
-## Time, logging and observability (done 2, open 6, out 0)
+## Time, logging and observability (done 4, open 4, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Uptime and load average | M2 ride | Place | yes | Power station, the load tower |
 | Pressure stall info | M2 ride | Look | yes | Power station, the control room |
-| Clocks and time sync | R3 | Look |  | A clock in the timetable, green when synchronized; the offset in the inspector (`adjtimex`) |
+| Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
 | Journal | R3 | Look |  | sd-journal with `CAP_DAC_READ_SEARCH`: a mark on a unit, program or the keep while it has recent warnings or errors; its last messages in the inspector |
 | Journal live stream | R3 | Look |  | With Journal; no news ticker |
-| Scheduled jobs | R3 | Place |  | In the timetable, with Timers; cron and at only if they exist |
+| Scheduled jobs | R3 | Place | yes | In the timetable, with Timers; cron and at only if they exist (not on Fedora Atomic): how many jobs per file, which users have a crontab, never what a job runs |
 | Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
 | Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
 

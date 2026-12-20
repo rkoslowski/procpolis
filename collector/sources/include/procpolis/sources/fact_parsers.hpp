@@ -14,6 +14,8 @@
 // tests and the fuzzer can feed them anything. Lines they don't understand are skipped: a new
 // kernel may add some.
 
+struct timex; // from <sys/timex.h>
+
 namespace procpolis::sources {
 
 /// Collects the facts of one group.
@@ -45,6 +47,13 @@ void parse_group_disks(std::string_view group, std::string_view text,
 /// cpu.pressure and others: the share of the last ten seconds that some of it had to wait.
 void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
                          FactList& facts);
+/// cpuset.cpus.effective: the processors that the group may use, as "0-3,8", but only if those are
+/// not all of them (`all`, the root group's).
+void parse_group_cpuset(std::string_view group, std::string_view text, std::string_view all,
+                        FactList& facts);
+/// cgroup.events: "frozen yes" when the kernel holds all of the group's processes still (the
+/// freezer); nothing otherwise.
+void parse_group_frozen(std::string_view group, std::string_view text, FactList& facts);
 /// Files with one number, or with the word "max" for no limit, which adds nothing.
 void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
                         FactList& facts, proto::FactUnit unit = proto::FactUnit::None);
@@ -107,6 +116,13 @@ struct FileLock {
 /// if there is none. Good for os-release, .origin files, boot entries and uevent.
 [[nodiscard]] std::string_view value_of(std::string_view text, std::string_view key,
                                         char separator = '=');
+
+/// What adjtimex() said about the system clock: whether it is synchronized, its offset, and the
+/// error the kernel estimates and allows. `state` is what adjtimex() returned.
+void parse_clock(int state, const ::timex& clock, FactList& facts);
+
+/// The jobs in a crontab: lines that are neither empty, nor comments, nor settings (NAME=value).
+[[nodiscard]] std::size_t count_cron_jobs(std::string_view crontab);
 
 /// The value of a kernel parameter in /proc/cmdline. Empty if it is missing.
 [[nodiscard]] std::string_view kernel_parameter(std::string_view cmdline, std::string_view name);

@@ -1,6 +1,7 @@
 #include <procpolis/sources/fact_parsers.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sys/timex.h>
 
 #include <string>
 #include <string_view>
@@ -179,4 +180,43 @@ TEST_CASE("FactList limits the length of text") {
     const auto entries = std::move(facts).take();
     REQUIRE(entries.size() == 1);
     CHECK(entries.front().text.size() == 4096);
+}
+
+TEST_CASE("The clock is synchronized until the kernel says it isn't") {
+    ::timex clock{};
+    clock.offset = -1500; // microseconds
+    clock.esterror = 2000;
+    clock.maxerror = 16000;
+    CHECK(parse(parse_clock, TIME_OK, clock) ==
+          std::vector{text("system clock", "synchronized", "yes"),
+                      number("system clock", "offset", -0.0015, FactUnit::Seconds),
+                      number("system clock", "estimated error", 0.002, FactUnit::Seconds),
+                      number("system clock", "maximum error", 0.016, FactUnit::Seconds)});
+    clock.status = STA_NANO; // the offset is in nanoseconds then
+    CHECK(parse(parse_clock, TIME_OK, clock)[1].number == -1.5e-6);
+    clock.status = STA_UNSYNC;
+    CHECK(parse(parse_clock, TIME_ERROR, clock)[0].text == "no");
+}
+
+TEST_CASE("A crontab's jobs are its lines that are neither comments nor settings") {
+    CHECK(count_cron_jobs("") == 0);
+    CHECK(count_cron_jobs("SHELL=/bin/bash\nMAILTO=root\n# m h dom mon dow user command\n"
+                          "17 * * * * root cd / && run-parts /etc/cron.hourly\n\n"
+                          "  @reboot root /usr/bin/x A=b\n") == 2);
+    CHECK(count_cron_jobs("no newline at the end") == 1);
+}
+
+TEST_CASE("A group is frozen only when cgroup.events says so") {
+    CHECK(parse(parse_group_frozen, "/app.slice", "populated 1\nfrozen 1\n") ==
+          std::vector{text("/app.slice", "frozen", "yes")});
+    CHECK(parse(parse_group_frozen, "/app.slice", "populated 1\nfrozen 0\n").empty());
+    CHECK(parse(parse_group_frozen, "/app.slice", "frozen\n").empty());
+    CHECK(parse(parse_group_frozen, "/", "").empty());
+}
+
+TEST_CASE("A group's processors are told only when it may not use all of them") {
+    CHECK(parse(parse_group_cpuset, "/pinned.service", "2-3\n", "0-15\n") ==
+          std::vector{text("/pinned.service", "may use processors", "2-3")});
+    CHECK(parse(parse_group_cpuset, "/system.slice", "0-15\n", "0-15\n").empty());
+    CHECK(parse(parse_group_cpuset, "/old", "", "0-15\n").empty()); // no cpuset controller
 }

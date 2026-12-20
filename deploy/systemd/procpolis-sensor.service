@@ -29,12 +29,13 @@ RuntimeDirectory=procpolis
 # No way out: Unix sockets, and netlink to ask the kernel about the network of the system (ADR 0024),
 # which needs the namespace of the system. No IP socket, so not a single packet; changing the network
 # over netlink needs CAP_NET_ADMIN, which it doesn't have. Only the system calls that a service needs.
+# clock_adjtime, which glibc calls for adjtimex(), to ask about the clock (see ProtectClock below).
 # Without its right, bpf() does nothing any more.
 PrivateNetwork=no
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 IPAddressDeny=any
 SystemCallArchitectures=native
-SystemCallFilter=@system-service chroot bpf
+SystemCallFilter=@system-service chroot bpf clock_adjtime
 SystemCallErrorNumber=EPERM
 
 # What can be closed, is. But --view-of looks past all that concerns mounts: then only the missing
@@ -50,7 +51,9 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
-ProtectClock=yes
+# Off, because it blocks adjtimex() altogether, also asking whether the clock is synchronized. Setting
+# the clock needs CAP_SYS_TIME, which the bounding set above leaves out, so the kernel still refuses.
+ProtectClock=no
 ProtectHostname=yes
 PrivateDevices=yes
 RestrictNamespaces=yes

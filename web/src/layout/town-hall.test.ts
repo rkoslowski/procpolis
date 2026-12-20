@@ -132,3 +132,130 @@ describe('sudo', () => {
     expect(only(groups, 'wheel').facts.map(({ group }) => group)).toContain('sudo');
   });
 });
+
+describe('units', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('control groups', {
+      '/': {},
+      '/system.slice': { memory: 2 ** 21 },
+      '/system.slice/web\\x2dserver.service': { memory: 2 ** 20 },
+      '/system.slice/db.service': { memory: 2 ** 20 },
+    }),
+    facts('units', {
+      'web\\x2dserver.service': {
+        description: 'The web server',
+        state: 'active',
+        'sub state': 'running',
+        after: 'network.target',
+      },
+      'db.service': { state: 'reloading', 'sub state': 'reload' },
+      'remount.service': { state: 'failed', 'sub state': 'failed' },
+      'setup.service': { state: 'active', 'sub state': 'exited' },
+    }),
+  ]);
+  const desk = new Desk(store);
+  const processes = new ProcessStore();
+  processes.apply([process(1, { cgroup: '/system.slice/web\\x2dserver.service' })], null, null);
+  const hall = townHall(desk, processes);
+  const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
+  const slice = only(part('Control groups')[0]?.inside, 'system.slice');
+
+  it('tells on the building of a group what systemd says about its unit', () => {
+    const web = only(slice.inside, 'web-server.service');
+    expect(web.about).toContain('The web server. It is running.');
+    expect(web.facts.map(({ key }) => key)).toContain('after');
+    expect(only(slice.inside, 'db.service').shade).toBe('info'); // changing
+  });
+
+  it('shows units without processes, the failed ones first and red', () => {
+    const without = part('Units without processes');
+    expect(without.map(({ name, shade }) => [name, shade])).toEqual([
+      ['remount.service', 'weak'],
+      ['setup.service', 'quiet'],
+    ]);
+    expect(without[1]?.about).toContain('did its work');
+  });
+
+  it('leaves no fact of a unit unsorted', () => {
+    expect(desk.rest().filter(({ group }) => group === 'units')).toEqual([]);
+  });
+});
+
+describe('timetable', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('units', {
+      'trim.timer': {
+        description: 'Trim the disks weekly',
+        state: 'active',
+        'sub state': 'waiting',
+        starts: 'trim.service',
+        when: 'Mon *-*-* 00:00:00',
+        'catches up': 'a time missed while the computer was off',
+      },
+    }),
+    facts('clock', { 'system clock': { synchronized: 'no', offset: 0.5 } }),
+    facts('scheduled jobs', { '/etc/crontab': { jobs: 2 } }),
+  ]);
+  const desk = new Desk(store);
+  const hall = townHall(desk, new ProcessStore());
+  const times = hall.sections.find((s) => s.name === 'Timetable')?.buildings ?? [];
+
+  it('has the clock, the timers and the cron jobs', () => {
+    expect(times.map(({ name, summary }) => [name, summary])).toEqual([
+      ['The clock', 'not synchronized'],
+      ['trim.timer', 'Mon *-*-* 00:00:00'],
+      ['/etc/crontab', '2 jobs'],
+    ]);
+    expect(only(times, 'The clock').shade).toBe('weak');
+    expect(only(times, 'trim.timer').about).toContain('starts trim.service');
+    expect(only(times, 'trim.timer').about).toContain('caught up');
+  });
+
+  it('keeps timers out of the units without processes', () => {
+    const without = hall.sections.find((s) => s.name === 'Units without processes');
+    expect(without?.buildings).toEqual([]);
+    expect(desk.rest()).toEqual([]);
+  });
+});
+
+describe('logins and frozen groups', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('users', { anna: { id: 1000 } }),
+    facts('sessions', {
+      '2': { 'user ID': 1000, kind: 'wayland', class: 'user', seat: 'seat0' },
+      '3': { 'user ID': 1000, kind: 'unspecified', class: 'manager' },
+      '9': {
+        'user ID': 1000,
+        kind: 'tty',
+        class: 'user',
+        from: '192.0.2.7',
+        'logged in through': 'sshd',
+      },
+    }),
+    facts('control groups', {
+      '/app.slice': { memory: 2 ** 21 },
+      '/app.slice/app-x.scope': { memory: 2 ** 20, frozen: 'yes' },
+    }),
+  ]);
+  const desk = new Desk(store);
+  const hall = townHall(desk, new ProcessStore());
+  const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
+
+  it('tells on a user how and from where it is logged in', () => {
+    const anna = only(part('Users'), 'anna');
+    expect(anna.about).toContain(
+      'Logged in: a desktop (Wayland) on seat0; its own systemd, which runs its services; a terminal from 192.0.2.7, through sshd.',
+    );
+    expect(anna.facts.filter(({ group }) => group === 'sessions')).toHaveLength(12);
+  });
+
+  it('shows a frozen group as frozen', () => {
+    const app = only(only(part('Control groups')[0]?.inside, 'app.slice').inside, 'app-x.scope');
+    expect(app.shade).toBe('info');
+    expect(app.summary.startsWith('frozen')).toBe(true);
+    expect(app.about).toContain('frozen');
+  });
+});

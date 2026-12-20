@@ -1,8 +1,10 @@
 import type { ProcessStore } from '../store/processes';
 import { peopleByGroup, unitName } from '../store/groups';
 import { lockedFiles } from '../store/locks';
+import { describeSessions, SESSIONS, sessionsOf } from '../store/sessions';
 import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
 import { groupName, USER_KINDS, userKind } from '../store/rights';
+import { describeUnitState, UNITS, unitMark, unitState } from '../store/units';
 import { formatPeople, formatSize } from '../ui/format';
 import { memoryShare } from './people';
 import { registry, type Registered } from './registry';
@@ -14,18 +16,32 @@ import { building, clamp, logarithmic, type Building, type Desk, type Quarter } 
 const GROUPS = 'control groups';
 
 /** What the ending of a unit says about it. */
-const UNITS: ReadonlyMap<string, string> = new Map([
+const KINDS: ReadonlyMap<string, string> = new Map([
   ['service', 'A service: programs that systemd starts and watches.'],
   [
     'scope',
     'Programs that something else started and systemd keeps together: an app, a login or a container.',
   ],
   ['slice', 'A slice: the computer is divided between the groups in it.'],
+  ['timer', 'A timer: at set times, systemd starts another unit.'],
 ]);
 
 const aboutUnit = (name: string): string =>
-  UNITS.get(name.slice(name.lastIndexOf('.') + 1)) ??
+  KINDS.get(name.slice(name.lastIndexOf('.') + 1)) ??
   'A group that a program made for its own processes.';
+
+/** The last part of a path, as systemd names the unit: with \x2d where unitName() has a '-'. */
+const unitId = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** What systemd says about a unit: its description, then its state. */
+function aboutState(desk: Desk, id: string): string[] {
+  const state = unitState(desk.store, id);
+  const description = desk.store.text(UNITS, id, 'description');
+  return [
+    ...(description === null ? [] : [`${description}.`]),
+    ...(state === null ? [] : [describeUnitState(state)]),
+  ];
+}
 
 /** The tree of control groups. Groups without others inside become buildings, the rest plates. */
 function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
@@ -44,23 +60,127 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
     const memory = desk.number(GROUPS, path, 'memory');
     const load = store.rate(GROUPS, path, 'processor time');
     const name = path === '/' ? 'The whole system' : unitName(path);
+    const state = unitState(store, unitId(path));
+    const frozen = store.text(GROUPS, path, 'frozen') === 'yes';
+    const mark = frozen ? 'info' : state === null ? null : unitMark(state);
     return building({
       id: `${GROUPS}/${path}`,
       name,
       height: 0.04 + 0.96 * memoryShare(memory),
-      shade: people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0)),
+      shade: mark ?? (people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0))),
       summary: [
+        ...(frozen ? ['frozen'] : []),
         formatPeople(people.length),
         ...(memory > 0 ? [formatSize(memory)] : []),
         ...(load === null ? [] : [`${(load * 100).toFixed(load < 0.1 ? 1 : 0)}% of a processor`]),
       ].join(', '),
-      about: path === '/' ? 'The group that all others are in.' : aboutUnit(name),
-      facts: desk.take(GROUPS, path),
+      about:
+        path === '/'
+          ? 'The group that all others are in.'
+          : [
+              aboutUnit(name),
+              ...aboutState(desk, unitId(path)),
+              ...(frozen
+                ? [
+                    'The kernel has frozen it: its processes stand still until it is thawed. systemd does that to the sessions of users while the computer sleeps, and on systemctl freeze.',
+                  ]
+                : []),
+            ].join(' '),
+      facts: [...desk.take(GROUPS, path), ...desk.take(UNITS, unitId(path))],
       people,
       ...(inside.length > 0 ? { inside } : {}),
     });
   };
   return store.items(GROUPS).length > 0 ? [build('/')] : [];
+}
+
+/** Units that systemd told about but that have no control group now: failed, or done. */
+function unitsWithout(desk: Desk): Building[] {
+  const { store } = desk;
+  const groups = new Set(store.items(GROUPS).map(unitId));
+  return store
+    .items(UNITS)
+    .filter((id) => !groups.has(id) && !id.endsWith('.timer'))
+    .map((id) => ({ id, state: unitState(store, id) }))
+    .sort((a, b) => Number(b.state?.active === 'failed') - Number(a.state?.active === 'failed'))
+    .map(({ id, state }) => {
+      const name = unitName(id);
+      return building({
+        id: `${UNITS}/${id}`,
+        name,
+        height: 0.1,
+        shade:
+          (state === null ? null : unitMark(state)) ??
+          (state?.sub === 'exited' ? 'quiet' : 'plain'),
+        summary: state === null ? '' : `${state.active} (${state.sub})`,
+        about: [aboutUnit(name), ...aboutState(desk, id)].join(' '),
+        facts: desk.take(UNITS, id),
+      });
+    });
+}
+
+const CLOCK = 'system clock';
+
+/** systemd's timers, the clock they go by, and cron and at where they exist. */
+function timetable(desk: Desk): Building[] {
+  const { store } = desk;
+  const timers = store
+    .items(UNITS)
+    .filter((id) => id.endsWith('.timer'))
+    .map((id) => {
+      const state = unitState(store, id);
+      const starts = store.text(UNITS, id, 'starts');
+      return building({
+        id: `${UNITS}/${id}`,
+        name: unitName(id),
+        height: 0.15,
+        shade: (state === null ? null : unitMark(state)) ?? 'plain',
+        summary: store.text(UNITS, id, 'when') ?? '',
+        about: [
+          starts === null ? aboutUnit(id) : `A timer: at set times, systemd starts ${starts}.`,
+          ...aboutState(desk, id),
+          ...(store.text(UNITS, id, 'catches up') === null
+            ? []
+            : ['A time missed while the computer was off is caught up after the next start.']),
+        ].join(' '),
+        facts: desk.take(UNITS, id),
+      });
+    });
+  const synchronized = store.text('clock', CLOCK, 'synchronized');
+  const clock =
+    synchronized === null
+      ? []
+      : [
+          building({
+            id: `clock/${CLOCK}`,
+            name: 'The clock',
+            height: 0.3,
+            shade: synchronized === 'yes' ? 'good' : 'weak',
+            summary: synchronized === 'yes' ? 'synchronized' : 'not synchronized',
+            about:
+              synchronized === 'yes'
+                ? 'The kernel keeps the time, and a time server (chrony or systemd-timesyncd) keeps it right. Timers, logs and certificates go by it.'
+                : 'Nobody has told the kernel the right time for a while, so it may drift. Timers, logs and certificates go by it.',
+            facts: desk.take('clock', CLOCK),
+          }),
+        ];
+  const jobs = store.items('scheduled jobs').map((item) => {
+    const count = store.number('scheduled jobs', item, 'jobs');
+    return building({
+      id: `scheduled jobs/${item}`,
+      name: item,
+      height: 0.15,
+      summary:
+        count === null
+          ? (store.text('scheduled jobs', item, 'users with a crontab') ?? '')
+          : `${String(count)} ${count === 1 ? 'job' : 'jobs'}`,
+      about: item.includes('/at')
+        ? 'Jobs that at runs once, at a time someone chose.'
+        : 'cron runs these jobs again and again, at the times they name. What they run is not shown.',
+      facts: desk.take('scheduled jobs', item),
+    });
+  });
+  return [...clock, ...timers, ...jobs];
 }
 
 const ABOUT_USERS: Readonly<Record<(typeof USER_KINDS)[number], string>> = {
@@ -97,6 +217,7 @@ function users(desk: Desk, processes: ProcessStore): Building[] {
     const group = gid === null ? null : groupName(store, gid);
     const sudo = sudoPower(store, sudoNamesOfUser(store, name, uid, gid));
     const runs = people.length === 0 ? 'runs nothing' : `runs ${formatPeople(people.length)}`;
+    const logins = describeSessions(store, uid);
     return building({
       id: `users/${name}`,
       name,
@@ -110,9 +231,11 @@ function users(desk: Desk, processes: ProcessStore): Building[] {
       about:
         ABOUT_USERS[USER_KINDS[userKind(uid)] ?? 'Services'] +
         (group === null ? '' : ` Its own group is ${group}.`) +
-        (sudo === null || name === 'root' ? '' : ` ${describeSudo(sudo, 'It')}`),
+        (sudo === null || name === 'root' ? '' : ` ${describeSudo(sudo, 'It')}`) +
+        (logins === '' ? '' : ` ${logins}`),
       facts: [
         ...desk.take('users', name),
+        ...sessionsOf(store, uid).flatMap((id) => desk.take(SESSIONS, id)),
         ...desk.take('sudo', name),
         ...desk.take('sudo', `#${String(uid)}`),
       ],
@@ -193,6 +316,7 @@ export function townHall(
   desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
   const groups = controlGroups(desk, processes);
+  const times = timetable(desk);
   const count = desk.store.items(GROUPS).length;
   return {
     name: 'Town hall',
@@ -206,6 +330,20 @@ export function townHall(
         summary: `${String(count)} groups`,
         buildings: groups,
         weight: 170,
+      },
+      {
+        name: 'Timetable',
+        about:
+          'What runs at set times: systemd’s timers, with what each starts and when it runs next, and the clock they all go by. cron and at only if this system has them.',
+        buildings: times,
+        weight: 30,
+      },
+      {
+        name: 'Units without processes',
+        about:
+          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray.',
+        buildings: unitsWithout(desk),
+        weight: 30,
       },
       registry(desk, programs),
       {
