@@ -39,12 +39,13 @@ add_executable(procpolis_unit_tests
     unit/syscalls_test.cpp
     unit/token_test.cpp
     unit/unique_fd_test.cpp
+    unit/units_test.cpp
     unit/view_test.cpp
     unit/world_test.cpp
     unit/xattrs_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
     procpolis::server_lib procpolis::sensor_lib procpolis::record procpolis::bpf
-    procpolis_test_support Catch2::Catch2WithMain)
+    procpolis_test_support Catch2::Catch2WithMain systemd)
 target_compile_definitions(procpolis_unit_tests PRIVATE
     PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 

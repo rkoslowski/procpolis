@@ -1,0 +1,254 @@
+#include <procpolis/sources/units.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+#include <sys/socket.h>
+#include <systemd/sd-bus.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <thread>
+
+using procpolis::common::UniqueFd;
+using procpolis::sources::Bus;
+using procpolis::sources::FactList;
+using procpolis::sources::is_shown;
+using procpolis::sources::unit_facts;
+using procpolis::sources::UnitDetails;
+using procpolis::sources::UnitRow;
+
+namespace {
+
+UnitRow row(std::string name, std::string active, std::string sub = "running",
+            std::string load = "loaded") {
+    return {.name = std::move(name),
+            .description = "",
+            .load = std::move(load),
+            .active = std::move(active),
+            .sub = std::move(sub),
+            .job = "",
+            .object = "/"};
+}
+
+std::string text_of(const std::vector<procpolis::proto::FactEntry>& entries, std::string_view key) {
+    const auto found =
+        std::ranges::find_if(entries, [&](const auto& entry) { return entry.key == key; });
+    if (found == entries.end()) {
+        return "(none)";
+    }
+    return found->text.empty() ? "(number)" : found->text;
+}
+
+// A systemd of our own, on the other end of a socketpair: two units, one of which sends its
+// properties with types that systemd never uses.
+
+constexpr const char* kGood = "/org/freedesktop/systemd1/unit/web_2eservice";
+constexpr const char* kOdd = "/org/freedesktop/systemd1/unit/odd_2eservice";
+
+int list_units(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    return sd_bus_reply_method_return(call, "a(ssssssouso)", 2, "web.service", "The web server",
+                                      "loaded", "active", "running", "", kGood, 0U, "", "/",
+                                      "odd.service", "Odd", "loaded", "activating", "start", "",
+                                      kOdd, 7U, "start", "/org/freedesktop/systemd1/job/7");
+}
+
+int text(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/, const char* property,
+         sd_bus_message* reply, void* /*userdata*/, sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    return sd_bus_message_append(
+        reply, "s", name == "FragmentPath" ? "/usr/lib/systemd/system/web.service" : "");
+}
+
+int names(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/, const char* property,
+          sd_bus_message* reply, void* /*userdata*/, sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    if (name == "Requires") {
+        return sd_bus_message_append(reply, "as", 2, "network.target", "sysinit.target");
+    }
+    if (name == "BindsTo") {
+        return sd_bus_message_append(reply, "as", 1, "db.service");
+    }
+    if (name == "DropInPaths") {
+        return sd_bus_message_append(reply, "as", 1, "/etc/systemd/system/web.service.d/a.conf");
+    }
+    return sd_bus_message_append(reply, "as", 0);
+}
+
+int moment(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/, const char* property,
+           sd_bus_message* reply, void* /*userdata*/, sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    const std::uint64_t value = name == "ActiveEnterTimestamp"             ? 1'700'000'000'000'000
+                                : name == "InactiveExitTimestampMonotonic" ? 2'000'000
+                                                                           : 3'500'000;
+    return sd_bus_message_append(reply, "t", value);
+}
+
+int number(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+           const char* /*property*/, sd_bus_message* reply, void* /*userdata*/,
+           sd_bus_error* /*error*/) {
+    return sd_bus_message_append(reply, "u", 42U);
+}
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
+const sd_bus_vtable kManagerTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("ListUnits", "", "a(ssssssouso)", list_units, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kGoodTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("Id", "s", text, 0, 0),
+    SD_BUS_PROPERTY("FragmentPath", "s", text, 0, 0),
+    SD_BUS_PROPERTY("DropInPaths", "as", names, 0, 0),
+    SD_BUS_PROPERTY("Requires", "as", names, 0, 0),
+    SD_BUS_PROPERTY("BindsTo", "as", names, 0, 0),
+    SD_BUS_PROPERTY("ActiveEnterTimestamp", "t", moment, 0, 0),
+    SD_BUS_PROPERTY("InactiveExitTimestampMonotonic", "t", moment, 0, 0),
+    SD_BUS_PROPERTY("ActiveEnterTimestampMonotonic", "t", moment, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kOddTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("FragmentPath", "u", number, 0, 0),
+    SD_BUS_PROPERTY("Requires", "u", number, 0, 0),
+    SD_BUS_PROPERTY("ActiveEnterTimestamp", "s", text, 0, 0),
+    SD_BUS_PROPERTY("After", "as", names, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+// NOLINTEND(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
+
+/// Serves the fake systemd until it is stopped.
+class FakeSystemd {
+public:
+    FakeSystemd() {
+        int ends[2] = {-1, -1}; // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
+        REQUIRE(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) == 0);
+        client_ = UniqueFd{ends[0]};
+        server_ = std::jthread{[fd = UniqueFd{ends[1]}](const std::stop_token& stop) mutable {
+            serve(std::move(fd), stop);
+        }};
+    }
+
+    [[nodiscard]] UniqueFd client() { return std::move(client_); }
+
+private:
+    static void serve(UniqueFd fd, const std::stop_token& stop) {
+        sd_bus* bus = nullptr;
+        sd_id128_t id{};
+        if (sd_bus_new(&bus) < 0 || sd_bus_set_fd(bus, fd.get(), fd.get()) < 0) {
+            return;
+        }
+        (void)fd.release();
+        (void)sd_id128_randomize(&id);
+        (void)sd_bus_set_server(bus, 1, id);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/org/freedesktop/systemd1",
+                                       "org.freedesktop.systemd1.Manager", kManagerTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kGood, "org.freedesktop.systemd1.Unit",
+                                       kGoodTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kOdd, "org.freedesktop.systemd1.Unit",
+                                       kOddTable, nullptr);
+        if (sd_bus_start(bus) >= 0) {
+            while (!stop.stop_requested()) {
+                const int r = sd_bus_process(bus, nullptr);
+                if (r < 0) {
+                    break;
+                }
+                if (r == 0) {
+                    (void)sd_bus_wait(bus, 50'000);
+                }
+            }
+        }
+        sd_bus_flush_close_unref(bus);
+    }
+
+    UniqueFd client_;
+    std::jthread server_;
+};
+
+} // namespace
+
+TEST_CASE("Services and scopes that are there, and every unit that failed, are shown", "[units]") {
+    CHECK(is_shown(row("web.service", "active")));
+    CHECK(is_shown(row("session-2.scope", "active")));
+    CHECK(is_shown(row("web.service", "activating", "start")));
+    CHECK(is_shown(row("disk.mount", "failed", "failed")));
+    CHECK_FALSE(is_shown(row("web.service", "inactive", "dead")));
+    CHECK_FALSE(is_shown(row("gone.service", "active", "running", "not-found")));
+    CHECK_FALSE(is_shown(row("multi-user.target", "active", "active")));
+    CHECK_FALSE(is_shown(row("dev-sda.device", "active", "plugged")));
+}
+
+TEST_CASE("A unit's facts say its state, its files and what it depends on", "[units]") {
+    FactList facts;
+    unit_facts(row("web.service", "active"),
+               UnitDetails{.active_since = 1'700'000'000'000'000,
+                           .starting = 2'000'000,
+                           .started = 3'500'000,
+                           .defined_in = "/usr/lib/systemd/system/web.service",
+                           .generated_from = "",
+                           .changed_by = {"/etc/a.conf", "/etc/b.conf"},
+                           .needs = {"db.service"},
+                           .wants = {},
+                           .after = {"network.target", "db.service"},
+                           .wanted_by = {}},
+               facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "state") == "active");
+    CHECK(text_of(entries, "sub state") == "running");
+    CHECK(text_of(entries, "job") == "(none)");
+    CHECK(text_of(entries, "load") == "(none)");
+    CHECK(text_of(entries, "changed by") == "/etc/a.conf, /etc/b.conf");
+    CHECK(text_of(entries, "after") == "network.target, db.service");
+    CHECK(text_of(entries, "wants") == "(none)");
+    const auto took = std::ranges::find_if(
+        entries, [](const auto& entry) { return entry.key == "took to start"; });
+    REQUIRE(took != entries.end());
+    CHECK(took->number == 1.5);
+    CHECK(took->unit == procpolis::proto::FactUnit::Seconds);
+}
+
+TEST_CASE("A failed unit has no time since which it is active", "[units]") {
+    FactList facts;
+    UnitDetails details;
+    details.active_since = 1'000'000;
+    unit_facts(row("web.service", "failed", "failed"), details, facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "since") == "(none)");
+}
+
+TEST_CASE("Units and their details are read over the bus", "[units]") {
+    FakeSystemd systemd;
+    auto bus = Bus::over(systemd.client());
+    REQUIRE(bus.has_value());
+
+    const auto rows = bus->list_units();
+    REQUIRE(rows.has_value());
+    REQUIRE(rows->size() == 2);
+    CHECK((*rows)[0].name == "web.service");
+    CHECK((*rows)[0].description == "The web server");
+    CHECK((*rows)[0].job.empty());
+    CHECK((*rows)[0].object == kGood);
+    CHECK((*rows)[1].active == "activating");
+    CHECK((*rows)[1].job == "start");
+
+    const auto good = bus->unit_details(kGood);
+    REQUIRE(good.has_value());
+    CHECK(good->defined_in == "/usr/lib/systemd/system/web.service");
+    CHECK(good->needs ==
+          std::vector<std::string>{"network.target", "sysinit.target", "db.service"});
+    CHECK(good->changed_by == std::vector<std::string>{"/etc/systemd/system/web.service.d/a.conf"});
+    CHECK(good->active_since == 1'700'000'000'000'000);
+    CHECK(good->started - good->starting == 1'500'000);
+
+    // Properties of a type that systemd never uses are left out; the others are still read.
+    const auto odd = bus->unit_details(kOdd);
+    REQUIRE(odd.has_value());
+    CHECK(odd->defined_in.empty());
+    CHECK(odd->needs.empty());
+    CHECK(odd->active_since == 0);
+    CHECK(odd->after.empty());
+
+    CHECK_FALSE(bus->unit_details("/org/freedesktop/systemd1/unit/none").has_value());
+}

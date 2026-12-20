@@ -132,3 +132,52 @@ describe('sudo', () => {
     expect(only(groups, 'wheel').facts.map(({ group }) => group)).toContain('sudo');
   });
 });
+
+describe('units', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('control groups', {
+      '/': {},
+      '/system.slice': { memory: 2 ** 21 },
+      '/system.slice/web\\x2dserver.service': { memory: 2 ** 20 },
+      '/system.slice/db.service': { memory: 2 ** 20 },
+    }),
+    facts('units', {
+      'web\\x2dserver.service': {
+        description: 'The web server',
+        state: 'active',
+        'sub state': 'running',
+        after: 'network.target',
+      },
+      'db.service': { state: 'reloading', 'sub state': 'reload' },
+      'remount.service': { state: 'failed', 'sub state': 'failed' },
+      'setup.service': { state: 'active', 'sub state': 'exited' },
+    }),
+  ]);
+  const desk = new Desk(store);
+  const processes = new ProcessStore();
+  processes.apply([process(1, { cgroup: '/system.slice/web\\x2dserver.service' })], null, null);
+  const hall = townHall(desk, processes);
+  const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
+  const slice = only(part('Control groups')[0]?.inside, 'system.slice');
+
+  it('tells on the building of a group what systemd says about its unit', () => {
+    const web = only(slice.inside, 'web-server.service');
+    expect(web.about).toContain('The web server. It is running.');
+    expect(web.facts.map(({ key }) => key)).toContain('after');
+    expect(only(slice.inside, 'db.service').shade).toBe('info'); // changing
+  });
+
+  it('shows units without processes, the failed ones first and red', () => {
+    const without = part('Units without processes');
+    expect(without.map(({ name, shade }) => [name, shade])).toEqual([
+      ['remount.service', 'weak'],
+      ['setup.service', 'quiet'],
+    ]);
+    expect(without[1]?.about).toContain('did its work');
+  });
+
+  it('leaves no fact of a unit unsorted', () => {
+    expect(desk.rest().filter(({ group }) => group === 'units')).toEqual([]);
+  });
+});

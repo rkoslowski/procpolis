@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 125 | Works end to end |
-| Open | 59 | In one of the tracks R3 to R7, before M6 |
+| Done | 130 | Works end to end |
+| Open | 54 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 20 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,20 +130,20 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 4, open 11, out 3)
+## systemd, services and boot (done 9, open 6, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Units | R3 | Place |  | Services and scopes are the town hall buildings (their control groups), then with the facts of systemd over D-Bus; targets, mounts and devices get none |
-| Unit states | R3 | Look |  | Failed units red, starting ones blinking |
-| Dependency graph | R3 | Detail |  | Needs, wanted by, starts after, clickable; no graph drawn |
+| Units | R3 | Place | yes | Services and scopes are the town hall buildings (their control groups), with the facts of systemd over the system bus (ADR 0030); units without processes (failed, or done at boot) get a section of their own; targets, mounts, devices and stopped units get none |
+| Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
+| Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
 | Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
 | Timers | R3 | Place |  | The timetable in the town hall, with Scheduled jobs and the clock |
-| User instance | R3 | Place |  | What the control groups show; the user bus can be reached by neither the sensor nor the server |
+| User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
 | Service sandboxing | R3 | Detail |  | Inspector and safety check |
 | Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
-| Drop-ins and generators | R3 | Detail |  | Moved from Out (ADR 0028): where a unit is defined and what changes it, `/usr` or `/etc` |
+| Drop-ins and generators | R3 | Detail | yes | Moved from Out (ADR 0028): "defined in" (the unit file), "changed by" (drop-ins), "generated from" (a generator's input, such as `/etc/fstab`) |
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |

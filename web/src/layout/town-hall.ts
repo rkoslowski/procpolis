@@ -3,6 +3,7 @@ import { peopleByGroup, unitName } from '../store/groups';
 import { lockedFiles } from '../store/locks';
 import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
 import { groupName, USER_KINDS, userKind } from '../store/rights';
+import { describeUnitState, UNITS, unitMark, unitState } from '../store/units';
 import { formatPeople, formatSize } from '../ui/format';
 import { memoryShare } from './people';
 import { registry, type Registered } from './registry';
@@ -14,7 +15,7 @@ import { building, clamp, logarithmic, type Building, type Desk, type Quarter } 
 const GROUPS = 'control groups';
 
 /** What the ending of a unit says about it. */
-const UNITS: ReadonlyMap<string, string> = new Map([
+const KINDS: ReadonlyMap<string, string> = new Map([
   ['service', 'A service: programs that systemd starts and watches.'],
   [
     'scope',
@@ -24,8 +25,21 @@ const UNITS: ReadonlyMap<string, string> = new Map([
 ]);
 
 const aboutUnit = (name: string): string =>
-  UNITS.get(name.slice(name.lastIndexOf('.') + 1)) ??
+  KINDS.get(name.slice(name.lastIndexOf('.') + 1)) ??
   'A group that a program made for its own processes.';
+
+/** The last part of a path, as systemd names the unit: with \x2d where unitName() has a '-'. */
+const unitId = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** What systemd says about a unit: its description, then its state. */
+function aboutState(desk: Desk, id: string): string[] {
+  const state = unitState(desk.store, id);
+  const description = desk.store.text(UNITS, id, 'description');
+  return [
+    ...(description === null ? [] : [`${description}.`]),
+    ...(state === null ? [] : [describeUnitState(state)]),
+  ];
+}
 
 /** The tree of control groups. Groups without others inside become buildings, the rest plates. */
 function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
@@ -44,23 +58,53 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
     const memory = desk.number(GROUPS, path, 'memory');
     const load = store.rate(GROUPS, path, 'processor time');
     const name = path === '/' ? 'The whole system' : unitName(path);
+    const state = unitState(store, unitId(path));
+    const mark = state === null ? null : unitMark(state);
     return building({
       id: `${GROUPS}/${path}`,
       name,
       height: 0.04 + 0.96 * memoryShare(memory),
-      shade: people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0)),
+      shade: mark ?? (people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0))),
       summary: [
         formatPeople(people.length),
         ...(memory > 0 ? [formatSize(memory)] : []),
         ...(load === null ? [] : [`${(load * 100).toFixed(load < 0.1 ? 1 : 0)}% of a processor`]),
       ].join(', '),
-      about: path === '/' ? 'The group that all others are in.' : aboutUnit(name),
-      facts: desk.take(GROUPS, path),
+      about:
+        path === '/'
+          ? 'The group that all others are in.'
+          : [aboutUnit(name), ...aboutState(desk, unitId(path))].join(' '),
+      facts: [...desk.take(GROUPS, path), ...desk.take(UNITS, unitId(path))],
       people,
       ...(inside.length > 0 ? { inside } : {}),
     });
   };
   return store.items(GROUPS).length > 0 ? [build('/')] : [];
+}
+
+/** Units that systemd told about but that have no control group now: failed, or done. */
+function unitsWithout(desk: Desk): Building[] {
+  const { store } = desk;
+  const groups = new Set(store.items(GROUPS).map(unitId));
+  return store
+    .items(UNITS)
+    .filter((id) => !groups.has(id))
+    .map((id) => ({ id, state: unitState(store, id) }))
+    .sort((a, b) => Number(b.state?.active === 'failed') - Number(a.state?.active === 'failed'))
+    .map(({ id, state }) => {
+      const name = unitName(id);
+      return building({
+        id: `${UNITS}/${id}`,
+        name,
+        height: 0.1,
+        shade:
+          (state === null ? null : unitMark(state)) ??
+          (state?.sub === 'exited' ? 'quiet' : 'plain'),
+        summary: state === null ? '' : `${state.active} (${state.sub})`,
+        about: [aboutUnit(name), ...aboutState(desk, id)].join(' '),
+        facts: desk.take(UNITS, id),
+      });
+    });
 }
 
 const ABOUT_USERS: Readonly<Record<(typeof USER_KINDS)[number], string>> = {
@@ -206,6 +250,13 @@ export function townHall(
         summary: `${String(count)} groups`,
         buildings: groups,
         weight: 170,
+      },
+      {
+        name: 'Units without processes',
+        about:
+          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray.',
+        buildings: unitsWithout(desk),
+        weight: 30,
       },
       registry(desk, programs),
       {

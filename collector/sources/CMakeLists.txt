@@ -25,6 +25,7 @@ add_library(procpolis_sources
     src/processes.cpp
     src/syscalls.cpp
     src/system_root.cpp
+    src/units.cpp
     src/user_facts.cpp
     src/xattrs.cpp)
 add_library(procpolis::sources ALIAS procpolis_sources)
@@ -32,5 +33,5 @@ add_library(procpolis::sources ALIAS procpolis_sources)
 target_include_directories(procpolis_sources PUBLIC include)
 target_link_libraries(procpolis_sources
     PUBLIC procpolis::options procpolis::model procpolis::common Boost::headers Threads::Threads
-    PRIVATE procpolis::bpf)
+    PRIVATE procpolis::bpf systemd)
 target_compile_definitions(procpolis_sources PUBLIC BOOST_ASIO_NO_DEPRECATED)
