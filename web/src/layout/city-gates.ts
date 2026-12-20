@@ -2,6 +2,7 @@ import { formatSize } from '../ui/format';
 import { channelSections, type Channels } from './channels';
 import {
   building,
+  type GroupedFact,
   clamp,
   logarithmic,
   type Building,
@@ -10,9 +11,9 @@ import {
   type Shade,
 } from './quarter';
 
-// The network (ADR 0024): every interface is a gate of the city. Addresses, routes, rules and neighbors
-// stand behind them. Plain blocks until all data is there (ADR 0023). Pure TypeScript, no DOM and
-// no Three.js.
+// The network (ADR 0024): every interface is a gate of the city, with its addresses and routes as
+// facts (ADR 0028). Neighbors wait outside. Plain blocks until all data is there (ADR 0023). Pure
+// TypeScript, no DOM and no Three.js.
 
 /** Traffic that makes a gate as tall as it gets: 100 MB/s. */
 const BUSY = 1e8;
@@ -33,8 +34,67 @@ const traffic = (received: number | null, sent: number | null): string =>
     ? ''
     : `in ${formatSize(received)}/s, out ${formatSize(sent)}/s`;
 
+/**
+ * Addresses, routes and rules as one fact each, by the gate they belong to. Rules, and routes
+ * without an interface, belong to the main gate: the one with the default route.
+ */
+function gateFacts(desk: Desk): { byGate: Map<string, GroupedFact[]>; main: string | null } {
+  const { store } = desk;
+  const text = (group: string, item: string, key: string): string =>
+    store.text(group, item, key) ?? '';
+  const byGate = new Map<string, GroupedFact[]>();
+  const add = (gate: string, fact: GroupedFact) =>
+    byGate.set(gate, [...(byGate.get(gate) ?? []), fact]);
+  // One line that says it all, instead of the item's own facts.
+  const line = (group: string, item: string, key: string, value: string): GroupedFact | null => {
+    const [first] = desk.take(group, item);
+    return first === undefined ? null : { ...first, key, value, counter: false };
+  };
+  for (const item of store.items('addresses')) {
+    const scope = text('addresses', item, 'scope');
+    const fact = line('addresses', item, 'address', scope === '' ? item : `${item}, ${scope}`);
+    if (fact !== null) {
+      add(text('addresses', item, 'interface'), fact);
+    }
+  }
+  const main =
+    store
+      .items('routes')
+      .filter((item) => item.includes('default'))
+      .map((item) => text('routes', item, 'interface'))
+      .find((gate) => gate !== '') ?? null;
+  const orphans: GroupedFact[] = [];
+  for (const item of store.items('routes')) {
+    const gate = text('routes', item, 'interface');
+    const gateway = text('routes', item, 'gateway');
+    const fact = line('routes', item, 'route', gateway === '' ? item : `${item}, via ${gateway}`);
+    if (fact !== null && gate === '') {
+      orphans.push(fact);
+    } else if (fact !== null) {
+      add(gate, fact);
+    }
+  }
+  for (const item of store.items('routing rules')) {
+    const fact = line(
+      'routing rules',
+      item,
+      'rule',
+      `${item}: ${text('routing rules', item, 'action')}`,
+    );
+    if (fact !== null) {
+      orphans.push(fact);
+    }
+  }
+  const home = main ?? store.items('interfaces')[0] ?? null;
+  if (home !== null) {
+    orphans.forEach((fact) => add(home, fact));
+  }
+  return { byGate, main };
+}
+
 function interfaces(desk: Desk): { gates: Building[]; total: number } {
   const { store } = desk;
+  const { byGate, main } = gateFacts(desk);
   let total = 0;
   const gates = store.items('interfaces').map((item) => {
     const kind = store.text('interfaces', item, 'kind') ?? 'virtual';
@@ -47,16 +107,25 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
     // "unknown": the driver doesn't say, as for the loopback and VPNs. A switched-off one is "down".
     const isUp = state === 'up' || state === 'unknown';
     const shade: Shade = errors > 0 ? 'weak' : isUp ? 'good' : 'quiet';
+    const isMain = item === main;
     return building({
       id: `interfaces/${item}`,
       name: item,
       height: 0.08 + 0.92 * logarithmic(both, BUSY),
       shade,
-      summary: [isUp ? traffic(received, sent) : state, errors > 0 ? 'errors' : '']
+      summary: [
+        isMain ? 'main gate' : '',
+        isUp ? traffic(received, sent) : state,
+        errors > 0 ? 'errors' : '',
+      ]
         .filter((part) => part !== '')
         .join(', '),
-      about: `${ABOUT_KIND[kind] ?? `An interface of the kind “${kind}”.`} The taller, the more traffic.`,
-      facts: desk.take('interfaces', item),
+      about:
+        `${ABOUT_KIND[kind] ?? `An interface of the kind “${kind}”.`} The taller, the more traffic.` +
+        (isMain
+          ? ' The main gate: packets for everywhere else leave here (the default route).'
+          : ''),
+      facts: [...desk.take('interfaces', item), ...(byGate.get(item) ?? [])],
     });
   });
   return { gates, total };
@@ -95,34 +164,6 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
   const text = (group: string, item: string, key: string): string =>
     store.text(group, item, key) ?? '';
   const { gates, total } = interfaces(desk);
-  const addresses = blocks(
-    desk,
-    'addresses',
-    'An address of this computer. Others reach it there, and it sends from there.',
-    (item) => ({
-      height: text('addresses', item, 'scope') === 'global' ? 0.3 : 0.15,
-      summary: `on ${text('addresses', item, 'interface')}`,
-    }),
-  );
-  const routes = blocks(
-    desk,
-    'routes',
-    'Which way packets for these addresses take. The longest matching prefix wins; “default” matches everything.',
-    (item) => {
-      const gateway = text('routes', item, 'gateway');
-      return {
-        height: item.includes('default') ? 0.35 : 0.2,
-        shade: item.includes('default') ? 'info' : 'plain',
-        summary: gateway === '' ? 'directly' : `via ${gateway}`,
-      };
-    },
-  );
-  const rules = blocks(
-    desk,
-    'routing rules',
-    'Which table of routes decides, tried in the order of their priority. Most computers have only the three standard ones.',
-    (item) => ({ summary: text('routing rules', item, 'action') }),
-  );
   const neighbors = blocks(
     desk,
     'neighbors',
@@ -140,13 +181,10 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
   return {
     name: 'City gates',
     about:
-      'The network: interfaces, the addresses of this computer, where packets go, and who is near.',
+      'The network: interfaces with the addresses of this computer and where packets go, and who is near.',
     summary: gates.length === 0 ? '' : `${formatSize(total)}/s`,
     sections: [
       { name: 'Interfaces', buildings: gates, weight: Math.max(gates.length, 3) },
-      { name: 'Addresses', buildings: addresses },
-      { name: 'Routes', buildings: routes },
-      { name: 'Routing rules', buildings: rules },
       { name: 'Neighbors', buildings: neighbors },
       ...(channels === undefined ? [] : channelSections(channels)),
     ],

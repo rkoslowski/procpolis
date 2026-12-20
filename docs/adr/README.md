@@ -20,7 +20,7 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0013](0013-live-filesystem-source.md) | Live filesystem source: one thread, events as hints | Accepted |
 | [0014](0014-recordings.md) | Recordings: the stream of a client, written to a file | Accepted |
 | [0015](0015-facts.md) | Facts: what isn't a file travels in groups | Accepted |
-| [0016](0016-every-fact-has-a-place.md) | Every fact has a place in the city | Accepted |
+| [0016](0016-every-fact-has-a-place.md) | Every fact has a place in the city | Superseded by 0028 |
 | [0017](0017-processes.md) | Processes: entities that are read again and again | Accepted |
 | [0018](0018-sensor-link.md) | The sensor talks, the server only listens | Accepted, amends 0002 |
 | [0019](0019-the-view-of-pid-1.md) | The privileged sensor looks with the eyes of PID 1 | Accepted |
@@ -32,5 +32,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0025](0025-sockets-and-pipes.md) | Sockets are entities; who holds them and the pipes comes from the processes | Accepted |
 | [0026](0026-file-labels-and-attributes.md) | File labels are interned and sent as a dictionary; ACLs and attribute names as sparse tables | Accepted |
 | [0027](0027-audit-log.md) | The sensor reads a copy of the audit log, with CAP_AUDIT_READ as its only new right | Accepted |
+| [0028](0028-fewer-stronger-rows.md) | Fewer, stronger rows: a row stays if it teaches and fits | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

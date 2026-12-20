@@ -52,13 +52,18 @@ describe('city gates', () => {
     expect(only(section(store, 'Interfaces'), 'eth0').shade).toBe('weak');
   });
 
-  it('puts addresses, routes, rules and neighbors behind the gates', () => {
+  it('gives each gate its addresses and routes, and the main gate the rules; neighbors wait outside', () => {
     const store = new FactStore();
     store.apply([
-      facts('addresses', { '192.0.2.7/24': { interface: 'eth0', scope: 'global' } }),
+      links(0, 0n),
+      facts('addresses', {
+        '192.0.2.7/24': { interface: 'eth0', scope: 'global' },
+        '127.0.0.1/8': { interface: 'lo', scope: 'host' },
+      }),
       facts('routes', {
-        'main: default on eth0, metric 100': { gateway: '192.0.2.1' },
+        'main: default on eth0, metric 100': { interface: 'eth0', gateway: '192.0.2.1' },
         'main: 192.0.2.0/24 on eth0': { interface: 'eth0' },
+        'main: unreachable 198.51.100.0/24': { kind: 'unreachable' },
       }),
       facts('routing rules', { 'IPv4, priority 0': { action: 'look up local' } }),
       facts('neighbors', {
@@ -66,11 +71,22 @@ describe('city gates', () => {
         '192.0.2.9': { state: 'failed' },
       }),
     ]);
-    expect(only(section(store, 'Addresses'), '192.0.2.7/24').summary).toBe('on eth0');
-    const routes = section(store, 'Routes');
-    expect(only(routes, 'main: default on eth0, metric 100').summary).toBe('via 192.0.2.1');
-    expect(only(routes, 'main: 192.0.2.0/24 on eth0').summary).toBe('directly');
-    expect(only(section(store, 'Routing rules'), 'IPv4, priority 0').summary).toBe('look up local');
+    const quarter = cityGates(new Desk(store));
+    expect(quarter.sections.map(({ name }) => name)).toEqual(['Interfaces', 'Neighbors']);
+    const lines = (gate: string) =>
+      only(section(store, 'Interfaces'), gate).facts.flatMap(({ key, value }) =>
+        ['address', 'route', 'rule'].includes(key) ? [`${key}: ${String(value)}`] : [],
+      );
+    expect(lines('eth0')).toEqual([
+      'address: 192.0.2.7/24, global',
+      'route: main: default on eth0, metric 100, via 192.0.2.1',
+      'route: main: 192.0.2.0/24 on eth0',
+      'route: main: unreachable 198.51.100.0/24',
+      'rule: IPv4, priority 0: look up local',
+    ]);
+    expect(lines('lo')).toEqual(['address: 127.0.0.1/8, host']);
+    expect(only(section(store, 'Interfaces'), 'eth0').summary).toMatch(/^main gate/);
+    expect(only(section(store, 'Interfaces'), 'lo').summary).not.toMatch(/main gate/);
     const neighbors = section(store, 'Neighbors');
     expect(only(neighbors, '192.0.2.1').summary).toBe('reachable, a router');
     expect(only(neighbors, '192.0.2.9').shade).toBe('weak');

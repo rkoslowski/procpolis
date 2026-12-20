@@ -1,8 +1,8 @@
 # 16. Every fact has a place in the city
 
 - Date: 2026-12-16
-- Status: Accepted. Extends [ADR 0008](0008-frontend-and-layout.md). Amended by
-  [ADR 0023](0023-plain-until-the-data-is-there.md): processes have no shape of their own for now
+- Status: Superseded by [ADR 0028](0028-fewer-stronger-rows.md): a row stays only if it teaches and fits. Extended
+  [ADR 0008](0008-frontend-and-layout.md); amended by [ADR 0023](0023-plain-until-the-data-is-there.md)
 
 ## Context
 
