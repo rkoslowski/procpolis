@@ -24,6 +24,12 @@ export interface Container {
   readonly privileged: boolean;
   /** Namespaces of its own; null if its files couldn't be read. */
   readonly own: readonly string[] | null;
+  /** Namespaces of another container that it joins, as in a pod. */
+  readonly joined: readonly string[];
+  /** "pasta", "slirp4netns", "bridge", "none", "the host's" or "another container's"; '' unknown. */
+  readonly network: string;
+  /** What pasta forwards from the host: "tcp 8080:80". */
+  readonly ports: string;
   /** The host user that "root" inside is; null without a user namespace, where root is root. */
   readonly rootIs: number | null;
   readonly seccomp: boolean;
@@ -63,6 +69,9 @@ export function containerById(store: FactStore, id: string): Container | null {
     user: store.number(CONTAINERS, id, 'user'),
     privileged: text('privileged') === 'yes',
     own: own === null ? null : own === 'none' ? [] : own.split(', '),
+    joined: text('joined namespaces') === '' ? [] : text('joined namespaces').split(', '),
+    network: text('network'),
+    ports: text('ports from the host'),
     rootIs: store.number(CONTAINERS, id, 'root is host user'),
     seccomp: text('seccomp') === 'yes',
     hostFolders: parseFolders(text('host folders')),
@@ -114,17 +123,42 @@ export function reachOf(container: Container, home: string | null): Reach {
     }
   }
   if (container.own !== null) {
-    if (!container.own.includes('network')) {
-      shares.push('it uses the host’s network');
+    const { own, joined } = container;
+    if (!own.includes('network')) {
+      shares.push(
+        joined.includes('network')
+          ? 'it shares its network with another container, as in a pod'
+          : 'it uses the host’s network',
+      );
     }
-    if (!container.own.includes('pid')) {
-      shares.push('it sees every process of the host');
+    if (!own.includes('pid')) {
+      shares.push(
+        joined.includes('pid')
+          ? 'it sees the processes of another container'
+          : 'it sees every process of the host',
+      );
     }
     if (!container.seccomp && !container.privileged) {
       shares.push('no seccomp filter limits its system calls');
     }
   }
   return { escapes, shares };
+}
+
+/** How a container reaches the network, in a sentence; '' if unknown. */
+export function describeNetwork({ network, ports }: Container): string {
+  const forwarded = ports === '' ? '' : ` Ports from the host: ${ports}.`;
+  switch (network) {
+    case 'pasta':
+    case 'slirp4netns':
+      return `Its network: ${network}, a program of the person who started it, carries its traffic, so it reaches what they reach and nothing on the host sees it as a machine of its own.${forwarded}`;
+    case 'bridge':
+      return 'Its network: a namespace of its own, joined to the host by a virtual cable and a bridge that Podman made (look for podman0 in the City gates).';
+    case 'none':
+      return 'It has no network.';
+    default:
+      return '';
+  }
 }
 
 export const KIND_NAMES: Readonly<Record<string, string>> = {

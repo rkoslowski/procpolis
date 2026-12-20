@@ -21,7 +21,13 @@ storage (`--root`, `--runroot`, `--storage-driver`). The fact reader "containers
 - the bundle's `config.json` (the OCI runtime spec): privileged or not, namespaces of its own, the user mapping, the
   number of capabilities, seccomp, the SELinux label, and the host folders it binds in (without `/dev`, `/proc`, `/sys`
   and Podman's own files). Distrobox shows itself by binding `distrobox-init`, toolbox by `toolbox init-container`.
-- the storage's `containers.json`, for the name of the image.
+- the storage's `containers.json` (and `volatile-containers.json`, for containers started with `--rm`), for the name of
+  the image.
+
+A namespace with a path in `config.json` is not the host's: Podman makes the network namespace of a rootless container
+itself (`/run/user/1000/netns/...`) and names it. Only a path in `/proc` joins another process's namespace (a pod).
+pasta and slirp4netns name the same path on their command line, which tells how the container reaches the network and
+which ports pasta forwards from the host.
 
 **Only files of the conmon's owner are read** (`SystemRoot::read_owned`: a regular file, not a symlink in the last place,
 owned by the process's real user, at most 1 MiB). Anyone can start a process called conmon with any arguments. Without

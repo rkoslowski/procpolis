@@ -55,9 +55,14 @@ struct ContainerConfig {
     ContainerKind kind{ContainerKind::Container};
     /// podman run --privileged: all rights, all devices, no filters.
     bool privileged{};
-    /// Namespaces it has for itself ("network", "pid", ...). What is missing it shares with the
-    /// host.
+    /// Namespaces it has for itself ("network", "pid", ...): made by the runtime, or by Podman and
+    /// named by a path. What is in neither list it shares with the host.
     std::vector<std::string> own_namespaces;
+    /// Namespaces of another process that it joins (a path in /proc), as the containers of a pod
+    /// do.
+    std::vector<std::string> joined_namespaces;
+    /// Where Podman made its network namespace; empty if the runtime makes it, or there is none.
+    std::string network_path;
     /// Which host user "root" inside is. None: no user namespace, so root is root.
     std::optional<std::uint32_t> root_is;
     std::size_t rights{};
@@ -73,6 +78,21 @@ struct ContainerConfig {
 /// `podman` folders (storage and runroot) are Podman's own, not the host's.
 [[nodiscard]] std::optional<ContainerConfig>
 parse_container_config(std::string_view json, std::span<const std::string_view> podman);
+
+/// A program that connects a container's network namespace to the host's: pasta or slirp4netns.
+struct NetworkHelper {
+    std::string tool;
+    /// Arguments that are paths: one of them names the namespace it serves. At most 16.
+    std::vector<std::string> paths;
+    /// Ports it forwards from the host, "tcp 8080:80, udp 53".
+    std::string ports;
+
+    bool operator==(const NetworkHelper&) const = default;
+};
+
+/// Nothing if `comm` is neither pasta (also pasta.avx2) nor slirp4netns.
+[[nodiscard]] std::optional<NetworkHelper> parse_network_helper(std::string_view comm,
+                                                                std::string_view cmdline);
 
 /// The image each container was made from, by ID, from containers.json.
 struct ContainerImage {

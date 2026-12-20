@@ -66,11 +66,22 @@ std::string joined(const std::vector<std::string>& list) {
 
 void read_containers(const SystemRoot& root, FactList& facts) {
     std::set<std::string, std::less<>> seen;
-    std::map<std::string, std::vector<ContainerImage>, std::less<>> images; // by containers.json
+    std::map<std::string, std::vector<ContainerImage>, std::less<>> images; // by storage folder
+    std::vector<std::string> conmons;
+    std::vector<NetworkHelper> helpers;
     for (const std::string& pid : root.folders("proc")) {
-        if (!to_number(pid) || root.read_word(std::format("proc/{}/comm", pid)) != "conmon") {
+        if (!to_number(pid)) {
             continue;
         }
+        const auto comm = root.read_word(std::format("proc/{}/comm", pid));
+        if (comm == "conmon") {
+            conmons.push_back(pid);
+        } else if (auto helper = parse_network_helper(
+                       comm, root.read(std::format("proc/{}/cmdline", pid)).value_or(""))) {
+            helpers.push_back(std::move(*helper));
+        }
+    }
+    for (const std::string& pid : conmons) {
         const auto conmon =
             parse_conmon(root.read(std::format("proc/{}/cmdline", pid)).value_or(""));
         const auto owner = owner_of(root, pid);
@@ -93,13 +104,21 @@ void read_containers(const SystemRoot& root, FactList& facts) {
             continue;
         }
         if (conmon->storage.starts_with('/')) {
-            const auto list = std::format("{}/{}-containers/containers.json",
-                                          conmon->storage.substr(1), conmon->driver);
-            if (!images.contains(list)) {
-                images[list] = parse_container_images(
-                    root.read_owned(list, *owner, kMaxContainerFile).value_or(""));
+            const auto folder =
+                std::format("{}/{}-containers", conmon->storage.substr(1), conmon->driver);
+            if (!images.contains(folder)) {
+                // Containers started with --rm are listed apart, in volatile-containers.json.
+                auto& known = images[folder];
+                for (const std::string_view list :
+                     {"containers.json", "volatile-containers.json"}) {
+                    auto more =
+                        parse_container_images(root.read_owned(std::format("{}/{}", folder, list),
+                                                               *owner, kMaxContainerFile)
+                                                   .value_or(""));
+                    known.insert(known.end(), more.begin(), more.end());
+                }
             }
-            const auto& known = images[list];
+            const auto& known = images[folder];
             const auto found = std::ranges::find(known, id, &ContainerImage::id);
             if (found != known.end()) {
                 facts.text(id, "image", found->image);
@@ -109,6 +128,27 @@ void read_containers(const SystemRoot& root, FactList& facts) {
         facts.text(id, "privileged", config->privileged ? "yes" : "no");
         const auto own = joined(config->own_namespaces);
         facts.text(id, "own namespaces", own.empty() ? "none" : own);
+        facts.text(id, "joined namespaces", joined(config->joined_namespaces));
+        const auto& spaces = config->own_namespaces;
+        if (std::ranges::find(spaces, "network") != spaces.end()) {
+            // pasta and slirp4netns name the namespace they serve on their command line.
+            const auto helper = std::ranges::find_if(helpers, [&](const NetworkHelper& each) {
+                return !config->network_path.empty() &&
+                       std::ranges::find(each.paths, config->network_path) != each.paths.end();
+            });
+            facts.text(id, "network",
+                       helper != helpers.end()        ? helper->tool
+                       : config->network_path.empty() ? "none"
+                                                      : "bridge");
+            if (helper != helpers.end()) {
+                facts.text(id, "ports from the host", helper->ports);
+            }
+        } else {
+            const auto& joins = config->joined_namespaces;
+            facts.text(id, "network",
+                       std::ranges::find(joins, "network") != joins.end() ? "another container's"
+                                                                          : "the host's");
+        }
         if (config->root_is) {
             facts.number(id, "root is host user", *config->root_is);
         }

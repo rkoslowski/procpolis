@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <format>
 #include <ranges>
 #include <set>
 #include <span>
@@ -178,14 +179,26 @@ std::optional<ContainerConfig> parse_container_config(std::string_view text,
         }
     }
     std::set<std::string, std::less<>> own;
+    std::set<std::string, std::less<>> joined;
     for (const json::value& space : array_of(member(kernel, "namespaces"))) {
-        // With a path it joins one that exists, usually the host's.
-        if (const auto type = text_of(member(&space, "type"));
-            !type.empty() && member(&space, "path") == nullptr && own.size() < 16) {
+        const auto type = text_of(member(&space, "type"));
+        const auto path = text_of(member(&space, "path"));
+        if (type.empty() || own.size() + joined.size() >= 16) {
+            continue;
+        }
+        // A path joins a namespace that exists. In /proc it is another process's; elsewhere
+        // (/run/user/1000/netns/...) Podman made it for this container.
+        if (path.starts_with("/proc/")) {
+            joined.emplace(type);
+        } else {
             own.emplace(type);
+            if (type == "network" && !path.empty()) {
+                config.network_path = std::string{path.substr(0, kMaxName)};
+            }
         }
     }
     config.own_namespaces.assign(own.begin(), own.end());
+    config.joined_namespaces.assign(joined.begin(), joined.end());
     for (const json::value& mapping : array_of(member(kernel, "uidMappings"))) {
         const auto inside = number_of(member(&mapping, "containerID"));
         const auto outside = number_of(member(&mapping, "hostID"));
@@ -199,6 +212,35 @@ std::optional<ContainerConfig> parse_container_config(std::string_view text,
     config.seccomp = member(kernel, "seccomp") != nullptr;
     config.selinux_label = text_of(member(process, "selinuxLabel")).substr(0, kMaxName);
     return config;
+}
+
+std::optional<NetworkHelper> parse_network_helper(std::string_view comm, std::string_view cmdline) {
+    constexpr std::size_t kMaxPaths = 16;
+    constexpr std::size_t kMaxPorts = 512;
+    NetworkHelper helper;
+    if (comm == "pasta" || comm.starts_with("pasta.")) {
+        helper.tool = "pasta";
+    } else if (comm == "slirp4netns") {
+        helper.tool = "slirp4netns";
+    } else {
+        return std::nullopt;
+    }
+    std::string_view last;
+    while (!cmdline.empty()) {
+        const auto arg = take_until(cmdline, std::string_view{"\0", 1});
+        if (arg.starts_with('/') && helper.paths.size() < kMaxPaths) {
+            helper.paths.emplace_back(arg.substr(0, kMaxName));
+        }
+        // pasta: -t/--tcp-ports and -u/--udp-ports, "none" or what is forwarded.
+        const bool tcp = last == "-t" || last == "--tcp-ports";
+        if ((tcp || last == "-u" || last == "--udp-ports") && arg != "none" &&
+            helper.ports.size() < kMaxPorts) {
+            helper.ports += std::format("{}{} {}", helper.ports.empty() ? "" : ", ",
+                                        tcp ? "tcp" : "udp", arg.substr(0, kMaxName));
+        }
+        last = arg;
+    }
+    return helper;
 }
 
 std::vector<ContainerImage> parse_container_images(std::string_view text) {

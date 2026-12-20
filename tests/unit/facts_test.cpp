@@ -393,8 +393,11 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
     system.write("store/abc/config.json",
                  R"({"annotations": {"io.podman.annotations.privileged": "TRUE"},
                      "mounts": [{"type": "bind", "source": "/srv", "destination": "/srv"}],
-                     "linux": {"namespaces": [{"type": "pid"}, {"type": "network"}]}})");
-    system.write("store/overlay-containers/containers.json",
+                     "linux": {"namespaces": [{"type": "pid"},
+                                              {"type": "network", "path": "/run/netns/n1"}]}})");
+    system.write("store/overlay-containers/containers.json", "[]");
+    // Started with --rm: listed apart.
+    system.write("store/overlay-containers/volatile-containers.json",
                  R"([{"id": "abc", "metadata": "{\"image-name\":\"demo:1\"}"}])");
     conmon("10", "abc", me, "/store/abc");
     conmon("11", "abc", me, "/store/abc");     // podman exec: the same container once more
@@ -402,12 +405,15 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
     system.link("store/link/config.json", "../abc/config.json");
     conmon("13", "ghi", me, "/store/link"); // a symlink in the last place
     system.write("proc/14/comm", "bash\n");
+    system.write("proc/15/comm", "pasta.avx2\n");
+    system.write("proc/15/cmdline", "pasta\0-t\08080:80\0--netns\0/run/netns/n1\0"sv);
     CHECK(system.read("containers") ==
           Lines{"abc|name|web", "abc|user|" + me, "abc|image|demo:1", "abc|kind|container",
-                "abc|privileged|yes", "abc|own namespaces|network, pid", "abc|rights|0",
-                "abc|seccomp|no", "abc|SELinux|none", "abc|host folders|/srv → /srv\n",
-                "def|name|web", "def|user|4242", "def|kind|container", "ghi|name|web",
-                "ghi|user|" + me, "ghi|kind|container"});
+                "abc|privileged|yes", "abc|own namespaces|network, pid", "abc|network|pasta",
+                "abc|ports from the host|tcp 8080:80", "abc|rights|0", "abc|seccomp|no",
+                "abc|SELinux|none", "abc|host folders|/srv → /srv\n", "def|name|web",
+                "def|user|4242", "def|kind|container", "ghi|name|web", "ghi|user|" + me,
+                "ghi|kind|container"});
 }
 
 TEST_CASE("Flatpak apps are found in their scope, through their own view of the files") {

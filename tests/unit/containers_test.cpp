@@ -74,6 +74,8 @@ TEST_CASE("parse_container_config tells what a container can reach") {
               .kind = ContainerKind::Distrobox,
               .privileged = true,
               .own_namespaces = {"mount", "user", "uts"},
+              .joined_namespaces = {"network"},
+              .network_path = "",
               .root_is = 1,
               .rights = 3,
               .seccomp = false,
@@ -90,12 +92,15 @@ TEST_CASE("parse_container_config tells what a container can reach") {
         R"({"process": {"args": ["/usr/bin/toolbox", "--log-level", "debug", "init-container"],
                         "selinuxLabel": "system_u:system_r:container_t:s0"},
             "linux": {"seccomp": {"defaultAction": "SCMP_ACT_ERRNO"},
-                      "namespaces": [{"type": "pid"}, {"type": "pid"}, {"type": "network"}]}})",
+                      "namespaces": [{"type": "pid"}, {"type": "pid"},
+                                     {"type": "network", "path": "/run/user/1000/netns/netns-1"}]}})",
         kPodman);
     // No user namespace: root inside is root.
     CHECK(toolbox == ContainerConfig{.kind = ContainerKind::Toolbox,
                                      .privileged = false,
                                      .own_namespaces = {"network", "pid"},
+                                     .joined_namespaces = {},
+                                     .network_path = "/run/user/1000/netns/netns-1",
                                      .root_is = std::nullopt,
                                      .rights = 0,
                                      .seccomp = true,
@@ -125,6 +130,26 @@ TEST_CASE("parse_container_config survives broken and hostile files") {
     many += "{}]}";
     CHECK(parse_container_config(many, kPodman).value_or(ContainerConfig{}).host_folders.size() ==
           64);
+}
+
+TEST_CASE("parse_network_helper finds the namespace pasta serves, and its ports") {
+    CHECK(
+        parse_network_helper(
+            "pasta.avx2",
+            "/usr/bin/pasta\0--config-net\0-t\08080:80\0-u\0none\0--netns\0/run/user/1000/netns/netns-1\0"sv) ==
+        NetworkHelper{.tool = "pasta",
+                      .paths = {"/usr/bin/pasta", "/run/user/1000/netns/netns-1"},
+                      .ports = "tcp 8080:80"});
+    CHECK(parse_network_helper("slirp4netns", "slirp4netns\0--netns-type=path\0/run/n\0tap0\0"sv) ==
+          NetworkHelper{.tool = "slirp4netns", .paths = {"/run/n"}, .ports = ""});
+    CHECK_FALSE(parse_network_helper("bash", "/run/n"sv));
+    std::string many{"pasta"};
+    for (int i = 0; i < 100; ++i) {
+        many += "\0/p\0-t\0"sv;
+        many += std::string(300, '1');
+    }
+    const auto capped = parse_network_helper("pasta", many);
+    CHECK((capped && capped->paths.size() == 16 && capped->ports.size() < 1024));
 }
 
 TEST_CASE("parse_container_images reads the image of each container") {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   containerById,
+  describeNetwork,
   containerOf,
   containers,
   homeFolderOf,
@@ -22,6 +23,9 @@ const box: Container = {
   user: 1000,
   privileged: false,
   own: ['cgroup', 'ipc', 'mount', 'network', 'pid', 'user', 'uts'],
+  joined: [],
+  network: 'pasta',
+  ports: '',
   rootIs: 1,
   seccomp: true,
   hostFolders: [],
@@ -72,6 +76,9 @@ it('turns the facts into containers', () => {
     user: 1000,
     privileged: true,
     own: ['mount', 'user'],
+    joined: [],
+    network: '',
+    ports: '',
     rootIs: 1,
     seccomp: false,
     hostFolders: [{ source: '/home/demo', destination: '/home/demo', readOnly: false }],
@@ -79,6 +86,26 @@ it('turns the facts into containers', () => {
   expect(containers(store).map(({ own }) => own)).toEqual([['mount', 'user'], null]);
   expect(homeFolderOf(store, 1000)).toBe('/home/demo');
   expect(homeFolderOf(store, 7)).toBeNull();
+});
+
+it('says how a container reaches the network', () => {
+  expect(describeNetwork({ ...box, ports: 'tcp 8080:80' })).toContain(
+    'pasta, a program of the person',
+  );
+  expect(describeNetwork({ ...box, ports: 'tcp 8080:80' })).toContain(
+    'Ports from the host: tcp 8080:80.',
+  );
+  expect(describeNetwork({ ...box, network: 'bridge' })).toContain('podman0');
+  expect(describeNetwork({ ...box, network: 'none' })).toBe('It has no network.');
+  expect(describeNetwork({ ...box, network: 'the host’s' })).toBe(''); // said with what it shares
+});
+
+it('knows a pod from the host', () => {
+  const pod = { ...box, own: ['mount', 'user'], joined: ['network', 'pid'] };
+  expect(reachOf(pod, null).shares).toEqual([
+    'it shares its network with another container, as in a pod',
+    'it sees the processes of another container',
+  ]);
 });
 
 describe('what a container can reach', () => {

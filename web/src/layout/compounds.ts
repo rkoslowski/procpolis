@@ -3,6 +3,7 @@ import {
   containers,
   CONTAINERS,
   homeFolderOf,
+  describeNetwork,
   KIND_NAMES,
   reachOf,
   type Container,
@@ -55,7 +56,8 @@ function compound(desk: Desk, container: Container, people: readonly number[]): 
     height: heightOf(people),
     shade,
     summary: `${kind}${container.image === '' ? '' : ` from ${container.image}`}, ${formatPeople(people.length)}`,
-    about: (ABOUT[container.kind] ?? '') + about,
+    about:
+      [ABOUT[container.kind] ?? '', describeNetwork(container)].filter(Boolean).join(' ') + about,
     // One folder per line on the wire, where no path has a line break; the inspector shows breaks as
     // escapes, so here they become commas.
     facts: desk
