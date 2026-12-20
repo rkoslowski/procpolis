@@ -89,6 +89,28 @@ int number(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
     return sd_bus_message_append(reply, "u", 42U);
 }
 
+int lock_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+               const char* property, sd_bus_message* reply, void* /*userdata*/,
+               sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    if (name == "User" || name == "ProtectSystem" || name == "DevicePolicy") {
+        return sd_bus_message_append(reply, "s",
+                                     name == "User"            ? "web"
+                                     : name == "ProtectSystem" ? "strict"
+                                                               : "closed");
+    }
+    if (name == "NoNewPrivileges") {
+        return sd_bus_message_append(reply, "b", 1);
+    }
+    if (name == "CapabilityBoundingSet") {
+        return sd_bus_message_append(reply, "t", std::uint64_t{0b101} << 10);
+    }
+    if (name == "SystemCallFilter") {
+        return sd_bus_message_append(reply, "(bas)", 1, 1, "@system-service");
+    }
+    return sd_bus_message_append(reply, "a(ss)", 1, "/dev/dri", "rw");
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
 const sd_bus_vtable kManagerTable[] = {
     SD_BUS_VTABLE_START(0),
@@ -106,6 +128,18 @@ const sd_bus_vtable kGoodTable[] = {
     SD_BUS_PROPERTY("ActiveEnterTimestamp", "t", moment, 0, 0),
     SD_BUS_PROPERTY("InactiveExitTimestampMonotonic", "t", moment, 0, 0),
     SD_BUS_PROPERTY("ActiveEnterTimestampMonotonic", "t", moment, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kServiceTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("User", "s", lock_value, 0, 0),
+    SD_BUS_PROPERTY("NoNewPrivileges", "b", lock_value, 0, 0),
+    SD_BUS_PROPERTY("ProtectSystem", "s", lock_value, 0, 0),
+    SD_BUS_PROPERTY("CapabilityBoundingSet", "t", lock_value, 0, 0),
+    SD_BUS_PROPERTY("SystemCallFilter", "(bas)", lock_value, 0, 0),
+    SD_BUS_PROPERTY("DevicePolicy", "s", lock_value, 0, 0),
+    SD_BUS_PROPERTY("DeviceAllow", "a(ss)", lock_value, 0, 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -147,6 +181,8 @@ private:
                                        "org.freedesktop.systemd1.Manager", kManagerTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kGood, "org.freedesktop.systemd1.Unit",
                                        kGoodTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kGood, "org.freedesktop.systemd1.Service",
+                                       kServiceTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kOdd, "org.freedesktop.systemd1.Unit",
                                        kOddTable, nullptr);
         if (sd_bus_start(bus) >= 0) {
@@ -192,7 +228,8 @@ TEST_CASE("A unit's facts say its state, its files and what it depends on", "[un
                            .needs = {"db.service"},
                            .wants = {},
                            .after = {"network.target", "db.service"},
-                           .wanted_by = {}},
+                           .wanted_by = {},
+                           .lock = {}},
                facts);
     const auto entries = std::move(facts).take();
     CHECK(text_of(entries, "state") == "active");
@@ -251,4 +288,44 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(odd->after.empty());
 
     CHECK_FALSE(bus->unit_details("/org/freedesktop/systemd1/unit/none").has_value());
+
+    const auto lock = bus->service_lock(kGood);
+    REQUIRE(lock.has_value());
+    CHECK(lock->user == "web");
+    CHECK(lock->no_new_privileges);
+    CHECK(lock->protect_system == "strict");
+    CHECK(lock->rights == std::uint64_t{0b101} << 10);
+    CHECK(lock->system_calls.allowed);
+    CHECK(lock->system_calls.names == std::vector<std::string>{"@system-service"});
+    REQUIRE(lock->devices.size() == 1);
+    CHECK(lock->devices[0].device == "/dev/dri");
+    CHECK(lock->devices[0].access == "rw");
+    CHECK_FALSE(lock->private_tmp); // not sent: as systemd's default
+    CHECK(lock->namespaces == ~std::uint64_t{0});
+}
+
+TEST_CASE("A service's lock says who it runs as and which protections are on", "[units]") {
+    FactList facts;
+    procpolis::sources::lock_facts("web.service", {}, facts);
+    auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "runs as") == "root");
+    CHECK(text_of(entries, "protected") == "(none)");
+    CHECK(text_of(entries, "unprotected").starts_with("not root, no new privileges, fewer rights"));
+    CHECK(text_of(entries, "devices") == "all");
+
+    procpolis::sources::ServiceLock lock;
+    lock.dynamic_user = true;
+    lock.private_devices = true;
+    lock.devices = {{.device = "/dev/dri", .access = "rw"}};
+    lock.rights = 0b11;
+    lock.namespaces = 0;
+    lock.system_calls = {.allowed = true, .names = {"@system-service"}};
+    FactList more;
+    procpolis::sources::lock_facts("web.service", lock, more);
+    entries = std::move(more).take();
+    CHECK(text_of(entries, "runs as") == "a user made up for it");
+    CHECK(text_of(entries, "protected") ==
+          "not root, fewer rights, only some devices, no new namespaces, system calls filtered");
+    CHECK(text_of(entries, "rights").starts_with("2 of "));
+    CHECK(text_of(entries, "devices") == "the basic ones (null, zero, random, tty), /dev/dri (rw)");
 }

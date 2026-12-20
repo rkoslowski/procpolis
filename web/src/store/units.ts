@@ -55,3 +55,55 @@ export function describeUnitState({ active, sub, job }: UnitState): string {
   }
   return sub === 'running' ? 'It is running.' : `It is ${active} (${sub}).`;
 }
+
+/** The unit of the service that a control group belongs to: the deepest part ending in .service. */
+export function serviceOf(cgroup: string): string | null {
+  const parts = cgroup.split('/').filter((part) => part.endsWith('.service'));
+  return parts.at(-1) ?? null;
+}
+
+export interface Lock {
+  readonly service: string;
+  readonly on: readonly string[];
+  readonly off: readonly string[];
+}
+
+const list = (text: string | null): string[] =>
+  text === null || text === '' ? [] : text.split(', ');
+
+/** Which of systemd's protections are on for the service of a control group, if known. */
+export function lockOf(store: FactStore, cgroup: string): Lock | null {
+  const service = serviceOf(cgroup);
+  if (service === null || store.text(UNITS, service, 'runs as') === null) {
+    return null;
+  }
+  return {
+    service,
+    on: list(store.text(UNITS, service, 'protected')),
+    off: list(store.text(UNITS, service, 'unprotected')),
+  };
+}
+
+export const LOCK_LEVELS = [
+  'Well locked in',
+  'Partly locked in',
+  'Hardly locked in',
+  'Not a service of the system',
+] as const;
+
+/** An index into LOCK_LEVELS: well with two thirds of the protections, partly with one third. */
+export function lockLevel(lock: Lock | null): number {
+  if (lock === null) {
+    return 3;
+  }
+  const share = lock.on.length / Math.max(1, lock.on.length + lock.off.length);
+  return share >= 2 / 3 ? 0 : share >= 1 / 3 ? 1 : 2;
+}
+
+/** One sentence for the safety check. */
+export function describeLock(lock: Lock): string {
+  const all = lock.on.length + lock.off.length;
+  return `systemd locks in its service ${lock.service} with ${String(lock.on.length)} of ${String(all)} protections${
+    lock.off.length > 0 && lock.off.length <= 5 ? `; not: ${lock.off.join(', ')}` : ''
+  }.`;
+}

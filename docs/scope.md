@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 130 | Works end to end |
-| Open | 54 | In one of the tracks R3 to R7, before M6 |
+| Done | 133 | Works end to end |
+| Open | 51 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 20 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 17 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 9, open 6, out 3)
+## systemd, services and boot (done 11, open 4, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -141,8 +141,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
 | Timers | R3 | Place |  | The timetable in the town hall, with Scheduled jobs and the clock |
 | User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
-| Service sandboxing | R3 | Detail |  | Inspector and safety check |
-| Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
+| Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
+| Security exposure score | R3 | Look | yes | "Group by: Locked in by systemd" for the inhabitants (lenses color files, ADR 0028): well, partly, hardly, by the share of protections on. Each counts the same, not with the weights of `systemd-analyze security` |
 | Drop-ins and generators | R3 | Detail | yes | Moved from Out (ADR 0028): "defined in" (the unit file), "changed by" (drop-ins), "generated from" (a generator's input, such as `/etc/fstab`) |
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
@@ -153,7 +153,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
 
-## cgroups and resource control (done 7, open 3, out 1)
+## cgroups and resource control (done 8, open 2, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -166,7 +166,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Pressure (PSI) | M3 ride | Detail | yes | Inspector |
 | cpuset | R3 | Detail |  | Only when a group may not use every core |
 | Freezer | R3 | Look |  | A frozen group looks iced (`cgroup.events`) |
-| Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
+| Device access | R3 | Detail | yes | On the unit: "devices" from `DevicePolicy=` and `DeviceAllow=` of systemd, not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
 ## Namespaces and containers (done 11, open 0, out 0)

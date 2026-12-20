@@ -150,3 +150,24 @@ it('worries about whoever reads a keyboard, unless it is the desktop', () => {
   expect(reads('/usr/bin/gnome-shell', [3, 4]).standing).toBe(Standing.Ordinary);
   expect(reads('/opt/gnome-shell', [3]).standing).toBe(Standing.Weak); // only the name
 });
+
+it('counts the protections of systemd as a limit, and names them', () => {
+  const store = system('permissive');
+  const protections = 'a, b, c, d, e, f, g, h';
+  store.apply([
+    facts('units', {
+      'web.service': { 'runs as': 'root', protected: protections, unprotected: 'i' },
+      'open.service': { 'runs as': 'root', unprotected: protections },
+    }),
+  ]);
+  const inService = (unit: string) =>
+    checkProcess(
+      process(1, { exe: '/usr/bin/x', rights: rootRights(), cgroup: `/system.slice/${unit}` }),
+      store,
+    );
+  const locked = inService('web.service');
+  expect(locked.standing).toBe(Standing.Powerful);
+  expect(locked.reasons.join(' ')).toContain('the protections of systemd');
+  expect(locked.reasons.join(' ')).toContain('8 of 9 protections; not: i.');
+  expect(inService('open.service').standing).toBe(Standing.Weak);
+});

@@ -47,6 +47,13 @@ unit's name as the item (ADR 0015). Targets, devices, mounts and stopped units a
 puts a unit's facts on the town hall building of its control group, whose name is the unit's name. Units without
 processes (failed, or done at boot) get a section of their own.
 
+**How a service is locked in** comes from the properties of its `Service` interface, read with the others: who it
+runs as, and 22 protections that `systemd-analyze security` also looks at (no new privileges, a read-only system, its
+own `/tmp`, filtered system calls, fewer rights, ...), each on or off, plus its rights and the devices it may open. The
+sensor names them; the browser judges: well locked in with two thirds of them on, partly with a third. Each counts the
+same. `systemd-analyze` weighs them, but its weights live in its source and change between versions; a share is
+something a reader can check by counting. The safety check counts a well locked-in service as a limit on root.
+
 ## Consequences
 
 - The sensor links libsystemd (dynamically: it is part of the host, like libbpf). Only the sensor and the tests link

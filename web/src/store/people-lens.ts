@@ -3,6 +3,7 @@ import { DISK_USES, diskUse, LIFE_STATES, lifeState } from './life';
 import { checkProcess, STANDINGS } from './process-check';
 import type { Process, ProcessStore } from './processes';
 import { USER_KINDS, userKind } from './rights';
+import { LOCK_LEVELS, lockLevel, lockOf } from './units';
 
 /** A question about every inhabitant, with a few possible answers. */
 export interface PeopleLens {
@@ -33,6 +34,11 @@ export const peopleLenses = (facts: FactStore, processes: ProcessStore): PeopleL
     label: 'Disk use',
     categories: DISK_USES,
     categoryOf: (process) => diskUse(process, processes),
+  },
+  {
+    label: 'Locked in by systemd',
+    categories: LOCK_LEVELS,
+    categoryOf: ({ cgroup }) => lockLevel(lockOf(facts, cgroup)),
   },
 ];
 

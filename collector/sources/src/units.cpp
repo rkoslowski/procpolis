@@ -3,10 +3,13 @@
 
 #include "repeat.hpp"
 
+#include <linux/capability.h>
 #include <systemd/sd-bus.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -27,6 +30,7 @@ constexpr const char* kSystemd = "org.freedesktop.systemd1";
 constexpr const char* kManagerPath = "/org/freedesktop/systemd1";
 constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
 constexpr const char* kUnit = "org.freedesktop.systemd1.Unit";
+constexpr const char* kService = "org.freedesktop.systemd1.Service";
 constexpr const char* kProperties = "org.freedesktop.DBus.Properties";
 
 /// Details older than this are read again, so a changed unit file shows without a change of state.
@@ -54,27 +58,17 @@ struct BusError {
     ~BusError() { sd_bus_error_free(&error); }
 };
 
-/// Where a property goes in UnitDetails, by its type on the bus.
-using Field = std::variant<std::string UnitDetails::*, std::vector<std::string> UnitDetails::*,
-                           std::uint64_t UnitDetails::*>;
-
-constexpr std::array<std::pair<std::string_view, Field>, 12> kFields{{
-    {"ActiveEnterTimestamp", &UnitDetails::active_since},
-    {"InactiveExitTimestampMonotonic", &UnitDetails::starting},
-    {"ActiveEnterTimestampMonotonic", &UnitDetails::started},
-    {"FragmentPath", &UnitDetails::defined_in},
-    {"SourcePath", &UnitDetails::generated_from},
-    {"DropInPaths", &UnitDetails::changed_by},
-    {"Requires", &UnitDetails::needs},
-    {"BindsTo", &UnitDetails::needs},
-    {"Wants", &UnitDetails::wants},
-    {"After", &UnitDetails::after},
-    {"WantedBy", &UnitDetails::wanted_by},
-    {"RequiredBy", &UnitDetails::wanted_by},
-}};
+/// Calls each step until one fails, as sd-bus says by a negative errno. Returns what the last
+/// step that ran returned.
+template <typename... Steps>
+int in_order(Steps... steps) {
+    int r = 0;
+    (void)(... && ((r = steps()) >= 0));
+    return r;
+}
 
 /// Reads one string. Returns what sd-bus returns: 0 at the end of an array.
-int read_string(sd_bus_message* message, std::string& into) {
+int read_value(sd_bus_message* message, std::string& into) {
     const char* text = nullptr;
     const int r = sd_bus_message_read_basic(message, 's', static_cast<void*>(&text));
     if (r > 0) {
@@ -83,54 +77,193 @@ int read_string(sd_bus_message* message, std::string& into) {
     return r;
 }
 
-/// Reads an array of strings, appending them.
-int read_strings(sd_bus_message* message, std::vector<std::string>& into) {
+int read_value(sd_bus_message* message, std::uint64_t& into) {
+    return sd_bus_message_read_basic(message, 't', &into);
+}
+
+int read_value(sd_bus_message* message, bool& into) {
+    int value = 0; // D-Bus booleans are four bytes
+    const int r = sd_bus_message_read_basic(message, 'b', &value);
+    if (r > 0) {
+        into = value != 0;
+    }
+    return r;
+}
+
+/// Appends, so that two properties can fill one list (Requires= and BindsTo=).
+int read_value(sd_bus_message* message, std::vector<std::string>& into) {
     int r = sd_bus_message_enter_container(message, 'a', "s");
     if (r < 0) {
         return r;
     }
     std::string text;
-    while ((r = read_string(message, text)) > 0) {
+    while ((r = read_value(message, text)) > 0) {
         into.push_back(std::move(text));
     }
     return r < 0 ? r : sd_bus_message_exit_container(message);
 }
 
-/// Reads the value of a variant into `field` if it has the type that the field needs; else skips
-/// it.
-int read_field(sd_bus_message* message, UnitDetails& details, const Field& field) {
-    const char* signature = std::visit(
-        [](auto member) -> const char* {
-            using Member = decltype(member);
-            if constexpr (std::is_same_v<Member, std::string UnitDetails::*>) {
-                return "s";
-            } else if constexpr (std::is_same_v<Member, std::uint64_t UnitDetails::*>) {
-                return "t";
-            } else {
-                return "as";
-            }
-        },
-        field);
-    if (sd_bus_message_verify_type(message, 'v', signature) <= 0) {
-        return sd_bus_message_skip(message, "v");
-    }
-    int r = sd_bus_message_enter_container(message, 'v', signature);
+int read_value(sd_bus_message* message, NameList& into) {
+    return in_order([&] { return sd_bus_message_enter_container(message, 'r', "bas"); },
+                    [&] { return read_value(message, into.allowed); },
+                    [&] { return read_value(message, into.names); },
+                    [&] { return sd_bus_message_exit_container(message); });
+}
+
+int read_value(sd_bus_message* message, std::vector<DeviceRule>& into) {
+    int r = sd_bus_message_enter_container(message, 'a', "(ss)");
     if (r < 0) {
         return r;
     }
-    std::visit(
-        [&](auto member) {
-            using Member = decltype(member);
-            if constexpr (std::is_same_v<Member, std::string UnitDetails::*>) {
-                r = read_string(message, details.*member);
-            } else if constexpr (std::is_same_v<Member, std::uint64_t UnitDetails::*>) {
-                r = sd_bus_message_read_basic(message, 't', &(details.*member));
-            } else {
-                r = read_strings(message, details.*member);
-            }
-        },
-        field);
+    while ((r = sd_bus_message_enter_container(message, 'r', "ss")) > 0) {
+        DeviceRule rule;
+        r = in_order([&] { return read_value(message, rule.device); },
+                     [&] { return read_value(message, rule.access); },
+                     [&] { return sd_bus_message_exit_container(message); });
+        if (r < 0) {
+            return r;
+        }
+        into.push_back(std::move(rule));
+    }
     return r < 0 ? r : sd_bus_message_exit_container(message);
+}
+
+/// The D-Bus type of what read_value reads into a T.
+template <typename T>
+constexpr const char* kSignature = nullptr;
+template <>
+constexpr const char* kSignature<std::string> = "s";
+template <>
+constexpr const char* kSignature<std::uint64_t> = "t";
+template <>
+constexpr const char* kSignature<bool> = "b";
+template <>
+constexpr const char* kSignature<std::vector<std::string>> = "as";
+template <>
+constexpr const char* kSignature<NameList> = "(bas)";
+template <>
+constexpr const char* kSignature<std::vector<DeviceRule>> = "a(ss)";
+
+template <typename>
+struct MemberOf;
+template <typename Class, typename Type>
+struct MemberOf<Type Class::*> {
+    using Of = Class;
+    using Is = Type;
+};
+
+/// A property, and where it goes in a struct of Details.
+template <typename Details>
+struct Property {
+    std::string_view name;
+    const char* signature = nullptr;
+    int (*read)(sd_bus_message*, Details&) = nullptr;
+};
+
+/// The property `name`, read into the member that `Member` points to, with its type from there.
+template <auto Member>
+constexpr Property<typename MemberOf<decltype(Member)>::Of> property(std::string_view name) {
+    using Details = MemberOf<decltype(Member)>::Of;
+    return {.name = name,
+            .signature = kSignature<typename MemberOf<decltype(Member)>::Is>,
+            .read = [](sd_bus_message* message, Details& details) {
+                return read_value(message, details.*Member);
+            }};
+}
+
+constexpr std::array kUnitProperties{
+    property<&UnitDetails::active_since>("ActiveEnterTimestamp"),
+    property<&UnitDetails::starting>("InactiveExitTimestampMonotonic"),
+    property<&UnitDetails::started>("ActiveEnterTimestampMonotonic"),
+    property<&UnitDetails::defined_in>("FragmentPath"),
+    property<&UnitDetails::generated_from>("SourcePath"),
+    property<&UnitDetails::changed_by>("DropInPaths"),
+    property<&UnitDetails::needs>("Requires"),
+    property<&UnitDetails::needs>("BindsTo"),
+    property<&UnitDetails::wants>("Wants"),
+    property<&UnitDetails::after>("After"),
+    property<&UnitDetails::wanted_by>("WantedBy"),
+    property<&UnitDetails::wanted_by>("RequiredBy"),
+};
+
+constexpr std::array kServiceProperties{
+    property<&ServiceLock::user>("User"),
+    property<&ServiceLock::dynamic_user>("DynamicUser"),
+    property<&ServiceLock::no_new_privileges>("NoNewPrivileges"),
+    property<&ServiceLock::protect_system>("ProtectSystem"),
+    property<&ServiceLock::protect_home>("ProtectHome"),
+    property<&ServiceLock::private_tmp>("PrivateTmp"),
+    property<&ServiceLock::private_devices>("PrivateDevices"),
+    property<&ServiceLock::private_network>("PrivateNetwork"),
+    property<&ServiceLock::private_users>("PrivateUsers"),
+    property<&ServiceLock::protect_kernel_tunables>("ProtectKernelTunables"),
+    property<&ServiceLock::protect_kernel_modules>("ProtectKernelModules"),
+    property<&ServiceLock::protect_kernel_logs>("ProtectKernelLogs"),
+    property<&ServiceLock::protect_control_groups>("ProtectControlGroups"),
+    property<&ServiceLock::protect_clock>("ProtectClock"),
+    property<&ServiceLock::protect_hostname>("ProtectHostname"),
+    property<&ServiceLock::namespaces>("RestrictNamespaces"),
+    property<&ServiceLock::restrict_realtime>("RestrictRealtime"),
+    property<&ServiceLock::restrict_suid_sgid>("RestrictSUIDSGID"),
+    property<&ServiceLock::lock_personality>("LockPersonality"),
+    property<&ServiceLock::memory_deny_write_execute>("MemoryDenyWriteExecute"),
+    property<&ServiceLock::rights>("CapabilityBoundingSet"),
+    property<&ServiceLock::system_calls>("SystemCallFilter"),
+    property<&ServiceLock::address_families>("RestrictAddressFamilies"),
+    property<&ServiceLock::device_policy>("DevicePolicy"),
+    property<&ServiceLock::devices>("DeviceAllow"),
+};
+
+/// Reads the value of the variant that `message` is at into `details`, if it has the type that
+/// `property` needs; skips it if not.
+template <typename Details>
+int read_property(sd_bus_message* message, Details& details, const Property<Details>& property) {
+    if (sd_bus_message_verify_type(message, 'v', property.signature) <= 0) {
+        return sd_bus_message_skip(message, "v");
+    }
+    return in_order(
+        [&] { return sd_bus_message_enter_container(message, 'v', property.signature); },
+        [&] { return property.read(message, details); },
+        [&] { return sd_bus_message_exit_container(message); });
+}
+
+/// Asks for all properties of one interface of an object, and keeps those in `properties`.
+template <typename Details, std::size_t N>
+std::expected<Details, std::error_code>
+get_all(sd_bus* bus, std::string_view object, const char* interface,
+        const std::array<Property<Details>, N>& properties) {
+    const std::string path{object};
+    BusError error;
+    sd_bus_message* raw = nullptr;
+    int r = sd_bus_call_method(bus, kSystemd, path.c_str(), kProperties, "GetAll", &error.error,
+                               &raw, "s", interface);
+    const Message reply{raw};
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    if (r = sd_bus_message_enter_container(raw, 'a', "{sv}"); r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    Details details;
+    while ((r = sd_bus_message_enter_container(raw, 'e', "sv")) > 0) {
+        std::string key;
+        if (r = read_value(raw, key); r < 0) {
+            return std::unexpected{bus_error(r)};
+        }
+        const auto* found = std::ranges::find(properties, key, &Property<Details>::name);
+        r = found == properties.end() ? sd_bus_message_skip(raw, "v")
+                                      : read_property(raw, details, *found);
+        if (r >= 0) {
+            r = sd_bus_message_exit_container(raw);
+        }
+        if (r < 0) {
+            return std::unexpected{bus_error(r)};
+        }
+    }
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    return details;
 }
 
 std::string joined(const std::vector<std::string>& parts) {
@@ -177,6 +310,66 @@ void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts)
     facts.text(name, "wants", joined(details.wants));
     facts.text(name, "after", joined(details.after));
     facts.text(name, "wanted by", joined(details.wanted_by));
+    if (details.lock) {
+        lock_facts(name, *details.lock, facts);
+    }
+}
+
+void lock_facts(std::string_view name, const ServiceLock& lock, FactList& facts) {
+    const auto set = [](std::string_view value) { return !value.empty() && value != "no"; };
+    constexpr std::uint64_t kAllRights = (std::uint64_t{1} << (CAP_LAST_CAP + 1)) - 1;
+    const int kept = std::popcount(lock.rights & kAllRights);
+    const bool limits_devices =
+        lock.private_devices || (set(lock.device_policy) && lock.device_policy != "auto");
+    // What `systemd-analyze security` weighs, without its weights: each counts the same here.
+    const std::array<std::pair<std::string_view, bool>, 22> protections{{
+        {"not root",
+         lock.dynamic_user || (set(lock.user) && lock.user != "root" && lock.user != "0")},
+        {"no new privileges", lock.no_new_privileges},
+        {"fewer rights", kept < std::popcount(kAllRights)},
+        {"system files read-only", set(lock.protect_system)},
+        {"home folders hidden", set(lock.protect_home)},
+        {"own /tmp", lock.private_tmp},
+        {"only some devices", limits_devices},
+        {"no network", lock.private_network},
+        {"own users", lock.private_users},
+        {"kernel settings read-only", lock.protect_kernel_tunables},
+        {"no kernel modules", lock.protect_kernel_modules},
+        {"no kernel log", lock.protect_kernel_logs},
+        {"control groups read-only", lock.protect_control_groups},
+        {"clock protected", lock.protect_clock},
+        {"host name protected", lock.protect_hostname},
+        {"no new namespaces", lock.namespaces != ~std::uint64_t{0}},
+        {"no real-time", lock.restrict_realtime},
+        {"no setuid files", lock.restrict_suid_sgid},
+        {"personality locked", lock.lock_personality},
+        {"no writable code", lock.memory_deny_write_execute},
+        {"system calls filtered", !lock.system_calls.names.empty()},
+        {"kinds of sockets limited", !lock.address_families.names.empty()},
+    }};
+    std::vector<std::string> on;
+    std::vector<std::string> off;
+    for (const auto& [protection, is_on] : protections) {
+        (is_on ? on : off).emplace_back(protection);
+    }
+    facts.text(name, "runs as",
+               lock.dynamic_user ? "a user made up for it"
+               : set(lock.user)  ? std::string_view{lock.user}
+                                 : "root");
+    facts.text(name, "protected", joined(on));
+    facts.text(name, "unprotected", joined(off));
+    facts.text(name, "rights", std::format("{} of {}", kept, std::popcount(kAllRights)));
+    std::vector<std::string> devices;
+    if (lock.private_devices || lock.device_policy == "closed") {
+        devices.emplace_back("the basic ones (null, zero, random, tty)");
+    }
+    for (const auto& [device, access] : lock.devices) {
+        devices.push_back(std::format("{} ({})", device, access));
+    }
+    facts.text(name, "devices",
+               !limits_devices   ? "all"
+               : devices.empty() ? "none"
+                                 : joined(devices));
 }
 
 std::expected<Bus, std::error_code> Bus::system() {
@@ -254,39 +447,11 @@ std::expected<std::vector<UnitRow>, std::error_code> Bus::list_units() const {
 }
 
 std::expected<UnitDetails, std::error_code> Bus::unit_details(std::string_view object) const {
-    const std::string path{object};
-    BusError error;
-    sd_bus_message* raw = nullptr;
-    int r = sd_bus_call_method(bus_, kSystemd, path.c_str(), kProperties, "GetAll", &error.error,
-                               &raw, "s", kUnit);
-    const Message reply{raw};
-    if (r < 0) {
-        return std::unexpected{bus_error(r)};
-    }
-    if (r = sd_bus_message_enter_container(raw, 'a', "{sv}"); r < 0) {
-        return std::unexpected{bus_error(r)};
-    }
-    UnitDetails details;
-    while ((r = sd_bus_message_enter_container(raw, 'e', "sv")) > 0) {
-        std::string key;
-        if (r = read_string(raw, key); r < 0) {
-            return std::unexpected{bus_error(r)};
-        }
-        const auto* field =
-            std::ranges::find(kFields, key, &std::pair<std::string_view, Field>::first);
-        r = field == kFields.end() ? sd_bus_message_skip(raw, "v")
-                                   : read_field(raw, details, field->second);
-        if (r >= 0) {
-            r = sd_bus_message_exit_container(raw);
-        }
-        if (r < 0) {
-            return std::unexpected{bus_error(r)};
-        }
-    }
-    if (r < 0) {
-        return std::unexpected{bus_error(r)};
-    }
-    return details;
+    return get_all(bus_, object, kUnit, kUnitProperties);
+}
+
+std::expected<ServiceLock, std::error_code> Bus::service_lock(std::string_view object) const {
+    return get_all(bus_, object, kService, kServiceProperties);
 }
 
 void Bus::drop_unasked() const {
@@ -350,12 +515,17 @@ void follow_units(std::chrono::milliseconds interval, const std::function<void(m
             }
             auto state = row.active + '/' + row.sub + '/' + row.job;
             auto old = known.find(row.name);
-            Known unit = old != known.end() && old->second.state == state &&
-                                 now - old->second.read < kDetailsAge
-                             ? std::move(old->second)
-                             : Known{.state = std::move(state),
-                                     .details = bus->unit_details(row.object).value_or({}),
-                                     .read = now};
+            const bool fresh = old != known.end() && old->second.state == state &&
+                               now - old->second.read < kDetailsAge;
+            Known unit = fresh ? std::move(old->second)
+                               : Known{.state = std::move(state),
+                                       .details = bus->unit_details(row.object).value_or({}),
+                                       .read = now};
+            if (!fresh && row.name.ends_with(".service")) {
+                if (auto lock = bus->service_lock(row.object)) {
+                    unit.details.lock = std::move(*lock);
+                }
+            }
             unit_facts(row, unit.details, facts);
             next.insert_or_assign(row.name, std::move(unit));
         }

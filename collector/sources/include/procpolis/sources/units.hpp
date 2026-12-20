@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -36,6 +37,52 @@ struct UnitRow {
     std::string object;
 };
 
+/// A list that either names what is allowed or what is forbidden, such as SystemCallFilter=.
+struct NameList {
+    bool allowed = false;
+    std::vector<std::string> names;
+};
+
+/// One line of DeviceAllow=: a device, and r, w and m for what may be done with it.
+struct DeviceRule {
+    std::string device;
+    std::string access;
+};
+
+/// How systemd locks in a service: the settings that `systemd-analyze security` looks at.
+struct ServiceLock {
+    std::string user;
+    bool dynamic_user = false;
+    bool no_new_privileges = false;
+    /// no, yes, full, strict
+    std::string protect_system;
+    /// no, yes, read-only, tmpfs
+    std::string protect_home;
+    bool private_tmp = false;
+    bool private_devices = false;
+    bool private_network = false;
+    bool private_users = false;
+    bool protect_kernel_tunables = false;
+    bool protect_kernel_modules = false;
+    bool protect_kernel_logs = false;
+    bool protect_control_groups = false;
+    bool protect_clock = false;
+    bool protect_hostname = false;
+    /// The kinds of namespaces it may still make, as clone flags; all bits when not restricted.
+    std::uint64_t namespaces = ~std::uint64_t{0};
+    bool restrict_realtime = false;
+    bool restrict_suid_sgid = false;
+    bool lock_personality = false;
+    bool memory_deny_write_execute = false;
+    /// The capabilities it may ever have.
+    std::uint64_t rights = ~std::uint64_t{0};
+    NameList system_calls;
+    NameList address_families;
+    /// auto, closed, strict
+    std::string device_policy;
+    std::vector<DeviceRule> devices;
+};
+
 /// What is read once for each unit, and again when its state changes.
 struct UnitDetails {
     /// When it last became active, microseconds since the Unix epoch.
@@ -52,6 +99,8 @@ struct UnitDetails {
     std::vector<std::string> wants;
     std::vector<std::string> after;
     std::vector<std::string> wanted_by;
+    /// Only for services.
+    std::optional<ServiceLock> lock;
 };
 
 /// Services and scopes that are there, and every unit that failed. Not the many targets, devices
@@ -60,6 +109,10 @@ struct UnitDetails {
 
 /// The facts about one unit, with its name as the item.
 void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts);
+
+/// How a service is locked in, as facts about it: who it runs as, which protections are on and
+/// which are off, how many rights it keeps, and which devices it may open.
+void lock_facts(std::string_view name, const ServiceLock& lock, FactList& facts);
 
 /// A connection to a message bus. Closed by its destructor.
 class Bus {
@@ -75,6 +128,9 @@ public:
     /// gives them are left out.
     [[nodiscard]] std::expected<UnitDetails, std::error_code>
     unit_details(std::string_view object) const;
+    /// How systemd locks in a service.
+    [[nodiscard]] std::expected<ServiceLock, std::error_code>
+    service_lock(std::string_view object) const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this
     /// connection, and sd-bus keeps such messages until they are processed.
     void drop_unasked() const;
