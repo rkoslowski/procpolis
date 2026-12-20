@@ -1,6 +1,7 @@
 #include "fs_ops.hpp"
 
 #include <procpolis/sources/capabilities.hpp>
+#include <procpolis/sources/programs.hpp>
 #include <procpolis/sources/xattrs.hpp>
 
 #include <dirent.h>
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <optional>
 #include <string_view>
 
 namespace procpolis::sources {
@@ -125,6 +127,22 @@ void read_extras(int dir_fd, const std::string& name, bool executable, proto::Fs
             meta.xattrs.append(attribute).push_back('\0');
         }
     }
+}
+
+/// The start of a file that may be a program. Not followed if it was swapped for a symlink, and a
+/// FIFO swapped in can't make the scan wait. Nothing if it can't be read.
+std::optional<proto::ProgramInfo> read_program(int dir_fd, const std::string& name) {
+    const UniqueFd fd{
+        ::openat(dir_fd, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)};
+    if (!fd) {
+        return std::nullopt;
+    }
+    std::array<char, kProgramHead> head; // NOLINT(*-member-init): filled by pread
+    const ssize_t length = ::pread(fd.get(), head.data(), head.size(), 0);
+    if (length < 0) {
+        return std::nullopt;
+    }
+    return parse_program({head.data(), static_cast<std::size_t>(length)}, name);
 }
 
 } // namespace
@@ -234,6 +252,9 @@ Result<Stat> read_stat(int dir_fd, const std::string& name) {
     }
     read_extras(dir_fd, name, S_ISREG(stx.stx_mode) && (stx.stx_mode & kAnyExecute) != 0,
                 result.meta);
+    if (is_program_candidate(stx.stx_mode, name)) {
+        result.meta.program = read_program(dir_fd, name);
+    }
     return result;
 }
 

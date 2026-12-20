@@ -4,11 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { AclEntry } from './generated/procpolis/proto/acl-entry.js';
 import { AclTag } from './generated/procpolis/proto/acl-tag.js';
 import { Body } from './generated/procpolis/proto/body.js';
+import { ContentKind } from './generated/procpolis/proto/content-kind.js';
 import { EntityKind } from './generated/procpolis/proto/entity-kind.js';
 import { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
 import { FileAcl } from './generated/procpolis/proto/file-acl.js';
 import { FileCapabilities } from './generated/procpolis/proto/file-capabilities.js';
+import { FileProgram } from './generated/procpolis/proto/file-program.js';
 import { FileXattrs } from './generated/procpolis/proto/file-xattrs.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
@@ -42,6 +44,7 @@ interface Columns {
   /** One ACL for the second entity, with one entry. */
   aclEntry?: [tag: number, permissions: number, id: number];
   xattrNames?: number[];
+  interpreter?: number[];
 }
 
 function finish(builder: Builder, body: Body, offset: number): Uint8Array {
@@ -91,6 +94,16 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
     columns.xattrNames
       ? FsCreates.createXattrsVector(b, [
           FileXattrs.createFileXattrs(b, 2, FileXattrs.createNamesVector(b, columns.xattrNames)),
+        ])
+      : 0,
+    columns.interpreter
+      ? FsCreates.createProgramsVector(b, [
+          FileProgram.createFileProgram(
+            b,
+            2,
+            ContentKind.Script,
+            FileProgram.createInterpreterVector(b, columns.interpreter),
+          ),
         ])
       : 0,
   );
@@ -168,6 +181,7 @@ describe('readServerMessage', () => {
         labelNames: bytesOf('bin_t'),
         aclEntry: [AclTag.User, 5, 1000],
         xattrNames: bytesOf('user.a\0user.b\0'),
+        interpreter: bytesOf('python3'),
       }),
     );
     if (message?.kind !== 'frame' || message.fsCreates === null) {
@@ -180,6 +194,10 @@ describe('readServerMessage', () => {
       defaults: [],
     });
     expect(message.fsCreates.xattrs.get(2)).toEqual(['user.a', 'user.b']);
+    expect(message.fsCreates.programs.get(2)).toEqual({
+      kind: ContentKind.Script,
+      interpreter: 'python3',
+    });
     // Older recordings have none of it.
     const old = readServerMessage(frameWith(twoEntities));
     expect(old?.kind === 'frame' && [...(old.fsCreates?.labels ?? [])]).toEqual([0, 0]);

@@ -128,6 +128,31 @@ table FileXattrs {
 /// columns. An ID the client knows already is replaced: a change carries the complete entity.
 /// All vectors have the same length n, except the offsets (n + 1), the bytes they point into, and
 /// `capabilities`.
+/// What a file that can be run is, from its first bytes (ADR 0028, track R1). Values are stable forever.
+enum ContentKind : ubyte {
+  /// None of the others: data, a text, or a script without "#!".
+  Other,
+  /// ELF with an interpreter (the dynamic loader) or of a fixed address: a program.
+  Program,
+  /// ELF that is loaded into programs: a shared library.
+  Library,
+  /// ELF of another kind, such as an object file.
+  OtherElf,
+  /// Starts with "#!": its interpreter runs it.
+  Script,
+}
+
+/// Only for regular files with an execute bit, and files named like a library (".so"). Every other
+/// file is left to its name: reading the start of 200,000 files would make the scan many times slower.
+table FileProgram {
+  /// The entity, which is in the same FsCreates.
+  id: uint;
+  kind: ContentKind;
+  /// Scripts: the last part of the interpreter's path, after "env" if that is used ("python3").
+  /// Raw bytes, at most 64.
+  interpreter: [ubyte];
+}
+
 table FsCreates {
   ids: [uint];
   /// ID of the parent directory; 0 for a root.
@@ -169,6 +194,7 @@ table FsCreates {
   /// Only for the few entities that have any.
   acls: [FileAcl];
   xattrs: [FileXattrs];
+  programs: [FileProgram];
 }
 
 /// How much of the filesystem is followed live.

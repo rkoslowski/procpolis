@@ -58,7 +58,8 @@ std::size_t encoded_size(const FsEntity& entity) {
            meta.label.text().size() + sizeof(std::uint32_t) +
            (meta.capabilities == Capabilities{} ? 0 : kCapabilitiesBytes) +
            (meta.acl.empty() ? 0 : kCapabilitiesBytes + acl) +
-           (meta.xattrs.empty() ? 0 : kCapabilitiesBytes + meta.xattrs.size());
+           (meta.xattrs.empty() ? 0 : kCapabilitiesBytes + meta.xattrs.size()) +
+           (meta.program ? kCapabilitiesBytes + meta.program->interpreter.size() : 0);
 }
 
 /// One Process table with the offsets and lengths of its texts, rounded up.
@@ -201,13 +202,21 @@ flatbuffers::Offset<FsCreates> create_entities(flatbuffers::FlatBufferBuilder& f
                 CreateFileXattrs(fbb, entity.id, create_bytes(fbb, entity.meta.xattrs)));
         }
     }
+    std::vector<flatbuffers::Offset<FileProgram>> programs;
+    for (const FsEntity& entity : entities) {
+        if (const auto& program = entity.meta.program) {
+            programs.push_back(CreateFileProgram(
+                fbb, entity.id, program->kind,
+                program->interpreter.empty() ? 0 : create_bytes(fbb, program->interpreter)));
+        }
+    }
     const bool any_label = !label_numbers.empty();
     const auto or_none = [](const auto& tables) { return tables.empty() ? nullptr : &tables; };
     return CreateFsCreatesDirect(
         fbb, &ids, &parents, &kinds, &sizes, &modes, &name_offsets, &names, &uids, &gids, &links,
         &mtimes, &allocated, &inodes, &attrs, &target_offsets, &targets, or_none(capabilities),
         any_label ? &labels : nullptr, any_label ? &label_offsets : nullptr,
-        any_label ? &label_names : nullptr, or_none(acls), or_none(xattrs));
+        any_label ? &label_names : nullptr, or_none(acls), or_none(xattrs), or_none(programs));
 }
 
 flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,

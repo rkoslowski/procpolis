@@ -63,6 +63,15 @@ struct Acl {
 
 /// What the kernel reports about an inode, in the types the wire uses. The scanner fills it, the
 /// model stores it and the encoder reads it, so a new field is added once.
+/// What a file that can be run is (schema: FileProgram).
+struct ProgramInfo {
+    ContentKind kind{ContentKind::Other};
+    /// Scripts only. Raw bytes.
+    std::string interpreter{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+
+    bool operator==(const ProgramInfo&) const = default;
+};
+
 struct FsMeta {
     EntityKind kind{EntityKind::Unknown};
     FsAttrs attrs{};
@@ -84,6 +93,8 @@ struct FsMeta {
     Acl acl{};
     /// Names of the extended attributes that no other field shows, each ending with a NUL byte.
     std::string xattrs{};
+    /// Only for what was looked at: see FileProgram.
+    std::optional<ProgramInfo> program{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const FsMeta&) const = default;

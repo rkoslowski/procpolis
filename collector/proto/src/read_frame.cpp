@@ -110,6 +110,15 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
             xattrs.insert_or_assign(attributes->id(), read_bytes(attributes->names()));
         }
     }
+    boost::unordered_flat_map<std::uint32_t, ProgramInfo> programs;
+    if (fs.programs() != nullptr) {
+        for (const FileProgram* program : *fs.programs()) {
+            programs.insert_or_assign(
+                program->id(),
+                ProgramInfo{.kind = program->kind(),
+                            .interpreter = std::string{read_bytes(program->interpreter())}});
+        }
+    }
     boost::unordered_flat_map<std::uint32_t, Capabilities> capabilities;
     if (fs.capabilities() != nullptr) {
         for (const FileCapabilities* granted : *fs.capabilities()) {
@@ -131,6 +140,7 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
         }
         const auto acl = acls.find(id);
         const auto names_of = xattrs.find(id);
+        const auto program = programs.find(id);
         entities.push_back(
             {.id = id,
              .parent = at(fs.parents(), i),
@@ -150,7 +160,9 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
                       .label = dictionary[label],
                       .acl = acl == acls.end() ? Acl{} : acl->second,
                       .xattrs = std::string{names_of == xattrs.end() ? std::string_view{}
-                                                                     : names_of->second}},
+                                                                     : names_of->second},
+                      .program = program == programs.end() ? std::nullopt
+                                                           : std::optional{program->second}},
              .name = names[i]});
     }
     return entities;

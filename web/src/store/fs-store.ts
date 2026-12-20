@@ -1,6 +1,7 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import type { FsColumns } from '../protocol/reader';
 import type { Capabilities } from './capabilities';
+import type { Program } from './content';
 import type { Acl } from './xattrs';
 
 const INITIAL_CAPACITY = 1024;
@@ -43,6 +44,8 @@ export class FsStore {
   readonly acls = new Map<number, Acl>();
   /** Names of the other extended attributes. Decoded like names. */
   readonly xattrs = new Map<number, readonly string[]>();
+  /** What files that can be run are: see store/content.ts. */
+  readonly programs = new Map<number, Program>();
 
   private labelIndex = new Map<string, number>();
   private readonly indexById = new Map<number, number>();
@@ -64,6 +67,7 @@ export class FsStore {
     this.capabilities.clear();
     this.acls.clear();
     this.xattrs.clear();
+    this.programs.clear();
     this.labelTexts = [''];
     this.labelIndex = new Map();
     this.indexById.clear();
@@ -139,6 +143,7 @@ export class FsStore {
       setOrDelete(this.capabilities, index, batch.capabilities.get(id));
       setOrDelete(this.acls, index, batch.acls.get(id));
       setOrDelete(this.xattrs, index, batch.xattrs.get(id));
+      setOrDelete(this.programs, index, batch.programs.get(id));
       this.labels[index] = this.labelNumber(batch.labelNames[(batch.labels[i] ?? 0) - 1] ?? '');
       this.touch(index);
     }
@@ -163,6 +168,7 @@ export class FsStore {
       this.capabilities.delete(index);
       this.acls.delete(index);
       this.xattrs.delete(index);
+      this.programs.delete(index);
       this.labels[index] = 0;
       this.freeRows.push(index);
       this.touch(index);

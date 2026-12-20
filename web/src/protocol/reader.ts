@@ -13,6 +13,7 @@ import type { ProcessStats } from './generated/procpolis/proto/process-stats.js'
 import type { Pulses as PulsesTable } from './generated/procpolis/proto/pulses.js';
 import type { Rights as RightsTable } from './generated/procpolis/proto/rights.js';
 import type { Capabilities } from '../store/capabilities';
+import type { Program } from '../store/content';
 import { isAclTag, type Acl, type AclEntry } from '../store/xattrs';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
@@ -92,6 +93,8 @@ export interface FsColumns {
   readonly acls: ReadonlyMap<number, Acl>;
   /** Names of the other extended attributes, by entity ID. Decoded like names. */
   readonly xattrs: ReadonlyMap<number, readonly string[]>;
+  /** What files that can be run are, by entity ID. Only for those that were looked at. */
+  readonly programs: ReadonlyMap<number, Program>;
 }
 
 /** How much of the filesystem is followed live. */
@@ -164,7 +167,12 @@ function areOffsets(offsets: Uint32Array, n: number, bytes: number): boolean {
 function readFsColumns(fs: FsCreates): FsColumns | null {
   const ids = fs.idsArray() ?? new Uint32Array(0);
   const n = ids.length;
-  if (fs.capabilitiesLength() > n || fs.aclsLength() > n || fs.xattrsLength() > n) {
+  if (
+    fs.capabilitiesLength() > n ||
+    fs.aclsLength() > n ||
+    fs.xattrsLength() > n ||
+    fs.programsLength() > n
+  ) {
     return null; // checked first, for the same reason as the number of mounts
   }
   const decoder = new TextDecoder('utf-8', { fatal: false });
@@ -180,6 +188,16 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     if (attributes !== null && names) {
       // Each name ends with a NUL byte, so the last piece is empty.
       xattrs.set(attributes.id(), decoder.decode(names).split('\0').slice(0, -1));
+    }
+  }
+  const programs = new Map<number, Program>();
+  for (let i = 0; i < fs.programsLength(); i++) {
+    const program = fs.programs(i);
+    if (program !== null) {
+      programs.set(program.id(), {
+        kind: program.kind(),
+        interpreter: decoder.decode(program.interpreterArray() ?? undefined),
+      });
     }
   }
   const capabilities = new Map<number, Capabilities>();
@@ -217,6 +235,7 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
     labelNames,
     acls,
     xattrs,
+    programs,
   };
   const perEntity = [
     columns.parents,

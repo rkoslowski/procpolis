@@ -3,6 +3,7 @@ import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
 import type { ProcessStore } from './processes';
+import { CONTENT_CATEGORIES, contentCategory } from './content';
 import { LABEL_CATEGORIES, labelCategory } from './xattrs';
 
 // A lens colors the city by one property. It sorts every entity into one of a few categories, or
@@ -29,15 +30,6 @@ export function isSparse(store: FsStore, row: number): boolean {
   const regular = fileType(store.modes[row] ?? 0) === FileType.Regular;
   return regular && (store.allocated[row] ?? 0) < (store.sizes[row] ?? 0);
 }
-
-const FILE_TYPES = [
-  FileType.Symlink,
-  FileType.Socket,
-  FileType.Pipe,
-  FileType.BlockDevice,
-  FileType.CharDevice,
-  FileType.Regular,
-];
 
 /** More rights than owner, group and others say, from the most to the least dangerous. */
 export const RIGHTS_CATEGORIES = [
@@ -80,17 +72,9 @@ export const LENSES: readonly Lens[] = [
     classify: rightsCategory,
   },
   {
-    label: 'File type',
-    categories: [
-      'symbolic link',
-      'socket',
-      'named pipe',
-      'block device',
-      'character device',
-      'regular file',
-    ],
-    classify: (store, row) =>
-      (FILE_TYPES as readonly number[]).indexOf(fileType(store.modes[row] ?? 0)),
+    label: 'What a file is',
+    categories: CONTENT_CATEGORIES,
+    classify: contentCategory,
   },
   {
     label: 'SELinux file labels',

@@ -240,6 +240,23 @@ TEST_CASE("scan gives all hard links of a file the same key") {
     CHECK(result.at("one").meta.links == 2);
 }
 
+TEST_CASE("scan reads the start of what can be run, and of libraries, but not of other files") {
+    const procpolis::test::TempDir dir;
+    write(dir / "tool", "#!/usr/bin/env python3\nprint()\n");
+    fs::permissions(dir / "tool", fs::perms{0755});
+    write(dir / "libfake.so.1", "not ELF at all");
+    write(dir / "notes.txt", "#!/bin/sh\n");
+    REQUIRE(::mkfifo((dir / "pipe").c_str(), 0700) ==
+            0); // an x bit, and nobody writes: never opened
+    const auto result = scan(dir.path());
+    CHECK(result.at("tool").meta.program ==
+          proto::ProgramInfo{.kind = proto::ContentKind::Script, .interpreter = "python3"});
+    CHECK(result.at("libfake.so.1").meta.program ==
+          proto::ProgramInfo{.kind = proto::ContentKind::Other, .interpreter = {}});
+    CHECK_FALSE(result.at("notes.txt").meta.program);
+    CHECK_FALSE(result.at("pipe").meta.program);
+}
+
 TEST_CASE("scan keeps names that are not text, and reports a FIFO") {
     const procpolis::test::TempDir dir;
     const std::string odd{"odd\n\xff\xfe"};
