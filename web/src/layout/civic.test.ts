@@ -72,6 +72,9 @@ const SYSTEM: readonly FactGroup[] = [
   facts('livepatches', { fix: { state: 'on' } }),
   facts('images', { 'a.0': { state: 'running', system: 'Bluefin', version: '44' } }),
   facts('boot entries', { 'ostree-1': { title: 'Bluefin 44' } }),
+  facts('boot', {
+    'this boot': { firmware: 20, loader: 6, kernel: 1, userspace: 27, 'in all': 54 },
+  }),
   facts('power', { BAT0: { charge: 80, status: 'Charging' }, AC: { online: 1 } }),
   {
     ...facts('sensors', {}),
@@ -184,6 +187,14 @@ describe('planQuarters', () => {
     expect(find(store, 'modules/evdi').shade).toBe('weak');
     expect(find(store, 'modules/ext4').shade).toBe('plain');
     expect(find(store, 'kernel/').about).toContain('a module from outside of the kernel');
+  });
+
+  it('tells on the running image how long this boot took', () => {
+    const image = find(storeWith(...SYSTEM), 'images/a.0');
+    expect(image.about).toContain(
+      'This boot took 54.0 s: 20.0 s firmware, 6.0 s loader, 1.0 s kernel',
+    );
+    expect(image.facts.some(({ group }) => group === 'boot')).toBe(true);
   });
 
   it('lists the eBPF programs that processes hold, by kind', () => {

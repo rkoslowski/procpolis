@@ -648,6 +648,24 @@ function citadel(
   };
 }
 
+const BOOT = 'this boot';
+const PHASES = ['firmware', 'loader', 'kernel', 'initrd', 'userspace'] as const;
+
+/** How long this boot took, phase by phase. */
+function describeBoot(store: FactStore): string {
+  const all = store.number('boot', BOOT, 'in all');
+  const phases = PHASES.flatMap((phase) => {
+    const seconds = store.number('boot', BOOT, phase);
+    return seconds === null ? [] : [`${seconds.toFixed(1)} s ${phase}`];
+  });
+  if (store.text('boot', BOOT, 'state') === 'still starting') {
+    return 'This boot is still starting.';
+  }
+  return all === null || phases.length === 0
+    ? ''
+    : `This boot took ${all.toFixed(1)} s: ${phases.join(', ')}. Firmware and loader ran before the kernel; userspace is systemd starting everything else.`;
+}
+
 function shipyard(desk: Desk): Quarter {
   const { store } = desk;
   const images = store.items('images').map((item) => {
@@ -659,10 +677,30 @@ function shipyard(desk: Desk): Quarter {
       height,
       shade,
       summary: state,
-      about: `A complete, read-only image of the system (everything below /usr). ${about}`,
-      facts: desk.take('images', item),
+      about: `A complete, read-only image of the system (everything below /usr). ${about}${
+        state === 'running' ? ` ${describeBoot(store)}` : ''
+      }`,
+      facts: [
+        ...desk.take('images', item),
+        ...(state === 'running' ? desk.take('boot', BOOT) : []),
+      ],
     });
   });
+  // Without images (not an image-based system), this boot stands on its own.
+  const boot = desk.take('boot', BOOT);
+  if (boot.length > 0) {
+    images.push(
+      building({
+        id: `boot/${BOOT}`,
+        name: 'This boot',
+        height: 0.5,
+        shade: 'good',
+        summary: '',
+        about: describeBoot(store),
+        facts: boot,
+      }),
+    );
+  }
   const entries = store.items('boot entries').map((item) =>
     building({
       id: `boot entries/${item}`,

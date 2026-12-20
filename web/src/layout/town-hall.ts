@@ -24,6 +24,10 @@ const KINDS: ReadonlyMap<string, string> = new Map([
   ],
   ['slice', 'A slice: the computer is divided between the groups in it.'],
   ['timer', 'A timer: at set times, systemd starts another unit.'],
+  [
+    'socket',
+    'A socket: systemd listens here, and starts a service when the first program connects.',
+  ],
 ]);
 
 const aboutUnit = (name: string): string =>
@@ -103,7 +107,12 @@ function unitsWithout(desk: Desk): Building[] {
     .filter((id) => !groups.has(id) && !id.endsWith('.timer'))
     .map((id) => ({ id, state: unitState(store, id) }))
     .sort((a, b) => Number(b.state?.active === 'failed') - Number(a.state?.active === 'failed'))
-    .map(({ id, state }) => {
+    .flatMap(({ id, state }) => {
+      // Sockets that the City gates showed have given their facts away there.
+      const facts = desk.take(UNITS, id);
+      if (facts.length === 0) {
+        return [];
+      }
       const name = unitName(id);
       return building({
         id: `${UNITS}/${id}`,
@@ -114,7 +123,7 @@ function unitsWithout(desk: Desk): Building[] {
           (state?.sub === 'exited' ? 'quiet' : 'plain'),
         summary: state === null ? '' : `${state.active} (${state.sub})`,
         about: [aboutUnit(name), ...aboutState(desk, id)].join(' '),
-        facts: desk.take(UNITS, id),
+        facts,
       });
     });
 }
@@ -341,7 +350,7 @@ export function townHall(
       {
         name: 'Units without processes',
         about:
-          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray.',
+          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray, and sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
         buildings: unitsWithout(desk),
         weight: 30,
       },

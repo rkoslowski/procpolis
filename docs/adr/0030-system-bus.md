@@ -71,4 +71,8 @@ files begin with "This is private data. Do not parse." The bus is its promise; t
   "waiting". Eight timers cost about 8 ms.
 - systemd's answers are about the whole system and contain no secrets. Unit descriptions and paths are untrusted text
   in the browser, like every name.
+- Socket units are shown too (2026-12-20): what they listen on (`Listen`, `a(ss)`) and what they start (`Triggers`),
+  read on a change of state like a service's lock. The browser puts them on the door or Unix socket they made. The
+  boot's phases come from the manager's monotonic timestamps (`FirmwareTimestampMonotonic`, ...), read each round until
+  `FinishTimestampMonotonic` is set and then never again, since a boot doesn't change once it is over.
 - firewalld, rpm-ostree and fwupd will be asked the same way, each with its own decision about what is sent.

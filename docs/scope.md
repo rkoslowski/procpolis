@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 140 | Works end to end |
-| Open | 44 | In one of the tracks R3 to R7, before M6 |
+| Done | 142 | Works end to end |
+| Open | 42 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 10 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 8 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 13, open 2, out 3)
+## systemd, services and boot (done 15, open 0, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
 | Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
-| Socket activation | R3 | Detail |  | On the door in the City gates: systemd holds it and starts a service on the first connection |
+| Socket activation | R3 | Detail | yes | On the door or Unix socket in the City gates, matched by port or path: "systemd holds it and starts X when the first program connects", or "handed it to X, which runs"; with the socket unit's facts (listens on, starts, one process per connection). Sockets that nobody holds open now are units without processes in the town hall |
 | Timers | R3 | Place | yes | The timetable in the town hall: one building per timer of the system, with what it starts, when (its OnCalendar= and the like), when it ran last and runs next, and whether it catches up missed times. Timers of the user's own manager are not on the system bus |
 | User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
 | Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
@@ -147,7 +147,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail | yes | On the building of the user: each session in words (a desktop on seat0, a terminal from another computer, its own systemd) and as facts (kind, class, seat, through which PAM service, since when, its first process). From logind over the system bus, not `/run/systemd/sessions`, whose files say "private data, do not parse" (ADR 0030) |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
-| Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
+| Boot timeline | R3 | Detail | yes | On the running image in the shipyard (a building of its own without images): firmware, loader, kernel, initrd, userspace and in all, from systemd's monotonic timestamps; "still starting" until systemd has finished. Each unit's own start time and how long it took come with its facts (since, took to start) |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
 | Secure Boot state | M2 ride | Look | yes | Citadel, the wall. Explained and judged, like all protections |
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |

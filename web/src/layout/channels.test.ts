@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { FactStore } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { SocketKind, SocketStore } from '../store/sockets';
-import { activity, process, socket } from '../store/testing';
+import { activity, facts, process, socket } from '../store/testing';
 import { channelSections } from './channels';
-import type { Building } from './quarter';
+import { Desk, type Building } from './quarter';
 
 const only = (buildings: readonly Building[] | undefined, name: string): Building => {
   const found = buildings?.find((building) => building.name === name);
@@ -43,8 +44,20 @@ describe('channels in the City gates', () => {
     ],
     null,
   );
+  const store = new FactStore();
+  store.apply([
+    facts('units', {
+      'sshd.socket': { state: 'active', 'listens on': 'Stream [::]:22', starts: 'sshd.service' },
+      'sshd.service': { state: 'inactive' },
+      'wayland.socket': { 'listens on': 'Stream /run/user/1000/wayland-0' },
+    }),
+  ]);
+  const desk = new Desk(store);
   const sections = new Map(
-    channelSections({ sockets, processes }).map((section) => [section.name, section.buildings]),
+    channelSections({ sockets, processes }, desk).map((section) => [
+      section.name,
+      section.buildings,
+    ]),
   );
 
   it('shows a door open to every network', () => {
@@ -52,6 +65,15 @@ describe('channels in the City gates', () => {
     expect(door.shade).toBe('weak');
     expect(door.summary).toBe('sshd, open to every network');
     expect(door.people).toEqual([1]);
+  });
+
+  it('says which socket systemd made, and takes its facts', () => {
+    const door = only(sections.get('Doors'), 'TCP 0.0.0.0:22');
+    expect(door.about).toContain('starts sshd.service when the first program connects');
+    expect(door.facts.some(({ item }) => item === 'sshd.socket')).toBe(true);
+    const display = only(sections.get('Local sockets'), '/run/user/1000/wayland-0');
+    expect(display.about).toContain('systemd made it for wayland.socket');
+    expect(desk.take('units', 'sshd.socket')).toEqual([]);
   });
 
   it('shows connections with what they carried', () => {

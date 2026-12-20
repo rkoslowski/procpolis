@@ -83,6 +83,33 @@ struct ServiceLock {
     std::vector<DeviceRule> devices;
 };
 
+/// What a socket unit listens on: Stream, Datagram, SequentialPacket, FIFO, Netlink, Special, ...
+/// and an address, such as "/run/cups/cups.sock" or "[::]:22".
+struct Listen {
+    std::string kind;
+    std::string address;
+};
+
+/// Where systemd listens for a service that it starts on the first connection.
+struct SocketDetails {
+    std::vector<Listen> listen;
+    /// Accept=yes: one process for each connection, not one for all.
+    bool accept = false;
+};
+
+/// When the phases of this boot ended, microseconds since the kernel started. Firmware and loader
+/// ran before it, so they count backwards from there.
+struct BootTimes {
+    std::uint64_t firmware = 0;
+    std::uint64_t loader = 0;
+    std::uint64_t initrd = 0;
+    std::uint64_t userspace = 0;
+    std::uint64_t finish = 0;
+};
+
+/// How long each phase of this boot took, as facts about the item "this boot".
+void boot_facts(const BootTimes& boot, FactList& facts);
+
 /// When a timer elapses: OnCalendar= and the others that name a moment of the calendar.
 struct CalendarRule {
     std::string base;
@@ -127,10 +154,14 @@ struct UnitDetails {
     std::vector<std::string> wants;
     std::vector<std::string> after;
     std::vector<std::string> wanted_by;
+    /// What it starts: the service of a socket or a timer.
+    std::vector<std::string> triggers;
     /// Only for services.
     std::optional<ServiceLock> lock;
     /// Only for timers.
     std::optional<TimerDetails> timer;
+    /// Only for sockets.
+    std::optional<SocketDetails> socket;
 };
 
 /// A login, as logind keeps it: a desktop, a text console, an SSH connection, or a user's own
@@ -161,8 +192,8 @@ struct Session {
 /// The facts about one session, with its ID as the item.
 void session_facts(const Session& session, FactList& facts);
 
-/// Services, scopes and timers that are there, and every unit that failed. Not the many targets,
-/// devices and mounts, nor what is stopped (ADR 0028).
+/// Services, scopes, sockets and timers that are there, and every unit that failed. Not the many
+/// targets, devices and mounts, nor what is stopped (ADR 0028).
 [[nodiscard]] bool is_shown(const UnitRow& row) noexcept;
 
 /// The facts about one unit, with its name as the item.
@@ -195,6 +226,11 @@ public:
     /// What a timer starts, and when.
     [[nodiscard]] std::expected<TimerDetails, std::error_code>
     timer_details(std::string_view object) const;
+    /// Where a socket unit listens.
+    [[nodiscard]] std::expected<SocketDetails, std::error_code>
+    socket_details(std::string_view object) const;
+    /// When the phases of this boot ended.
+    [[nodiscard]] std::expected<BootTimes, std::error_code> boot_times() const;
     /// logind's list of sessions, with the properties of each.
     [[nodiscard]] std::expected<std::vector<Session>, std::error_code> sessions() const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this

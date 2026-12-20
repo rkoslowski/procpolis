@@ -186,7 +186,7 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
     sections: [
       { name: 'Interfaces', buildings: gates, weight: Math.max(gates.length, 3) },
       { name: 'Neighbors', buildings: neighbors },
-      ...(channels === undefined ? [] : channelSections(channels)),
+      ...(channels === undefined ? [] : channelSections(channels, desk)),
     ],
   };
 }

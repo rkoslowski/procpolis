@@ -163,10 +163,36 @@ int session_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface
                                                         : "");
 }
 
+int boot_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+               const char* property, sd_bus_message* reply, void* /*userdata*/,
+               sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    return sd_bus_message_append(reply, "t",
+                                 name == "FirmwareTimestampMonotonic"    ? std::uint64_t{26'000'000}
+                                 : name == "LoaderTimestampMonotonic"    ? std::uint64_t{6'000'000}
+                                 : name == "UserspaceTimestampMonotonic" ? std::uint64_t{2'000'000}
+                                 : name == "FinishTimestampMonotonic"    ? std::uint64_t{30'000'000}
+                                                                         : std::uint64_t{0});
+}
+
+int socket_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                 const char* property, sd_bus_message* reply, void* /*userdata*/,
+                 sd_bus_error* /*error*/) {
+    if (std::string_view{property} == "Accept") {
+        return sd_bus_message_append(reply, "b", 0);
+    }
+    return sd_bus_message_append(reply, "a(ss)", 2, "Stream", "/run/web.sock", "Stream", "[::]:80");
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
 const sd_bus_vtable kManagerTable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("ListUnits", "", "a(ssssssouso)", list_units, 0),
+    SD_BUS_PROPERTY("FirmwareTimestampMonotonic", "t", boot_value, 0, 0),
+    SD_BUS_PROPERTY("LoaderTimestampMonotonic", "t", boot_value, 0, 0),
+    SD_BUS_PROPERTY("InitRDTimestampMonotonic", "t", boot_value, 0, 0),
+    SD_BUS_PROPERTY("UserspaceTimestampMonotonic", "t", boot_value, 0, 0),
+    SD_BUS_PROPERTY("FinishTimestampMonotonic", "t", boot_value, 0, 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -224,6 +250,13 @@ const sd_bus_vtable kSessionTable[] = {
     SD_BUS_VTABLE_END,
 };
 
+const sd_bus_vtable kSocketTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("Listen", "a(ss)", socket_value, 0, 0),
+    SD_BUS_PROPERTY("Accept", "b", socket_value, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable kOddTable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_PROPERTY("FragmentPath", "u", number, 0, 0),
@@ -268,6 +301,8 @@ private:
                                        kOddTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kTimer, "org.freedesktop.systemd1.Timer",
                                        kTimerTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kGood, "org.freedesktop.systemd1.Socket",
+                                       kSocketTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, "/org/freedesktop/login1",
                                        "org.freedesktop.login1.Manager", kLogindTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kSession, "org.freedesktop.login1.Session",
@@ -317,8 +352,10 @@ TEST_CASE("A unit's facts say its state, its files and what it depends on", "[un
                            .wants = {},
                            .after = {"network.target", "db.service"},
                            .wanted_by = {},
+                           .triggers = {},
                            .lock = {},
-                           .timer = {}},
+                           .timer = {},
+                           .socket = {}},
                facts);
     const auto entries = std::move(facts).take();
     CHECK(text_of(entries, "state") == "active");
@@ -401,6 +438,19 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(timer->next == 1'800'000'000'000'000);
     CHECK(timer->last == 0);
     CHECK(timer->persistent);
+
+    const auto socket = bus->socket_details(kGood);
+    REQUIRE(socket.has_value());
+    REQUIRE(socket->listen.size() == 2);
+    CHECK(socket->listen[1].kind == "Stream");
+    CHECK(socket->listen[1].address == "[::]:80");
+    CHECK_FALSE(socket->accept);
+
+    const auto boot = bus->boot_times();
+    REQUIRE(boot.has_value());
+    CHECK(boot->firmware == 26'000'000);
+    CHECK(boot->initrd == 0);
+    CHECK(boot->finish == 30'000'000);
 
     const auto sessions = bus->sessions();
     REQUIRE(sessions.has_value());
@@ -489,4 +539,48 @@ TEST_CASE("A session's facts say who logged in, how and from where", "[units]") 
     CHECK(text_of(entries, "seat") == "(none)");
     CHECK(text_of(entries, "since") == "(none)");
     CHECK(text_of(entries, "logged in through") == "sshd");
+}
+
+TEST_CASE("A boot's phases follow one another, firmware and loader before the kernel", "[units]") {
+    FactList facts;
+    procpolis::sources::boot_facts({.firmware = 26'000'000,
+                                    .loader = 6'000'000,
+                                    .initrd = 1'000'000,
+                                    .userspace = 5'500'000,
+                                    .finish = 32'500'000},
+                                   facts);
+    const auto entries = std::move(facts).take();
+    const auto seconds = [&](std::string_view key) {
+        const auto found =
+            std::ranges::find_if(entries, [&](const auto& entry) { return entry.key == key; });
+        return found == entries.end() ? -1.0 : found->number;
+    };
+    CHECK(seconds("firmware") == 20.0);
+    CHECK(seconds("loader") == 6.0);
+    CHECK(seconds("kernel") == 1.0);
+    CHECK(seconds("initrd") == 4.5);
+    CHECK(seconds("userspace") == 27.0);
+    CHECK(seconds("in all") == 58.5);
+
+    FactList starting;
+    procpolis::sources::boot_facts(
+        {.firmware = 0, .loader = 0, .initrd = 0, .userspace = 2'000'000, .finish = 0}, starting);
+    const auto early = std::move(starting).take();
+    CHECK(text_of(early, "state") == "still starting");
+    CHECK(text_of(early, "firmware") == "(none)"); // no firmware time: a virtual machine, say
+}
+
+TEST_CASE("A socket unit says where it listens and what it starts", "[units]") {
+    FactList facts;
+    UnitDetails details;
+    details.triggers = {"web.service"};
+    details.socket =
+        procpolis::sources::SocketDetails{.listen = {{.kind = "Stream", .address = "/run/web.sock"},
+                                                     {.kind = "Stream", .address = "[::]:80"}},
+                                          .accept = true};
+    unit_facts(row("web.socket", "active", "listening"), details, facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "listens on") == "Stream /run/web.sock; Stream [::]:80");
+    CHECK(text_of(entries, "starts") == "web.service");
+    CHECK(text_of(entries, "processes") == "one for each connection");
 }

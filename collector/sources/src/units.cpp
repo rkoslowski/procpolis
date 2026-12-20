@@ -37,13 +37,14 @@ constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
 constexpr const char* kUnit = "org.freedesktop.systemd1.Unit";
 constexpr const char* kService = "org.freedesktop.systemd1.Service";
 constexpr const char* kTimer = "org.freedesktop.systemd1.Timer";
+constexpr const char* kSocket = "org.freedesktop.systemd1.Socket";
 constexpr const char* kProperties = "org.freedesktop.DBus.Properties";
 
 /// Details older than this are read again, so a changed unit file shows without a change of state.
 constexpr std::chrono::minutes kDetailsAge{5};
 
 constexpr std::array kShownKinds{std::string_view{".service"}, std::string_view{".scope"},
-                                 std::string_view{".timer"}};
+                                 std::string_view{".timer"}, std::string_view{".socket"}};
 
 std::error_code bus_error(int r) {
     return {-r, std::system_category()};
@@ -63,6 +64,14 @@ struct BusError {
     BusError(BusError&&) = delete;
     BusError& operator=(BusError&&) = delete;
     ~BusError() { sd_bus_error_free(&error); }
+};
+
+template <typename>
+struct MemberOf;
+template <typename Class, typename Type>
+struct MemberOf<Type Class::*> {
+    using Of = Class;
+    using Is = Type;
 };
 
 /// Calls each step until one fails, as sd-bus says by a negative errno. Returns what the last
@@ -121,22 +130,32 @@ int read_value(sd_bus_message* message, NameList& into) {
                     [&] { return sd_bus_message_exit_container(message); });
 }
 
-int read_value(sd_bus_message* message, std::vector<DeviceRule>& into) {
+/// Reads an array of pairs of strings, a(ss), into the two members of a struct.
+template <auto First, auto Second>
+int read_pairs(sd_bus_message* message, std::vector<typename MemberOf<decltype(First)>::Of>& into) {
     int r = sd_bus_message_enter_container(message, 'a', "(ss)");
     if (r < 0) {
         return r;
     }
     while ((r = sd_bus_message_enter_container(message, 'r', "ss")) > 0) {
-        DeviceRule rule;
-        r = in_order([&] { return read_value(message, rule.device); },
-                     [&] { return read_value(message, rule.access); },
+        typename MemberOf<decltype(First)>::Of pair;
+        r = in_order([&] { return read_value(message, pair.*First); },
+                     [&] { return read_value(message, pair.*Second); },
                      [&] { return sd_bus_message_exit_container(message); });
         if (r < 0) {
             return r;
         }
-        into.push_back(std::move(rule));
+        into.push_back(std::move(pair));
     }
     return r < 0 ? r : sd_bus_message_exit_container(message);
+}
+
+int read_value(sd_bus_message* message, std::vector<DeviceRule>& into) {
+    return read_pairs<&DeviceRule::device, &DeviceRule::access>(message, into);
+}
+
+int read_value(sd_bus_message* message, std::vector<Listen>& into) {
+    return read_pairs<&Listen::kind, &Listen::address>(message, into);
 }
 
 int read_value(sd_bus_message* message, std::vector<CalendarRule>& into) {
@@ -192,14 +211,8 @@ template <>
 constexpr const char* kSignature<NameList> = "(bas)";
 template <>
 constexpr const char* kSignature<std::vector<DeviceRule>> = "a(ss)";
-
-template <typename>
-struct MemberOf;
-template <typename Class, typename Type>
-struct MemberOf<Type Class::*> {
-    using Of = Class;
-    using Is = Type;
-};
+template <>
+constexpr const char* kSignature<std::vector<Listen>> = "a(ss)";
 
 /// A property, and where it goes in a struct of Details.
 template <typename Details>
@@ -233,6 +246,20 @@ constexpr std::array kUnitProperties{
     property<&UnitDetails::after>("After"),
     property<&UnitDetails::wanted_by>("WantedBy"),
     property<&UnitDetails::wanted_by>("RequiredBy"),
+    property<&UnitDetails::triggers>("Triggers"),
+};
+
+constexpr std::array kSocketProperties{
+    property<&SocketDetails::listen>("Listen"),
+    property<&SocketDetails::accept>("Accept"),
+};
+
+constexpr std::array kBootProperties{
+    property<&BootTimes::firmware>("FirmwareTimestampMonotonic"),
+    property<&BootTimes::loader>("LoaderTimestampMonotonic"),
+    property<&BootTimes::initrd>("InitRDTimestampMonotonic"),
+    property<&BootTimes::userspace>("UserspaceTimestampMonotonic"),
+    property<&BootTimes::finish>("FinishTimestampMonotonic"),
 };
 
 constexpr std::array kServiceProperties{
@@ -387,6 +414,41 @@ void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts)
     }
     if (details.timer) {
         timer_facts(name, *details.timer, facts);
+    }
+    if (details.socket) {
+        std::string listens;
+        for (const auto& [kind, address] : details.socket->listen) {
+            listens += listens.empty() ? "" : "; ";
+            listens.append(kind).append(1, ' ').append(address);
+        }
+        facts.text(name, "listens on", listens);
+        facts.text(name, "starts", joined(details.triggers));
+        if (details.socket->accept) {
+            facts.text(name, "processes", "one for each connection");
+        }
+    }
+}
+
+void boot_facts(const BootTimes& boot, FactList& facts) {
+    constexpr std::string_view kItem = "this boot";
+    const auto phase = [&](std::string_view name, std::uint64_t from, std::uint64_t to) {
+        if (to > from) {
+            facts.number(kItem, name, static_cast<double>(to - from) / 1e6,
+                         proto::FactUnit::Seconds);
+        }
+    };
+    phase("firmware", boot.loader, boot.firmware);
+    phase("loader", 0, boot.loader);
+    // The kernel runs until the initrd, or without one until the system's own programs start.
+    phase("kernel", 0, boot.initrd > 0 ? boot.initrd : boot.userspace);
+    if (boot.initrd > 0) {
+        phase("initrd", boot.initrd, boot.userspace);
+    }
+    if (boot.finish > 0) {
+        phase("userspace", boot.userspace, boot.finish);
+        phase("in all", 0, boot.firmware + boot.finish);
+    } else {
+        facts.text(kItem, "state", "still starting");
     }
 }
 
@@ -583,6 +645,14 @@ std::expected<ServiceLock, std::error_code> Bus::service_lock(std::string_view o
     return get_all(bus_, object, kService, kServiceProperties);
 }
 
+std::expected<SocketDetails, std::error_code> Bus::socket_details(std::string_view object) const {
+    return get_all(bus_, object, kSocket, kSocketProperties);
+}
+
+std::expected<BootTimes, std::error_code> Bus::boot_times() const {
+    return get_all(bus_, kManagerPath, kManager, kBootProperties);
+}
+
 std::expected<std::vector<Session>, std::error_code> Bus::sessions() const {
     BusError error;
     sd_bus_message* raw = nullptr;
@@ -660,6 +730,7 @@ void follow_system_bus(std::chrono::milliseconds interval,
     };
     std::map<std::string, Known, std::less<>> known;
     std::optional<Bus> bus;
+    std::optional<BootTimes> boot;
     std::error_code failed; // the last failure told, so it is told once
     const auto send = [&](std::string group, std::vector<proto::FactEntry> entries) {
         const auto now = std::chrono::steady_clock::now().time_since_epoch();
@@ -719,6 +790,11 @@ void follow_system_bus(std::chrono::milliseconds interval,
                     unit.details.lock = std::move(*lock);
                 }
             }
+            if (!fresh && row.name.ends_with(".socket")) {
+                if (auto socket = bus->socket_details(row.object)) {
+                    unit.details.socket = std::move(*socket);
+                }
+            }
             // Every round: when it elapses next changes without a change of state.
             if (row.name.ends_with(".timer")) {
                 if (auto timer = bus->timer_details(row.object)) {
@@ -730,6 +806,17 @@ void follow_system_bus(std::chrono::milliseconds interval,
         }
         known = std::move(next);
         send("units", std::move(facts).take());
+        // Once it has finished, this boot doesn't change any more.
+        if (!boot || boot->finish == 0) {
+            if (auto read = bus->boot_times()) {
+                boot = *read;
+            }
+        }
+        if (boot) {
+            FactList phases;
+            boot_facts(*boot, phases);
+            send("boot", std::move(phases).take());
+        }
         // Without logind (in some containers) there are no logins to tell, and units still are.
         if (auto sessions = bus->sessions()) {
             FactList logins;

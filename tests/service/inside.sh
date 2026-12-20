@@ -45,7 +45,8 @@ done
 
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
-XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 4 /files/procpolis-server --port 0 \
+# 8 seconds: in the VM, the first round of systemd's units (a call for each unit) takes some seconds.
+XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 8 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
 /files/procpolis-inspect --canonical /tmp/out/city.ppr > /tmp/out/city.txt || fail "no recording"
 
@@ -64,8 +65,11 @@ city '^socket .* kind=2 state=10 ' > /dev/null || fail "no listening Unix socket
 city '^channels [0-9]+ sockets=[0-9]' > /dev/null || fail "nobody seems to hold a socket"
 # systemd's units over the system bus (ADR 0030), where one runs: the sensor sees its own unit.
 if [[ -S /run/dbus/system_bus_socket ]]; then
-    city '^fact "units" "procpolis-sensor.service" "state" "active"' > /dev/null ||
+    city '^fact "units" "procpolis-sensor.service" "state" "active"' > /dev/null || {
+        city '^fact "units" "[^"]+" "state" ' | head -20 >&2 || true
+        journalctl -u procpolis-sensor --no-pager | tail -20 >&2 || true
         fail "it can't ask systemd about its units"
+    }
 fi
 # adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
 city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"
