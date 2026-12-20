@@ -92,6 +92,10 @@ std::string line(const proto::FsEntity& entity) {
         if (!meta.program->interpreter.empty()) {
             result += " interpreter=" + quote(meta.program->interpreter);
         }
+        if (meta.program->hardening != proto::ElfHardening{}) {
+            std::format_to(std::back_inserter(result), " hardening={}",
+                           std::to_underlying(meta.program->hardening));
+        }
     }
     return result += '\n';
 }

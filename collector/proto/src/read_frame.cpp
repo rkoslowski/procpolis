@@ -116,7 +116,8 @@ std::optional<std::vector<FsEntity>> read_creates(const FsCreates& fs) {
             programs.insert_or_assign(
                 program->id(),
                 ProgramInfo{.kind = program->kind(),
-                            .interpreter = std::string{read_bytes(program->interpreter())}});
+                            .interpreter = std::string{read_bytes(program->interpreter())},
+                            .hardening = static_cast<ElfHardening>(program->hardening())});
         }
     }
     boost::unordered_flat_map<std::uint32_t, Capabilities> capabilities;

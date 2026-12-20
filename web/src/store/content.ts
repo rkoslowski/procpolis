@@ -1,4 +1,5 @@
 import { ContentKind } from '../protocol/generated/procpolis/proto/content-kind.js';
+import { ElfHardening } from '../protocol/generated/procpolis/proto/elf-hardening.js';
 import type { FsStore } from './fs-store';
 import { FileType, fileType } from './mode';
 
@@ -10,6 +11,8 @@ export interface Program {
   readonly kind: ContentKind;
   /** Scripts: "python3", "sh", … Decoded like names. */
   readonly interpreter: string;
+  /** Programs and libraries: ElfHardening bits, 0 if not read. */
+  readonly hardening: number;
 }
 
 export const CONTENT_CATEGORIES = [
@@ -90,6 +93,43 @@ export function contentCategory(store: FsStore, row: number): number {
   const program = store.programs.get(row);
   const read = program === undefined ? NONE : FROM_PROGRAM[program.kind];
   return read === NONE ? categoryOfName(store.names[row] ?? '') : read;
+}
+
+// What each protection stops, in the words checksec uses. PIE goes first: libraries leave it out.
+const PROTECTIONS: readonly (readonly [ElfHardening, string])[] = [
+  [ElfHardening.Pie, 'PIE'],
+  [ElfHardening.NoExecStack, 'NX stack'],
+  [ElfHardening.StackProtector, 'stack canary'],
+  [ElfHardening.Fortify, 'FORTIFY'],
+];
+
+/**
+ * For the inspector: how a program or library protects itself against memory bugs, or null if not
+ * read. PIE: loads at a random address. NX: data on the stack can't run as code. RELRO: the table of
+ * library addresses becomes read-only (full: all filled in at start, BIND_NOW). Canary and FORTIFY:
+ * the compiler checks stack frames and the length of copies.
+ */
+export function describeHardening(program: Program | undefined): string | null {
+  const bits = program?.hardening ?? 0;
+  if ((bits & ElfHardening.Checked) === 0) {
+    return null;
+  }
+  const has = (flag: ElfHardening) => (bits & flag) !== 0;
+  const present: string[] = [];
+  const missing: string[] = [];
+  const library = program?.kind === ContentKind.Library;
+  for (const [flag, name] of PROTECTIONS) {
+    if (!(library && flag === ElfHardening.Pie)) {
+      (has(flag) ? present : missing).push(name);
+    }
+  }
+  if (has(ElfHardening.Relro)) {
+    present.push(has(ElfHardening.BindNow) ? 'full RELRO' : 'partial RELRO');
+  } else {
+    missing.push('RELRO');
+  }
+  const text = present.length === 0 ? 'none' : present.join(', ');
+  return missing.length === 0 ? text : `${text} · missing: ${missing.join(', ')}`;
 }
 
 /** For the inspector: what the collector found at the start of the file, or null. */

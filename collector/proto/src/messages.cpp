@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 namespace procpolis::proto {
 
@@ -207,7 +208,8 @@ flatbuffers::Offset<FsCreates> create_entities(flatbuffers::FlatBufferBuilder& f
         if (const auto& program = entity.meta.program) {
             programs.push_back(CreateFileProgram(
                 fbb, entity.id, program->kind,
-                program->interpreter.empty() ? 0 : create_bytes(fbb, program->interpreter)));
+                program->interpreter.empty() ? 0 : create_bytes(fbb, program->interpreter),
+                std::to_underlying(program->hardening)));
         }
     }
     const bool any_label = !label_numbers.empty();

@@ -197,6 +197,7 @@ function readFsColumns(fs: FsCreates): FsColumns | null {
       programs.set(program.id(), {
         kind: program.kind(),
         interpreter: decoder.decode(program.interpreterArray() ?? undefined),
+        hardening: program.hardening(),
       });
     }
   }

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -142,7 +143,21 @@ std::optional<proto::ProgramInfo> read_program(int dir_fd, const std::string& na
     if (length < 0) {
         return std::nullopt;
     }
-    return parse_program({head.data(), static_cast<std::size_t>(length)}, name);
+    const std::string_view start{head.data(), static_cast<std::size_t>(length)};
+    auto program = parse_program(start, name);
+    if (program.kind == proto::ContentKind::Program ||
+        program.kind == proto::ContentKind::Library) {
+        program.hardening = read_hardening(start, [&](std::uint64_t offset, std::size_t size) {
+            std::string bytes(size, '\0');
+            const ssize_t got =
+                offset > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())
+                    ? -1
+                    : ::pread(fd.get(), bytes.data(), size, static_cast<off_t>(offset));
+            bytes.resize(got < 0 ? 0 : static_cast<std::size_t>(got));
+            return bytes;
+        });
+    }
+    return program;
 }
 
 } // namespace

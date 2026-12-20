@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 115 | Works end to end |
-| Open | 69 | In one of the tracks R1 to R7, before M6 |
+| Done | 116 | Works end to end |
+| Open | 68 | In one of the tracks R2 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -31,7 +31,7 @@ extended attributes, SELinux denials and the audit log.
 
 | Track | Theme | Open rows |
 | --- | --- | --- |
-| R1 | Security without a new interface: ELF hardening | 1 |
+| R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
@@ -42,7 +42,7 @@ extended attributes, SELinux denials and the audit log.
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
 `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (done 21, open 5, out 1)
+## Filesystem and storage (done 22, open 4, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | File metadata | M1 | Look | yes | Size is the height; the rest in the inspector |
 | File types | M1 | Look | yes | A lens; a shape per type with M6 |
 | Content type | R1 | Look | yes | The lens "What a file is": program, library, script or source, text, pictures, archive, link. Read from the first 4 KiB only for files with an execute bit or a `.so` name (ELF, `#!` and its interpreter); every other file by its name, since reading 160,000 files in `/usr` took 18 s with a cold cache (decided 2026-12-20) |
-| ELF hardening | R1 | Detail |  | Programs and libraries only, no lens: nearly all pass on Fedora. Linked libraries with Shared libraries |
+| ELF hardening | R1 | Detail | yes | Inspector of programs and libraries, no lens (nearly all pass on Fedora): PIE, NX stack, RELRO (partial or full), stack canary, FORTIFY, and what is missing. From the program headers in the first 4 KiB, the dynamic section and the names it imports, like checksec; a library that defines `__*_chk` itself (libc) counts as fortified. Linked libraries with Shared libraries |
 | Hard links | M1 | Detail | yes | Identity is the inode; the link count in the inspector. No lens, no extra buildings (ADR 0028) |
 | Symlinks | M1 ride | Detail | yes | Target and broken-link flag in the inspector, as of the last look at the link; no lens (ADR 0028) |
 | setuid / setgid / sticky | M1 | Look | yes | One lens "more rights, or anyone may change it", with world-writable, file capabilities and ACLs |

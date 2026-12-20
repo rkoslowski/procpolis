@@ -1,5 +1,5 @@
 coverage scanning=0 unwatched=0
 1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/demo"
-2 parent=1 kind=2 mode=100755 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=10 "tool" content=1
+2 parent=1 kind=2 mode=100755 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=10 "tool" content=1 hardening=127
 4 parent=1 kind=2 mode=100755 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=12 "odd" content=4 interpreter="a\xff"
 5 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=5 allocated=5 mtime=1765800000.000000000 inode=13 "notes.txt"

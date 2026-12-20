@@ -68,6 +68,8 @@ struct ProgramInfo {
     ContentKind kind{ContentKind::Other};
     /// Scripts only. Raw bytes.
     std::string interpreter{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    /// Programs and libraries only.
+    ElfHardening hardening{};
 
     bool operator==(const ProgramInfo&) const = default;
 };

@@ -143,7 +143,10 @@ function canonical(
         (program === undefined ? '' : ` content=${String(program.kind)}`) +
         (program === undefined || program.interpreter === ''
           ? ''
-          : ` interpreter=${quote(program.interpreter)}`),
+          : ` interpreter=${quote(program.interpreter)}`) +
+        (program === undefined || program.hardening === 0
+          ? ''
+          : ` hardening=${String(program.hardening)}`),
     );
   }
   const running = [...processes.byId.values()].sort((a, b) => a.id - b.id);

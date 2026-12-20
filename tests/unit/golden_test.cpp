@@ -589,7 +589,9 @@ void record_small_programs(const std::filesystem::path& path) {
     };
     auto tool = runnable("tool", 10, proto::ContentKind::Script, "python3");
     auto lib = file("libdemo.so.1", 11, 100);
-    lib.meta.program = proto::ProgramInfo{.kind = proto::ContentKind::Library, .interpreter = {}};
+    using enum proto::ElfHardening;
+    lib.meta.program = proto::ProgramInfo{
+        .kind = proto::ContentKind::Library, .interpreter = {}, .hardening = Checked | Relro};
     auto odd = runnable("odd", 12, proto::ContentKind::Script, "a\xff");
     see(world, {found(1, tool), found(1, lib), found(1, std::move(odd)),
                 found(1, file("notes.txt", 13, 5))});
@@ -597,7 +599,10 @@ void record_small_programs(const std::filesystem::path& path) {
     studio.keyframe();
 
     // The script is replaced by a program; the library goes.
-    tool.meta.program = proto::ProgramInfo{.kind = proto::ContentKind::Program, .interpreter = {}};
+    tool.meta.program = proto::ProgramInfo{.kind = proto::ContentKind::Program,
+                                           .interpreter = {},
+                                           .hardening = Checked | Pie | NoExecStack | Relro |
+                                                        BindNow | StackProtector | Fortify};
     see(world, {found(1, std::move(tool))});
     studio.live();
     studio.keyframe();

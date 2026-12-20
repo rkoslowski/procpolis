@@ -5,6 +5,7 @@ import { AclEntry } from './generated/procpolis/proto/acl-entry.js';
 import { AclTag } from './generated/procpolis/proto/acl-tag.js';
 import { Body } from './generated/procpolis/proto/body.js';
 import { ContentKind } from './generated/procpolis/proto/content-kind.js';
+import { ElfHardening } from './generated/procpolis/proto/elf-hardening.js';
 import { EntityKind } from './generated/procpolis/proto/entity-kind.js';
 import { ErrorCode } from './generated/procpolis/proto/error-code.js';
 import { Error as ErrorTable } from './generated/procpolis/proto/error.js';
@@ -103,6 +104,7 @@ function frameWith(columns: Columns, flags: number = FrameFlags.Keyframe | Frame
             2,
             ContentKind.Script,
             FileProgram.createInterpreterVector(b, columns.interpreter),
+            ElfHardening.Checked | ElfHardening.Pie,
           ),
         ])
       : 0,
@@ -197,6 +199,7 @@ describe('readServerMessage', () => {
     expect(message.fsCreates.programs.get(2)).toEqual({
       kind: ContentKind.Script,
       interpreter: 'python3',
+      hardening: ElfHardening.Checked | ElfHardening.Pie,
     });
     // Older recordings have none of it.
     const old = readServerMessage(frameWith(twoEntities));

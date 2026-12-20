@@ -3,9 +3,11 @@
 
 #include <procpolis/sources/programs.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <string_view>
 
 using namespace procpolis::sources;
@@ -18,5 +20,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             std::abort();
         }
     }
+    // The same bytes as the whole file: the start, and what read_at fetches further in.
+    static_cast<void>(read_hardening(bytes.substr(0, std::min<std::size_t>(size, kProgramHead)),
+                                     [&](std::uint64_t offset, std::size_t length) {
+                                         return offset >= size
+                                                    ? std::string{}
+                                                    : std::string{bytes.substr(offset, length)};
+                                     }));
     return 0;
 }
