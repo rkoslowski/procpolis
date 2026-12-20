@@ -266,7 +266,8 @@ flatbuffers::Offset<Pulses> create_pulses(flatbuffers::FlatBufferBuilder& fbb,
             return CreateProcessExit(builder, end.program, create_optional_bytes(builder, end.path),
                                      end.process, end.status, end.lasted);
         });
-    return CreatePulses(fbb, starts, ends, happened.lost);
+    const auto denials = create_tables(fbb, std::span{happened.denials}, create_denial);
+    return CreatePulses(fbb, starts, ends, happened.lost, denials);
 }
 
 Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {

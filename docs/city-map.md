@@ -17,6 +17,8 @@ Every part of the [inventory](procpolis-inventory.md) has a place in the city
 | System images, boot entries | Shipyard | One building per image: running, waiting for a restart, or kept for going back | M2 |
 | Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
 | Kernel threads | Citadel, the staff | One block for all, with a list | M3 |
+| Audit log | Citadel, the audit office | One building per type of record, as tall as how many came; one that says whether the log is read | T1 |
+| SELinux denials | Citadel, the refusals | One building per broken rule (who asked, for what kind of thing) since the page was opened: red when refused, blue when only noted. Its people are the process that asked last | T1 |
 | Processes whose program isn’t in the city | Guest house | One block each for containers and other folders, for those hidden from us, and for deleted programs | M3 |
 | Cgroups, systemd units, users | Town hall | Plates inside plates like the real hierarchy, one building per group; a click leads to its members | M3 |
 | Namespaces, containers, sandboxes | Town hall | Who shares a sandbox with whom | M3, later |

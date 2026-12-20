@@ -215,6 +215,11 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));
+        if (reports.audit) {
+            threads.push_back(thread([&] { sources::follow_audit(*reports.audit, sink, stop); }));
+        } else {
+            sink(sources::audit_unwatched());
+        }
         if (reports.syscalls) {
             threads.push_back(thread(
                 [&] { sources::follow_syscalls(*reports.syscalls, kVitalInterval, sink, stop); }));

@@ -1,0 +1,9 @@
+coverage scanning=0 unwatched=0
+facts "audit" read=2000 count=3
+fact "audit" "" "watched" 1.000000000 unit=0 counter=0
+fact "audit" "AVC" "records" 1.000000000 unit=0 counter=1
+fact "audit" "USER_AVC" "records" 1.000000000 unit=0 counter=1
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/usr"
+process 2 parent=0 program=0 pid=20 started=1.000000000 flags=0 "cat" command="" exe="" cwd="" root=""
+usage read=1000
+usage 2 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"

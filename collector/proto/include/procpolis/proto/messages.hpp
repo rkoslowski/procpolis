@@ -308,13 +308,35 @@ struct End {
     bool operator==(const End&) const = default;
 };
 
+/// SELinux refused something (schema: Denial). Texts are raw bytes.
+struct Denial {
+    /// Model ID; 0 until the model has found the process by `pid`.
+    std::uint32_t process{};
+    std::uint32_t pid{};
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::string command{};
+    std::string permissions{};
+    std::string target_class{};
+    std::string source{};
+    std::string target{};
+    std::string name{};
+    // NOLINTEND(readability-redundant-member-init)
+    bool permissive{};
+    bool from_program{};
+
+    bool operator==(const Denial&) const = default;
+};
+
 /// What happened, in contrast to everything else here, which is what is (schema: Pulses).
 struct Happened {
     std::vector<Start> starts;
     std::vector<End> ends;
     std::uint32_t lost{};
+    std::vector<Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
 
-    [[nodiscard]] bool empty() const { return starts.empty() && ends.empty() && lost == 0; }
+    [[nodiscard]] bool empty() const {
+        return starts.empty() && ends.empty() && lost == 0 && denials.empty();
+    }
     bool operator==(const Happened&) const = default;
 };
 

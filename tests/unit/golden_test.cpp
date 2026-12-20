@@ -437,6 +437,58 @@ void record_small_storm(const std::filesystem::path& path) {
     studio.live();
 }
 
+void record_small_audit(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::Batch scan;
+    scan.roots = {dir("/usr", 1)};
+    scan.processes = {.read_ns = 1'000,
+                      .processes = {process(20, 0, 1, {.threads = 1, .state = 'S'},
+                                            proto::ProcessInfo{.name = "cat"})}};
+    studio.world().apply(std::move(scan));
+    studio.keyframe();
+    studio.live();
+
+    // The kernel refuses a process in the city; the message bus notes what it would refuse
+    // someone who isn't.
+    model::Batch refused;
+    refused.facts = {
+        proto::Facts{.name = "audit",
+                     .read_ns = 2'000,
+                     .entries = {{.item = "", .key = "watched", .number = 1.0, .text = ""},
+                                 {.item = "AVC",
+                                  .key = "records",
+                                  .number = 1.0,
+                                  .text = "",
+                                  .unit = proto::FactUnit::None,
+                                  .counter = true},
+                                 {.item = "USER_AVC",
+                                  .key = "records",
+                                  .number = 1.0,
+                                  .text = "",
+                                  .unit = proto::FactUnit::None,
+                                  .counter = true}}}};
+    refused.pulses.denials = {{.pid = 20,
+                               .command = "cat",
+                               .permissions = "read open",
+                               .target_class = "file",
+                               .source = "system_u:system_r:test_t:s0",
+                               .target = "system_u:object_r:shadow_t:s0",
+                               .name = "/etc/shadow"},
+                              {.pid = 999,
+                               .command = "",
+                               .permissions = "send_msg",
+                               .target_class = "dbus",
+                               .source = "system_u:system_r:a\xff_t:s0",
+                               .target = "system_u:system_r:other_t:s0",
+                               .name = "",
+                               .permissive = true,
+                               .from_program = true}};
+    studio.world().apply(std::move(refused));
+    studio.live();
+    studio.keyframe(); // in which nothing happens
+    studio.live();
+}
+
 void record_small_labels(const std::filesystem::path& path) {
     Studio studio{path};
     model::World& world = studio.world();
@@ -582,7 +634,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"lives", {.live_frames = 4, .keyframes = 2}},
         Golden{"storm", {.live_frames = 3, .keyframes = 2, .starts = 3, .ends = 2, .lost = 7}},
         Golden{"network", {.live_frames = 3, .keyframes = 2}},
-        Golden{"labels", {.live_frames = 3, .keyframes = 2}});
+        Golden{"labels", {.live_frames = 3, .keyframes = 2}},
+        Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -600,6 +653,7 @@ TEST_CASE("The golden recordings end in the golden states") {
     CHECK(replay.summary().starts == golden.expected.starts);
     CHECK(replay.summary().ends == golden.expected.ends);
     CHECK(replay.summary().lost == golden.expected.lost);
+    CHECK(replay.summary().denials == golden.expected.denials);
     std::string text;
     record::write_canonical(replay.snapshot(), [&](std::string_view line) { text += line; });
     CHECK(text == read_text(fixture(std::format("{}.txt", golden.name))));
@@ -614,6 +668,9 @@ TEST_CASE("Record network.ppr again", "[.][record-golden-network]") {
 }
 TEST_CASE("Record labels.ppr again", "[.][record-golden-labels]") {
     record_small_labels(fixture("labels.ppr"));
+}
+TEST_CASE("Record audit.ppr again", "[.][record-golden-audit]") {
+    record_small_audit(fixture("audit.ppr"));
 }
 TEST_CASE("Record facts.ppr again", "[.][record-golden-facts]") {
     record_small_facts(fixture("facts.ppr"));

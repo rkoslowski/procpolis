@@ -1,6 +1,7 @@
 import './style.css';
 
 import { planQuarters } from './layout/civic';
+import { DenialStore } from './store/denials';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { programOf, type Registered } from './layout/registry';
@@ -108,6 +109,7 @@ function run(token: string, status: StatusLine): void {
   const processes = new ProcessStore();
   const sockets = new SocketStore();
   const programs = new ProgramStore();
+  const denials = new DenialStore();
   /** What happened since the last picture: which programs were started, and how others ended. */
   const begun = new Set<ProgramKey>();
   const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
@@ -346,7 +348,9 @@ function run(token: string, status: StatusLine): void {
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
-    plan = placeQuarters(planQuarters(facts, crowd, processes, register(), sockets));
+    plan = placeQuarters(
+      planQuarters(facts, crowd, processes, register(), sockets, denials.list()),
+    );
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
@@ -483,6 +487,10 @@ function run(token: string, status: StatusLine): void {
         if (message.pulses !== null) {
           programs.apply(message.pulses, performance.now() / 1000);
           note(message.pulses);
+          if (message.pulses.denials.length > 0) {
+            denials.apply(message.pulses.denials);
+            placesChanged = true;
+          }
         }
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (message.sockets.length > 0 || message.socketEnds !== null) {

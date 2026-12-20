@@ -133,6 +133,8 @@ table Pulses {
   starts: [ProgramStart];
   exits: [ProcessExit];
   lost: uint;
+  /// `process` is 0 here: the server's model finds it by `pid`.
+  denials: [procpolis.proto.AccessDenial];
 }
 
 /// The first message.

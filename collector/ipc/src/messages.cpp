@@ -133,7 +133,8 @@ Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& 
                                            proto::create_optional_bytes(builder, exit.path),
                                            exit.pid, exit.status, exit.lasted);
         });
-    return wire::CreatePulses(fbb, starts, exits, pulses.lost);
+    const auto denials = create_tables(fbb, pulses.denials, proto::create_denial);
+    return wire::CreatePulses(fbb, starts, exits, pulses.lost, denials);
 }
 
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
@@ -288,6 +289,12 @@ std::optional<model::FileKey> read_program(const wire::FileKey* key) {
 
 bool read_pulses(const wire::Pulses& table, model::Pulses& pulses) {
     pulses.lost = table.lost();
+    if (table.denials() != nullptr) {
+        for (const proto::AccessDenial* denial : *table.denials()) {
+            pulses.denials.push_back(proto::read_denial(*denial));
+            pulses.denials.back().process = 0; // only the model may say which process it is
+        }
+    }
     return read_tables(table.starts(), pulses.starts,
                        [](const wire::ProgramStart& start) {
                            return std::optional{model::ProgramStart{

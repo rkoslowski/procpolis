@@ -31,6 +31,8 @@ create_optional_bytes(flatbuffers::FlatBufferBuilder& fbb, std::string_view text
                                                             const ProcessActivity& activity);
 [[nodiscard]] flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
                                                         const SocketInfo& socket);
+[[nodiscard]] flatbuffers::Offset<AccessDenial> create_denial(flatbuffers::FlatBufferBuilder& fbb,
+                                                              const proto::Denial& denial);
 using AclEntries = flatbuffers::Vector<const AclEntry*>;
 /// Nothing if there are none.
 [[nodiscard]] flatbuffers::Offset<AclEntries>
@@ -48,6 +50,7 @@ create_acl_entries(flatbuffers::FlatBufferBuilder& fbb, const std::vector<Acl::E
 [[nodiscard]] std::optional<ProcessActivity> read_activity(const Activity& activity);
 /// Returns nothing if an address has a length that no address has.
 [[nodiscard]] std::optional<SocketInfo> read_socket(const Socket& socket);
+[[nodiscard]] proto::Denial read_denial(const AccessDenial& denial);
 /// Returns nothing if an entry has a tag that no ACL has, or permissions beyond rwx.
 [[nodiscard]] std::optional<std::vector<Acl::Entry>> read_acl_entries(const AclEntries* entries);
 

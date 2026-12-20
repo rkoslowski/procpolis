@@ -199,22 +199,22 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | SELinux mode and policy | M2 ride | yes | Mode in v1; policy and booleans in T1 |
 | SELinux process domains | M3 ride | yes | Inspector and safety check |
 | SELinux file labels | T1 | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
-| SELinux denials live | T1 | | Audit netlink; the attack-chain video |
-| seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along |
+| SELinux denials live | T1 | yes | Citadel, the refusals: one building per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
+| seccomp filters | T1 | | Filter dump; the mode itself is an M3 ride-along. The dump needs `CAP_SYS_ADMIN`, which the user declined on 2026-12-18 (ADR 0027): open until that changes |
 | Active LSMs | M2 ride | yes | Citadel, the guards, in the order in which they are asked |
 | Yama ptrace scope | M2 ride | yes | Citadel, the wall |
 | Kernel lockdown | M2 ride | yes | Citadel, the wall |
 | Hardening sysctls | M2 ride | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
-| Audit subsystem | T1 | | |
+| Audit subsystem | T1 | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | T1 | | |
 | Module signing and IMA/EVM | T1 | | |
-| Firewall | T1 | | |
+| Firewall | T1 | | Needs `CAP_NET_ADMIN`, which the user declined on 2026-12-18 (ADR 0027): open until that changes |
 | Listening attack surface | M5 | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | yes | Citadel, the shields |
 | Portal permissions | T3 | | |
 | Input device readers | T1 | | |
 | Secret service | Out | | Privacy, little value |
-| Loaded eBPF programs | T1 | | |
+| Loaded eBPF programs | T1 | | All of them need `CAP_SYS_ADMIN`, which the user declined on 2026-12-18 (ADR 0027). Those that a process holds open can be found through its file descriptors, without a new right |
 
 ## Networking (v1 9, later 11, out 1)
 
@@ -276,7 +276,7 @@ a track (`T1`), or `Out`. **Done** stays empty until the row works end to end.
 | Scheduler | T4 | | |
 | Timers | T7 | | |
 | Kernel symbols | Out | | Security-sensitive addresses, no visual |
-| Loaded eBPF programs and maps | T1 | | |
+| Loaded eBPF programs and maps | T1 | | As Loaded eBPF programs |
 | Tracing infrastructure | Out | | A list of tracepoints; meta, not system state |
 | sysctl tunables | M2 ride | yes | Hardening subset; the full list later |
 | Kernel log | T3 | | News ticker |
