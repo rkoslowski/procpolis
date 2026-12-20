@@ -133,6 +133,34 @@ struct UnitDetails {
     std::optional<TimerDetails> timer;
 };
 
+/// A login, as logind keeps it: a desktop, a text console, an SSH connection, or a user's own
+/// systemd.
+struct Session {
+    std::string id;
+    std::uint32_t uid = 0;
+    std::string user;
+    std::string seat;
+    std::string object;
+    /// wayland, x11, tty, mir, web, unspecified
+    std::string type;
+    /// user, greeter, lock-screen, background, manager, ...
+    std::string kind;
+    /// online, active, closing
+    std::string state;
+    bool remote = false;
+    std::string remote_host;
+    /// The PAM service it logged in through: gdm-password, sshd, login, systemd-user, ...
+    std::string service;
+    std::string scope;
+    std::string tty;
+    /// When it began, microseconds since the Unix epoch.
+    std::uint64_t since = 0;
+    std::uint32_t leader = 0;
+};
+
+/// The facts about one session, with its ID as the item.
+void session_facts(const Session& session, FactList& facts);
+
 /// Services, scopes and timers that are there, and every unit that failed. Not the many targets,
 /// devices and mounts, nor what is stopped (ADR 0028).
 [[nodiscard]] bool is_shown(const UnitRow& row) noexcept;
@@ -167,6 +195,8 @@ public:
     /// What a timer starts, and when.
     [[nodiscard]] std::expected<TimerDetails, std::error_code>
     timer_details(std::string_view object) const;
+    /// logind's list of sessions, with the properties of each.
+    [[nodiscard]] std::expected<std::vector<Session>, std::error_code> sessions() const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this
     /// connection, and sd-bus keeps such messages until they are processed.
     void drop_unasked() const;
@@ -182,9 +212,10 @@ private:
     ::sd_bus* bus_;
 };
 
-/// Asks systemd for its units, and then again and again, `interval` apart, until a stop is
-/// requested. While the bus can't be reached, it tries again each time and sends nothing.
-void follow_units(std::chrono::milliseconds interval, const std::function<void(model::Batch)>& sink,
-                  const std::stop_token& stop);
+/// Asks systemd for its units and logind for its sessions, and then again and again, `interval`
+/// apart, until a stop is requested. While the bus can't be reached, it tries again each time and
+/// sends nothing.
+void follow_system_bus(std::chrono::milliseconds interval,
+                       const std::function<void(model::Batch)>& sink, const std::stop_token& stop);
 
 } // namespace procpolis::sources

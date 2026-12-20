@@ -54,6 +54,10 @@ sensor names them; the browser judges: well locked in with two thirds of them on
 same. `systemd-analyze` weighs them, but its weights live in its source and change between versions; a share is
 something a reader can check by counting. The safety check counts a well locked-in service as a limit on root.
 
+**Logins come from logind** on the same bus, in the same round: `ListSessions`, then the properties of each session
+(kind, class, seat, remote host, PAM service, start). logind also writes them to `/run/systemd/sessions`, but those
+files begin with "This is private data. Do not parse." The bus is its promise; the files are not.
+
 ## Consequences
 
 - The sensor links libsystemd (dynamically: it is part of the host, like libbpf). Only the sensor and the tests link

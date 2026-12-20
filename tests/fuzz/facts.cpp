@@ -14,7 +14,7 @@
 using namespace procpolis::sources;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    static constexpr std::array<void (*)(std::string_view, FactList&), 21> kParsers{
+    static constexpr std::array<void (*)(std::string_view, FactList&), 23> kParsers{
         parse_meminfo,
         parse_vmstat,
         [](std::string_view text, FactList& facts) { parse_stat(text, 100, facts); },
@@ -37,6 +37,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         },
         [](std::string_view text, FactList& facts) { parse_group_waiting("/", "", text, facts); },
         [](std::string_view text, FactList& facts) { parse_group_number("/", "", text, facts); },
+        [](std::string_view text, FactList& facts) { parse_group_frozen("/", text, facts); },
+        [](std::string_view text, FactList& facts) { parse_group_cpuset("/", text, "0-3", facts); },
         [](std::string_view text, FactList& facts) { facts.text("", "", parse_input_kind(text)); },
         [](std::string_view text, FactList& facts) {
             facts.number("", "", static_cast<double>(count_cron_jobs(text)));

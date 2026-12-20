@@ -1,6 +1,7 @@
 import type { ProcessStore } from '../store/processes';
 import { peopleByGroup, unitName } from '../store/groups';
 import { lockedFiles } from '../store/locks';
+import { describeSessions, SESSIONS, sessionsOf } from '../store/sessions';
 import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
 import { groupName, USER_KINDS, userKind } from '../store/rights';
 import { describeUnitState, UNITS, unitMark, unitState } from '../store/units';
@@ -60,13 +61,15 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
     const load = store.rate(GROUPS, path, 'processor time');
     const name = path === '/' ? 'The whole system' : unitName(path);
     const state = unitState(store, unitId(path));
-    const mark = state === null ? null : unitMark(state);
+    const frozen = store.text(GROUPS, path, 'frozen') === 'yes';
+    const mark = frozen ? 'info' : state === null ? null : unitMark(state);
     return building({
       id: `${GROUPS}/${path}`,
       name,
       height: 0.04 + 0.96 * memoryShare(memory),
       shade: mark ?? (people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0))),
       summary: [
+        ...(frozen ? ['frozen'] : []),
         formatPeople(people.length),
         ...(memory > 0 ? [formatSize(memory)] : []),
         ...(load === null ? [] : [`${(load * 100).toFixed(load < 0.1 ? 1 : 0)}% of a processor`]),
@@ -74,7 +77,15 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
       about:
         path === '/'
           ? 'The group that all others are in.'
-          : [aboutUnit(name), ...aboutState(desk, unitId(path))].join(' '),
+          : [
+              aboutUnit(name),
+              ...aboutState(desk, unitId(path)),
+              ...(frozen
+                ? [
+                    'The kernel has frozen it: its processes stand still until it is thawed. systemd does that to the sessions of users while the computer sleeps, and on systemctl freeze.',
+                  ]
+                : []),
+            ].join(' '),
       facts: [...desk.take(GROUPS, path), ...desk.take(UNITS, unitId(path))],
       people,
       ...(inside.length > 0 ? { inside } : {}),
@@ -206,6 +217,7 @@ function users(desk: Desk, processes: ProcessStore): Building[] {
     const group = gid === null ? null : groupName(store, gid);
     const sudo = sudoPower(store, sudoNamesOfUser(store, name, uid, gid));
     const runs = people.length === 0 ? 'runs nothing' : `runs ${formatPeople(people.length)}`;
+    const logins = describeSessions(store, uid);
     return building({
       id: `users/${name}`,
       name,
@@ -219,9 +231,11 @@ function users(desk: Desk, processes: ProcessStore): Building[] {
       about:
         ABOUT_USERS[USER_KINDS[userKind(uid)] ?? 'Services'] +
         (group === null ? '' : ` Its own group is ${group}.`) +
-        (sudo === null || name === 'root' ? '' : ` ${describeSudo(sudo, 'It')}`),
+        (sudo === null || name === 'root' ? '' : ` ${describeSudo(sudo, 'It')}`) +
+        (logins === '' ? '' : ` ${logins}`),
       facts: [
         ...desk.take('users', name),
+        ...sessionsOf(store, uid).flatMap((id) => desk.take(SESSIONS, id)),
         ...desk.take('sudo', name),
         ...desk.take('sudo', `#${String(uid)}`),
       ],

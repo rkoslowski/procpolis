@@ -47,6 +47,13 @@ void parse_group_disks(std::string_view group, std::string_view text,
 /// cpu.pressure and others: the share of the last ten seconds that some of it had to wait.
 void parse_group_waiting(std::string_view group, std::string_view resource, std::string_view text,
                          FactList& facts);
+/// cpuset.cpus.effective: the processors that the group may use, as "0-3,8", but only if those are
+/// not all of them (`all`, the root group's).
+void parse_group_cpuset(std::string_view group, std::string_view text, std::string_view all,
+                        FactList& facts);
+/// cgroup.events: "frozen yes" when the kernel holds all of the group's processes still (the
+/// freezer); nothing otherwise.
+void parse_group_frozen(std::string_view group, std::string_view text, FactList& facts);
 /// Files with one number, or with the word "max" for no limit, which adds nothing.
 void parse_group_number(std::string_view group, std::string_view key, std::string_view text,
                         FactList& facts, proto::FactUnit unit = proto::FactUnit::None);

@@ -36,6 +36,8 @@ void read_control_groups(const SystemRoot& root, FactList& facts) {
         }
         return known->second;
     };
+    const auto all_processors =
+        root.read(std::format("{}/cpuset.cpus.effective", kTree)).value_or("");
     // Breadth first, so that the large groups are there if it has to end early.
     std::vector<std::string> paths{"/"};
     for (std::size_t i = 0; i < paths.size(); ++i) {
@@ -51,6 +53,8 @@ void read_control_groups(const SystemRoot& root, FactList& facts) {
         parse_group_disks(path, file("io.stat"), counts, facts);
         parse_group_number(path, "threads", file("pids.current"), facts);
         parse_group_number(path, "thread limit", file("pids.max"), facts);
+        parse_group_frozen(path, file("cgroup.events"), facts);
+        parse_group_cpuset(path, file("cpuset.cpus.effective"), all_processors, facts);
         for (const auto& [name, resource] :
              {std::pair{"cpu.pressure", "a processor"}, std::pair{"memory.pressure", "memory"},
               std::pair{"io.pressure", "a disk"}}) {

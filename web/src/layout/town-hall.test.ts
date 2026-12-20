@@ -219,3 +219,43 @@ describe('timetable', () => {
     expect(desk.rest()).toEqual([]);
   });
 });
+
+describe('logins and frozen groups', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('users', { anna: { id: 1000 } }),
+    facts('sessions', {
+      '2': { 'user ID': 1000, kind: 'wayland', class: 'user', seat: 'seat0' },
+      '3': { 'user ID': 1000, kind: 'unspecified', class: 'manager' },
+      '9': {
+        'user ID': 1000,
+        kind: 'tty',
+        class: 'user',
+        from: '192.0.2.7',
+        'logged in through': 'sshd',
+      },
+    }),
+    facts('control groups', {
+      '/app.slice': { memory: 2 ** 21 },
+      '/app.slice/app-x.scope': { memory: 2 ** 20, frozen: 'yes' },
+    }),
+  ]);
+  const desk = new Desk(store);
+  const hall = townHall(desk, new ProcessStore());
+  const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
+
+  it('tells on a user how and from where it is logged in', () => {
+    const anna = only(part('Users'), 'anna');
+    expect(anna.about).toContain(
+      'Logged in: a desktop (Wayland) on seat0; its own systemd, which runs its services; a terminal from 192.0.2.7, through sshd.',
+    );
+    expect(anna.facts.filter(({ group }) => group === 'sessions')).toHaveLength(12);
+  });
+
+  it('shows a frozen group as frozen', () => {
+    const app = only(only(part('Control groups')[0]?.inside, 'app.slice').inside, 'app-x.scope');
+    expect(app.shade).toBe('info');
+    expect(app.summary.startsWith('frozen')).toBe(true);
+    expect(app.about).toContain('frozen');
+  });
+});

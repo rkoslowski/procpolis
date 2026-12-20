@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 136 | Works end to end |
-| Open | 48 | In one of the tracks R3 to R7, before M6 |
+| Done | 140 | Works end to end |
+| Open | 44 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -33,7 +33,7 @@ extended attributes, SELinux denials and the audit log.
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
-| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 14 |
+| R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 10 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 12, open 3, out 3)
+## systemd, services and boot (done 13, open 2, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -145,7 +145,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Security exposure score | R3 | Look | yes | "Group by: Locked in by systemd" for the inhabitants (lenses color files, ADR 0028): well, partly, hardly, by the share of protections on. Each counts the same, not with the weights of `systemd-analyze security` |
 | Drop-ins and generators | R3 | Detail | yes | Moved from Out (ADR 0028): "defined in" (the unit file), "changed by" (drop-ins), "generated from" (a generator's input, such as `/etc/fstab`) |
 | Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
-| logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
+| logind sessions, seats, users | R3 | Detail | yes | On the building of the user: each session in words (a desktop on seat0, a terminal from another computer, its own systemd) and as facts (kind, class, seat, through which PAM service, since when, its first process). From logind over the system bus, not `/run/systemd/sessions`, whose files say "private data, do not parse" (ADR 0030) |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
@@ -153,7 +153,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
 
-## cgroups and resource control (done 8, open 2, out 1)
+## cgroups and resource control (done 10, open 0, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -164,8 +164,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | I/O | M3 ride | Detail | yes | Inspector |
 | PIDs | M3 ride | Detail | yes | Inspector, with the limit |
 | Pressure (PSI) | M3 ride | Detail | yes | Inspector |
-| cpuset | R3 | Detail |  | Only when a group may not use every core |
-| Freezer | R3 | Look |  | A frozen group looks iced (`cgroup.events`) |
+| cpuset | R3 | Detail | yes | "may use processors" on the group, only when its `cpuset.cpus.effective` is not all of the root group's |
+| Freezer | R3 | Look | yes | A frozen group is blue and says "frozen" (`cgroup.events`); iced looks wait for the visual pass (M6) |
 | Device access | R3 | Detail | yes | On the unit: "devices" from `DevicePolicy=` and `DeviceAllow=` of systemd, not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
@@ -185,12 +185,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Virtual machines | R2 | Detail | yes | A process that holds a KVM machine (`anon_inode:kvm-vm`, its processors `kvm-vcpu:N`) runs a virtual machine; holding `/dev/kvm` alone only asks. Inspector line, and a building in the compounds named after QEMU's `-name`; no libvirt |
 | Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
-## Security (done 18, open 2, out 5)
+## Security (done 19, open 1, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Users and groups | M3 ride | Place | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
-| Current and past logins | R3 | Detail |  | Current logins with logind sessions; no history (ADR 0028) |
+| Current and past logins | R3 | Detail | yes | Current logins with logind sessions, including where a remote one comes from; no history (ADR 0028) |
 | Password hash algorithms | Out |  |  | Reads `/etc/shadow` as root for almost nothing to show |
 | sudo and polkit rules | R1 | Detail | yes | Town hall, users and groups: who may become root with sudo, through which rule, and whether a password is asked (weak if not). From the simple lines of `/etc/sudoers` and what it includes, read with `CAP_DAC_READ_SEARCH`; polkit rules are JavaScript and stay out (ADR 0028) |
 | Process credentials | M3 ride | Detail | yes | See Credentials |

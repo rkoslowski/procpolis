@@ -28,6 +28,10 @@ namespace procpolis::sources {
 namespace {
 
 constexpr const char* kSystemd = "org.freedesktop.systemd1";
+constexpr const char* kLogind = "org.freedesktop.login1";
+constexpr const char* kLogindPath = "/org/freedesktop/login1";
+constexpr const char* kLogindManager = "org.freedesktop.login1.Manager";
+constexpr const char* kSession = "org.freedesktop.login1.Session";
 constexpr const char* kManagerPath = "/org/freedesktop/systemd1";
 constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
 constexpr const char* kUnit = "org.freedesktop.systemd1.Unit";
@@ -82,6 +86,10 @@ int read_value(sd_bus_message* message, std::string& into) {
 
 int read_value(sd_bus_message* message, std::uint64_t& into) {
     return sd_bus_message_read_basic(message, 't', &into);
+}
+
+int read_value(sd_bus_message* message, std::uint32_t& into) {
+    return sd_bus_message_read_basic(message, 'u', &into);
 }
 
 int read_value(sd_bus_message* message, bool& into) {
@@ -265,6 +273,19 @@ constexpr std::array kTimerProperties{
     property<&TimerDetails::persistent>("Persistent"),
 };
 
+constexpr std::array kSessionProperties{
+    property<&Session::type>("Type"),
+    property<&Session::kind>("Class"),
+    property<&Session::state>("State"),
+    property<&Session::remote>("Remote"),
+    property<&Session::remote_host>("RemoteHost"),
+    property<&Session::service>("Service"),
+    property<&Session::scope>("Scope"),
+    property<&Session::tty>("TTY"),
+    property<&Session::since>("Timestamp"),
+    property<&Session::leader>("Leader"),
+};
+
 /// Reads the value of the variant that `message` is at into `details`, if it has the type that
 /// `property` needs; skips it if not.
 template <typename Details>
@@ -282,11 +303,12 @@ int read_property(sd_bus_message* message, Details& details, const Property<Deta
 template <typename Details, std::size_t N>
 std::expected<Details, std::error_code>
 get_all(sd_bus* bus, std::string_view object, const char* interface,
-        const std::array<Property<Details>, N>& properties) {
+        const std::array<Property<Details>, N>& properties, Details details = {},
+        const char* service = kSystemd) {
     const std::string path{object};
     BusError error;
     sd_bus_message* raw = nullptr;
-    int r = sd_bus_call_method(bus, kSystemd, path.c_str(), kProperties, "GetAll", &error.error,
+    int r = sd_bus_call_method(bus, service, path.c_str(), kProperties, "GetAll", &error.error,
                                &raw, "s", interface);
     const Message reply{raw};
     if (r < 0) {
@@ -295,7 +317,6 @@ get_all(sd_bus* bus, std::string_view object, const char* interface,
     if (r = sd_bus_message_enter_container(raw, 'a', "{sv}"); r < 0) {
         return std::unexpected{bus_error(r)};
     }
-    Details details;
     while ((r = sd_bus_message_enter_container(raw, 'e', "sv")) > 0) {
         std::string key;
         if (r = read_value(raw, key); r < 0) {
@@ -366,6 +387,30 @@ void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts)
     }
     if (details.timer) {
         timer_facts(name, *details.timer, facts);
+    }
+}
+
+void session_facts(const Session& session, FactList& facts) {
+    const auto& item = session.id;
+    facts.text(item, "user", session.user);
+    facts.number(item, "user ID", session.uid);
+    facts.text(item, "kind", session.type);
+    facts.text(item, "class", session.kind);
+    facts.text(item, "state", session.state);
+    facts.text(item, "seat", session.seat);
+    facts.text(item, "terminal", session.tty);
+    facts.text(item, "logged in through", session.service);
+    if (session.remote) {
+        facts.text(item, "from",
+                   session.remote_host.empty() ? "another computer" : session.remote_host);
+    }
+    facts.text(item, "scope", session.scope);
+    if (session.since > 0) {
+        facts.number(item, "since", static_cast<double>(session.since) / 1e6,
+                     proto::FactUnit::UnixTime);
+    }
+    if (session.leader > 0) {
+        facts.number(item, "first process", session.leader);
     }
 }
 
@@ -538,6 +583,50 @@ std::expected<ServiceLock, std::error_code> Bus::service_lock(std::string_view o
     return get_all(bus_, object, kService, kServiceProperties);
 }
 
+std::expected<std::vector<Session>, std::error_code> Bus::sessions() const {
+    BusError error;
+    sd_bus_message* raw = nullptr;
+    int r = sd_bus_call_method(bus_, kLogind, kLogindPath, kLogindManager, "ListSessions",
+                               &error.error, &raw, "");
+    const Message reply{raw};
+    if (r >= 0) {
+        r = sd_bus_message_enter_container(raw, 'a', "(susso)");
+    }
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    std::vector<Session> listed;
+    while ((r = sd_bus_message_enter_container(raw, 'r', "susso")) > 0) {
+        Session session;
+        const char* object = nullptr;
+        r = in_order(
+            [&] { return read_value(raw, session.id); },
+            [&] { return read_value(raw, session.uid); },
+            [&] { return read_value(raw, session.user); },
+            [&] { return read_value(raw, session.seat); },
+            [&] { return sd_bus_message_read_basic(raw, 'o', static_cast<void*>(&object)); },
+            [&] { return sd_bus_message_exit_container(raw); });
+        if (r < 0) {
+            return std::unexpected{bus_error(r)};
+        }
+        session.object = object;
+        listed.push_back(std::move(session));
+    }
+    if (r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    std::vector<Session> result;
+    for (auto& session : listed) {
+        const auto object = session.object;
+        // A session that ended in between is left out.
+        if (auto read =
+                get_all(bus_, object, kSession, kSessionProperties, std::move(session), kLogind)) {
+            result.push_back(std::move(*read));
+        }
+    }
+    return result;
+}
+
 std::expected<TimerDetails, std::error_code> Bus::timer_details(std::string_view object) const {
     auto timer = get_all(bus_, object, kTimer, kTimerProperties);
     if (timer && timer->next == 0 && timer->next_since_boot > 0) {
@@ -562,8 +651,8 @@ void Bus::drop_unasked() const {
     }
 }
 
-void follow_units(std::chrono::milliseconds interval, const std::function<void(model::Batch)>& sink,
-                  const std::stop_token& stop) {
+void follow_system_bus(std::chrono::milliseconds interval,
+                       const std::function<void(model::Batch)>& sink, const std::stop_token& stop) {
     struct Known {
         std::string state;
         UnitDetails details;
@@ -572,11 +661,11 @@ void follow_units(std::chrono::milliseconds interval, const std::function<void(m
     std::map<std::string, Known, std::less<>> known;
     std::optional<Bus> bus;
     std::error_code failed; // the last failure told, so it is told once
-    const auto send = [&](std::vector<proto::FactEntry> entries) {
+    const auto send = [&](std::string group, std::vector<proto::FactEntry> entries) {
         const auto now = std::chrono::steady_clock::now().time_since_epoch();
         model::Batch batch;
         batch.facts.push_back(
-            {.name = "units",
+            {.name = std::move(group),
              .read_ns = static_cast<std::uint64_t>(
                  std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()),
              .entries = std::move(entries)});
@@ -584,13 +673,15 @@ void follow_units(std::chrono::milliseconds interval, const std::function<void(m
     };
     const auto fail = [&](std::error_code error) {
         if (error != failed) {
-            common::log_error("systemd's units are not shown: {}", error.message());
+            common::log_error("systemd's units and logins are not shown: {}", error.message());
             failed = error;
         }
         bus.reset();
         if (!known.empty()) {
             known.clear();
-            send({}); // what was told is no longer known to be true
+            // What was told is no longer known to be true.
+            send("units", {});
+            send("sessions", {});
         }
     };
     repeat(interval, stop, [&] {
@@ -638,8 +729,16 @@ void follow_units(std::chrono::milliseconds interval, const std::function<void(m
             next.insert_or_assign(row.name, std::move(unit));
         }
         known = std::move(next);
+        send("units", std::move(facts).take());
+        // Without logind (in some containers) there are no logins to tell, and units still are.
+        if (auto sessions = bus->sessions()) {
+            FactList logins;
+            for (const auto& session : *sessions) {
+                session_facts(session, logins);
+            }
+            send("sessions", std::move(logins).take());
+        }
         bus->drop_unasked();
-        send(std::move(facts).take());
     });
 }
 

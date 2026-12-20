@@ -308,6 +308,10 @@ TEST_CASE("read_control_groups walks the tree and says what each group uses") {
     system.write(service + "memory.max", "8192\n");
     system.write(service + "pids.current", "3\n");
     system.write(service + "pids.max", "10\n");
+    system.write(service + "cgroup.events", "populated 1\nfrozen 1\n");
+    system.write(tree + "cpuset.cpus.effective", "0-3\n");
+    system.write(tree + "system.slice/cpuset.cpus.effective", "0-3\n"); // all: nothing to say
+    system.write(service + "cpuset.cpus.effective", "1\n");
     // A disk, and an encrypted one on top of it. Nothing may count twice.
     system.write("sys/dev/block/259:0/device/model", "x");
     system.write("sys/dev/block/253:0/size", "1");
@@ -323,6 +327,8 @@ TEST_CASE("read_control_groups walks the tree and says what each group uses") {
                 "/system.slice/a\\x2db.service|written|20",
                 "/system.slice/a\\x2db.service|threads|3",
                 "/system.slice/a\\x2db.service|thread limit|10",
+                "/system.slice/a\\x2db.service|frozen|yes",
+                "/system.slice/a\\x2db.service|may use processors|1",
                 "/system.slice/a\\x2db.service|waiting for memory|1.5"});
 }
 

@@ -213,7 +213,7 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(facts(sources::slow_facts(), kSlowInterval));
         threads.push_back(facts(sources::network_facts(), kVitalInterval));
         threads.push_back(thread([&] { sources::follow_sockets(kSocketInterval, sink, stop); }));
-        threads.push_back(thread([&] { sources::follow_units(kSlowInterval, sink, stop); }));
+        threads.push_back(thread([&] { sources::follow_system_bus(kSlowInterval, sink, stop); }));
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));

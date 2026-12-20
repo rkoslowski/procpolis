@@ -134,6 +134,35 @@ int timer_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/
                                  name == "NextElapseUSecRealtime" ? 1'800'000'000'000'000 : 0);
 }
 
+constexpr const char* kSession = "/org/freedesktop/login1/session/_32";
+
+int list_sessions(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    // The second one ended before its properties were asked for: it has no object any more.
+    return sd_bus_reply_method_return(call, "a(susso)", 2, "2", 1000U, "anna", "seat0", kSession,
+                                      "7", 1001U, "ben", "", "/org/freedesktop/login1/session/_37");
+}
+
+int session_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                  const char* property, sd_bus_message* reply, void* /*userdata*/,
+                  sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    if (name == "Remote") {
+        return sd_bus_message_append(reply, "b", 1);
+    }
+    if (name == "Timestamp") {
+        return sd_bus_message_append(reply, "t", std::uint64_t{1'700'000'000'000'000});
+    }
+    if (name == "Leader") {
+        return sd_bus_message_append(reply, "u", 4242U);
+    }
+    return sd_bus_message_append(reply, "s",
+                                 name == "Type"         ? "tty"
+                                 : name == "Class"      ? "user"
+                                 : name == "RemoteHost" ? "192.0.2.7"
+                                 : name == "Service"    ? "sshd"
+                                                        : "");
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
 const sd_bus_vtable kManagerTable[] = {
     SD_BUS_VTABLE_START(0),
@@ -174,6 +203,24 @@ const sd_bus_vtable kTimerTable[] = {
     SD_BUS_PROPERTY("NextElapseUSecRealtime", "t", timer_value, 0, 0),
     SD_BUS_PROPERTY("LastTriggerUSec", "t", timer_value, 0, 0),
     SD_BUS_PROPERTY("Persistent", "b", timer_value, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kLogindTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("ListSessions", "", "a(susso)", list_sessions, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kSessionTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("Type", "s", session_value, 0, 0),
+    SD_BUS_PROPERTY("Class", "s", session_value, 0, 0),
+    SD_BUS_PROPERTY("Remote", "b", session_value, 0, 0),
+    SD_BUS_PROPERTY("RemoteHost", "s", session_value, 0, 0),
+    SD_BUS_PROPERTY("Service", "s", session_value, 0, 0),
+    SD_BUS_PROPERTY("Timestamp", "t", session_value, 0, 0),
+    SD_BUS_PROPERTY("Leader", "u", session_value, 0, 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -221,6 +268,10 @@ private:
                                        kOddTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kTimer, "org.freedesktop.systemd1.Timer",
                                        kTimerTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/org/freedesktop/login1",
+                                       "org.freedesktop.login1.Manager", kLogindTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kSession, "org.freedesktop.login1.Session",
+                                       kSessionTable, nullptr);
         if (sd_bus_start(bus) >= 0) {
             while (!stop.stop_requested()) {
                 const int r = sd_bus_process(bus, nullptr);
@@ -350,6 +401,21 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(timer->next == 1'800'000'000'000'000);
     CHECK(timer->last == 0);
     CHECK(timer->persistent);
+
+    const auto sessions = bus->sessions();
+    REQUIRE(sessions.has_value());
+    REQUIRE(sessions->size() == 1);
+    const auto& session = sessions->front();
+    CHECK(session.id == "2");
+    CHECK(session.uid == 1000);
+    CHECK(session.user == "anna");
+    CHECK(session.seat == "seat0");
+    CHECK(session.type == "tty");
+    CHECK(session.remote);
+    CHECK(session.remote_host == "192.0.2.7");
+    CHECK(session.service == "sshd");
+    CHECK(session.since == 1'700'000'000'000'000);
+    CHECK(session.leader == 4242);
     CHECK(lock->namespaces == ~std::uint64_t{0});
 }
 
@@ -397,4 +463,30 @@ TEST_CASE("A timer's facts say what it starts and when", "[units]") {
     CHECK(text_of(entries, "next") == "(number)");
     CHECK(text_of(entries, "last") == "(none)"); // never elapsed
     CHECK(text_of(entries, "catches up") == "(none)");
+}
+
+TEST_CASE("A session's facts say who logged in, how and from where", "[units]") {
+    FactList facts;
+    procpolis::sources::session_facts({.id = "2",
+                                       .uid = 1000,
+                                       .user = "anna",
+                                       .seat = "",
+                                       .object = "/",
+                                       .type = "tty",
+                                       .kind = "user",
+                                       .state = "active",
+                                       .remote = true,
+                                       .remote_host = "",
+                                       .service = "sshd",
+                                       .scope = "session-2.scope",
+                                       .tty = "pts/0",
+                                       .since = 0,
+                                       .leader = 0},
+                                      facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "user") == "anna");
+    CHECK(text_of(entries, "from") == "another computer");
+    CHECK(text_of(entries, "seat") == "(none)");
+    CHECK(text_of(entries, "since") == "(none)");
+    CHECK(text_of(entries, "logged in through") == "sshd");
 }

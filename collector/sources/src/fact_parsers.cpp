@@ -487,6 +487,20 @@ std::optional<FileLock> parse_lock(std::string_view line) {
     return lock;
 }
 
+void parse_group_cpuset(std::string_view group, std::string_view text, std::string_view all,
+                        FactList& facts) {
+    const auto may = trim(text);
+    if (!may.empty() && may != trim(all)) {
+        facts.text(group, "may use processors", may);
+    }
+}
+
+void parse_group_frozen(std::string_view group, std::string_view text, FactList& facts) {
+    if (value_of(text, "frozen", ' ') == "1") {
+        facts.text(group, "frozen", "yes");
+    }
+}
+
 void parse_clock(int state, const ::timex& clock, FactList& facts) {
     constexpr std::string_view kItem = "system clock";
     // TIME_ERROR comes with STA_UNSYNC: nobody has told the kernel the time for a while.
