@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 119 | Works end to end |
-| Open | 65 | In one of the tracks R2 to R7, before M6 |
+| Done | 121 | Works end to end |
+| Open | 63 | In one of the tracks R2 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -32,7 +32,7 @@ extended attributes, SELinux denials and the audit log.
 | Track | Theme | Open rows |
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
-| R2 | Compounds: Flatpak apps, VMs, networking, image layers, Quadlets | 6 |
+| R2 | Compounds: VMs, networking, image layers, Quadlets | 4 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
@@ -169,7 +169,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
-## Namespaces and containers (done 7, open 4, out 0)
+## Namespaces and containers (done 8, open 3, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -179,7 +179,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Podman containers | R2 | Place | yes | A compound per running container, with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
 | Image layers | R2 | Detail |  | On the compound: image, layers, where writes go |
 | toolbox / distrobox | R2 | Place | yes | A compound of that kind, which says what it shares on purpose: home, session, the host's files |
-| Flatpak sandboxes | R2 | Place |  | A compound per app; its permissions in the inspector and the safety check |
+| Flatpak sandboxes | R2 | Place | yes | A compound per running app with the processes of its scope; red if a permission leads out (host or home writable, `org.freedesktop.Flatpak`, the whole session bus), what it shares listed (network, all devices, X11, SSH agent, keyring). From `/.flatpak-info` through `/proc/PID/root`, only files of the process's owner (ADR 0029). Its processes then don't count as sandboxed in the safety check |
 | Container networking | R2 | Detail |  | On the compound: pasta, bridge, own interfaces |
 | chroot and pivot_root | M3 ride | Detail | yes | Inspector, if the root differs from `/` |
 | Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
@@ -324,7 +324,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Core dumps | R3 | Look |  | A mark on the building of the crashed program; when, and which signal, in the inspector; no stacks |
 | Package changes | R3 | Detail |  | In the shipyard: layered packages and the last update (rpm-ostree over D-Bus); no list of Homebrew |
 
-## Desktop and session layer (done 2, open 1, out 5)
+## Desktop and session layer (done 3, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -332,7 +332,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | XWayland apps | R1 | Detail | yes | The X11 sockets are local sockets in the City gates with their clients; the inspector of a process says which display its windows use, and the safety check notes that X11 keeps no program apart from another |
 | Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
-| Flatpak apps | R2 | Place |  | Running apps are compounds; installed apps that don't run are not shown |
+| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime; installed apps that don't run are not shown |
 | Session services | Out |  |  | Session bus, out of reach (ADR 0028) |
 | Media graph | Out |  |  | PipeWire, in the session of the user (ADR 0028) |
 | Notifications | Out |  |  | Session bus, out of reach (ADR 0028) |

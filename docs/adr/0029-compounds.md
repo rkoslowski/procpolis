@@ -41,8 +41,18 @@ container reaches into ways out (privileged; root of the host inside; the host's
 started it, writable) and what it only shares (the host's network or process list, the desktop session, no seccomp).
 A compound with a way out is red, and the safety check no longer calls its processes sandboxed.
 
-**A quarter "Compounds"**, east of the City gates, with the containers and the sandboxes that used to be in the town
-hall. Processes of a container are not repeated as a sandbox.
+**Flatpak apps the same way.** The desktop starts each app in a scope `app-flatpak-<app>-<n>.scope`, and Flatpak puts
+`/.flatpak-info` into its sandbox: the app ID, the runtime, and what it was granted (`[Context]`: shared, sockets,
+devices, filesystems; the bus names it may talk to or own). The reader "flatpak apps" reads it as one process of each
+scope sees it, through `/proc/PID/root` (opened with `openat` from `/proc/PID`, since `RESOLVE_IN_ROOT` refuses magic
+links), with the same owner rule. bwrap, which builds the sandbox, is in the scope too but sees the host's files, so it
+is skipped. The environment section is never read. Ways out of an app: `host` or the home folder writable,
+`org.freedesktop.Flatpak` on the session bus (it starts programs outside), the whole session bus unfiltered.
+
+**A quarter "Compounds"**, east of the City gates, with the containers, the Flatpak apps and the sandboxes that used to
+be in the town hall. Processes of a compound are not repeated as a sandbox; their home is the compound, so choosing one
+in a list flies there. The guest house block "From elsewhere" keeps only processes that belong to no known compound
+(a program in a folder the city doesn't show, a container of another kind).
 
 ## Consequences
 
@@ -51,6 +61,5 @@ hall. Processes of a container are not repeated as a sandbox.
 - Docker, LXC and others are not recognized; their processes stay plain sandboxes.
 - Host folders contain paths of the person's home. They reach the browser like file names do, and recordings carry them
   like any path (redaction in M6).
-- Next in R2: Flatpak apps from `/.flatpak-info` inside each app (read through `/proc/PID/root`, with the same owner
-  rule), virtual machines from holders of `/dev/kvm`, then networking, image layers and Quadlets. When Flatpak apps are
-  compounds, the guest house block "From elsewhere" goes.
+- Installed apps that don't run are not shown, as with stopped containers.
+- Next in R2: virtual machines from holders of `/dev/kvm`, then networking, image layers and Quadlets.

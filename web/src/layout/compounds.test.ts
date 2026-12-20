@@ -24,6 +24,37 @@ const only = (buildings: readonly Building[] | undefined, name: string): Buildin
   return found;
 };
 
+describe('Flatpak apps', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('flatpak apps', {
+      'org.example.Notes': { runtime: 'org.freedesktop.Platform 26.08', user: 1000, files: 'home' },
+      'org.example.Calm': { user: 1000, sockets: 'wayland' },
+    }),
+  ]);
+  const scope = (app: string) => `/user.slice/app.slice/app-flatpak-${app}-1.scope`;
+  const people = [
+    process(1, { pid: 1, rights: rights({ namespaces: [1, 2, 3, 4, 5, 6, 7, 8] }) }),
+    process(2, {
+      cgroup: scope('org.example.Notes'),
+      rights: rights({ namespaces: [1, 2, 30, 4, 5, 6, 71, 8] }),
+    }),
+  ];
+  const apps = section('Flatpak apps', people, store);
+
+  it('are one compound each, red when a permission leads out', () => {
+    expect(apps.map(({ name, people: own, shade }) => [name, own, shade])).toEqual([
+      ['org.example.Notes', [2], 'weak'],
+      ['org.example.Calm', [], 'good'],
+    ]);
+    expect(only(apps, 'org.example.Notes').summary).toBe(
+      'Flatpak app on org.freedesktop.Platform 26.08, 1 process',
+    );
+    expect(only(apps, 'org.example.Notes').about).toContain('next login');
+    expect(section('Sandboxes', people, store)).toEqual([]);
+  });
+});
+
 describe('containers', () => {
   const store = new FactStore();
   store.apply([

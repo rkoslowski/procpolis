@@ -1,6 +1,7 @@
 #include "container_facts.hpp"
 
 #include <procpolis/sources/containers.hpp>
+#include <procpolis/sources/flatpak.hpp>
 
 #include "text.hpp"
 
@@ -21,7 +22,8 @@ constexpr std::size_t kMaxContainers = 256;
 
 /// The real user of a process, from its status file.
 std::optional<std::uint32_t> owner_of(const SystemRoot& root, const std::string& pid) {
-    const auto status = root.read(std::format("proc/{}/status", pid)).value_or("");
+    // A line break in front, so that the first line is found like the others.
+    const auto status = '\n' + root.read(std::format("proc/{}/status", pid)).value_or("");
     const auto line = status.find("\nUid:");
     if (line == std::string::npos) {
         return std::nullopt;
@@ -48,6 +50,14 @@ std::string folders_text(const std::vector<HostFolder>& folders) {
     for (const HostFolder& folder : folders) {
         text += std::format("{} → {}{}\n", folder.source, folder.destination,
                             folder.read_only ? " (read-only)" : "");
+    }
+    return text;
+}
+
+std::string joined(const std::vector<std::string>& list) {
+    std::string text;
+    for (const std::string& entry : list) {
+        text += (text.empty() ? "" : ", ") + entry;
     }
     return text;
 }
@@ -97,10 +107,7 @@ void read_containers(const SystemRoot& root, FactList& facts) {
         }
         facts.text(id, "kind", kind_name(config->kind));
         facts.text(id, "privileged", config->privileged ? "yes" : "no");
-        std::string own;
-        for (const std::string& space : config->own_namespaces) {
-            own += (own.empty() ? "" : ", ") + space;
-        }
+        const auto own = joined(config->own_namespaces);
         facts.text(id, "own namespaces", own.empty() ? "none" : own);
         if (config->root_is) {
             facts.number(id, "root is host user", *config->root_is);
@@ -109,6 +116,49 @@ void read_containers(const SystemRoot& root, FactList& facts) {
         facts.text(id, "seccomp", config->seccomp ? "yes" : "no");
         facts.text(id, "SELinux", config->selinux_label.empty() ? "none" : config->selinux_label);
         facts.text(id, "host folders", folders_text(config->host_folders));
+    }
+}
+
+void read_flatpak_apps(const SystemRoot& root, FactList& facts) {
+    constexpr std::size_t kMaxApps = 256;
+    constexpr std::string_view kScope = "app-flatpak-";
+    std::set<std::string, std::less<>> scopes;
+    std::set<std::string, std::less<>> apps;
+    for (const std::string& pid : root.folders("proc")) {
+        if (!to_number(pid)) {
+            continue;
+        }
+        // The desktop starts each app in a scope "app-flatpak-<app>-<number>.scope".
+        const auto cgroup = root.read(std::format("proc/{}/cgroup", pid)).value_or("");
+        const auto start = cgroup.find(kScope);
+        const auto end = cgroup.find(".scope", start);
+        if (start == std::string::npos || end == std::string::npos) {
+            continue;
+        }
+        const auto scope = cgroup.substr(start, end - start);
+        const auto owner = owner_of(root, pid);
+        if (scopes.contains(scope) || !owner || apps.size() >= kMaxApps) {
+            continue;
+        }
+        // Not every process of the scope is in the sandbox: bwrap, which builds it, is not.
+        const auto info = parse_flatpak_info(
+            root.read_owned_in(pid, ".flatpak-info", *owner, kMaxFlatpakInfo).value_or(""));
+        if (!info) {
+            continue;
+        }
+        scopes.insert(scope);
+        if (!apps.emplace(info->app).second) {
+            continue; // a second window of the same app
+        }
+        const std::string& app = info->app;
+        facts.text(app, "runtime", info->runtime);
+        facts.number(app, "user", *owner);
+        facts.text(app, "shared", joined(info->shared));
+        facts.text(app, "sockets", joined(info->sockets));
+        facts.text(app, "devices", joined(info->devices));
+        facts.text(app, "files", joined(info->filesystems));
+        facts.text(app, "session bus", joined(info->session_bus));
+        facts.text(app, "system bus", joined(info->system_bus));
     }
 }
 

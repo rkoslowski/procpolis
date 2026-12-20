@@ -690,7 +690,7 @@ function guestHouse(_desk: Desk, crowd: Crowd): Quarter {
     blockOf(
       BLOCKS.foreign,
       'From elsewhere',
-      'Their program is inside a container, or in a folder that the city doesn’t show.',
+      'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps live in their compounds.',
       crowd.get(BLOCKS.foreign) ?? [],
     ),
     blockOf(

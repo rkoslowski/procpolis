@@ -409,3 +409,26 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
                 "def|name|web", "def|user|4242", "def|kind|container", "ghi|name|web",
                 "ghi|user|" + me, "ghi|kind|container"});
 }
+
+TEST_CASE("Flatpak apps are found in their scope, through their own view of the files") {
+    const FakeSystem system;
+    const auto me = std::to_string(::getuid());
+    const auto process = [&](const std::string& pid, std::string_view scope, std::string_view uid) {
+        system.write("proc/" + pid + "/cgroup",
+                     std::format("0::/user.slice/app.slice/{}/x\n", scope));
+        system.write("proc/" + pid + "/status", std::format("Uid:\t{0}\t{0}\t{0}\t{0}\n", uid));
+    };
+    const std::string notes =
+        "[Application]\nname=org.example.Notes\n[Context]\nfilesystems=home;\n";
+    process("10", "app-flatpak-org.example.Notes-1.scope", me); // bwrap: the host's files
+    process("11", "app-flatpak-org.example.Notes-1.scope", me);
+    system.write("proc/11/root/.flatpak-info", notes);
+    process("12", "app-flatpak-org.example.Notes-2.scope", me); // a second window
+    system.write("proc/12/root/.flatpak-info", notes);
+    process("13", "app-flatpak-org.example.Other-3.scope", "4242"); // not its owner's file
+    system.write("proc/13/root/.flatpak-info", "[Application]\nname=org.example.Other\n");
+    process("14", "app-gnome-editor-4.scope", me);
+    system.write("proc/14/root/.flatpak-info", "[Application]\nname=org.example.Fake\n");
+    CHECK(system.read("flatpak apps") ==
+          Lines{"org.example.Notes|user|" + me, "org.example.Notes|files|home"});
+}

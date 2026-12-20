@@ -293,6 +293,7 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "file locks", .read = read_file_locks},
         FactReader{.group = "input devices", .read = read_input_devices},
         FactReader{.group = "containers", .read = read_containers},
+        FactReader{.group = "flatpak apps", .read = read_flatpak_apps},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
     };

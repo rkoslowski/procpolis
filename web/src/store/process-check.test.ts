@@ -82,6 +82,17 @@ it('doesn’t count a container that reaches the host as a sandbox', () => {
   expect(inside('ab12').standing).toBe(Standing.Ordinary);
   expect(inside('ab12').reasons.join()).toContain('distrobox dev, which doesn’t keep it apart');
   expect(inside('cd34').standing).toBe(Standing.Sandboxed);
+  store.apply([facts('flatpak apps', { 'org.example.App': { user: 1000, files: 'host' } })]);
+  const app = checkProcess(
+    process(2, {
+      exe: '/app/bin/x',
+      cgroup: '/app.slice/app-flatpak-org.example.App-1.scope',
+      rights: rights(filtered),
+    }),
+    store,
+  );
+  expect(app.standing).toBe(Standing.Ordinary);
+  expect(app.reasons.join()).toContain('Flatpak app org.example.App, which doesn’t keep it apart');
 });
 
 it('knows ordinary programs and sandboxes', () => {

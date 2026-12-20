@@ -74,7 +74,7 @@ export function containers(store: FactStore): Container[] {
 }
 
 /** The home folder of a user, from the facts "users". */
-export function homeOf(store: FactStore, uid: number | null): string | null {
+export function homeFolderOf(store: FactStore, uid: number | null): string | null {
   const name = store.items('users').find((item) => store.number('users', item, 'id') === uid);
   return name === undefined ? null : store.text('users', name, 'home');
 }

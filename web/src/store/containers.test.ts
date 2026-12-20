@@ -4,7 +4,7 @@ import {
   containerById,
   containerOf,
   containers,
-  homeOf,
+  homeFolderOf,
   parseFolders,
   reachOf,
   type Container,
@@ -77,8 +77,8 @@ it('turns the facts into containers', () => {
     hostFolders: [{ source: '/home/demo', destination: '/home/demo', readOnly: false }],
   });
   expect(containers(store).map(({ own }) => own)).toEqual([['mount', 'user'], null]);
-  expect(homeOf(store, 1000)).toBe('/home/demo');
-  expect(homeOf(store, 7)).toBeNull();
+  expect(homeFolderOf(store, 1000)).toBe('/home/demo');
+  expect(homeFolderOf(store, 7)).toBeNull();
 });
 
 describe('what a container can reach', () => {
