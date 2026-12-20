@@ -184,3 +184,19 @@ TEST_CASE("Layers are followed down from a container's own") {
     CHECK(parse_layers("").empty());
     CHECK(parse_layers("{}").empty());
 }
+
+TEST_CASE("A Quadlet is found by its service and the file it was generated from") {
+    CHECK(service_of("0::/system.slice/web.service/supervisor\n") == "web.service");
+    CHECK(service_of("0::/user.slice/user-1000.slice/user@1000.service/app.slice/web.service/"
+                     "libpod-payload-ab12\n") == "web.service");
+    CHECK(service_of("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-x.scope\n") ==
+          "user@1000.service"); // the user's manager: no Quadlet file has this name
+    CHECK(service_of("0::/init.scope\n").empty());
+    CHECK(service_of("").empty());
+    CHECK(quadlet_source("[Unit]\nSourcePath=/etc/containers/systemd/web.container\n") ==
+          "/etc/containers/systemd/web.container");
+    CHECK(quadlet_source("[Unit]\nSourcePath=/etc/fstab\n").empty()); // made by another generator
+    CHECK(quadlet_source("SourcePath=web.container\n").empty());
+    CHECK(quadlet_source("[Service]\nExecStart=/usr/bin/podman run x\n").empty());
+    CHECK(quadlet_source("").empty());
+}

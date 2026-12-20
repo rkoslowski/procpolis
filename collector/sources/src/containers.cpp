@@ -246,6 +246,38 @@ std::optional<NetworkHelper> parse_network_helper(std::string_view comm, std::st
     return helper;
 }
 
+std::string service_of(std::string_view cgroup) {
+    // cgroup v2: one line "0::/path"; the service is the deepest part ending in .service.
+    std::string_view path = cgroup;
+    take_until(path, ":");
+    take_until(path, ":");
+    path = trim(path);
+    std::string_view service;
+    while (!path.empty()) {
+        const auto part = take_until(path, "/");
+        if (part.ends_with(".service") && part.size() <= kMaxName) {
+            service = part;
+        }
+    }
+    return std::string{service};
+}
+
+std::string quadlet_source(std::string_view unit) {
+    constexpr std::array kSources{".container", ".kube", ".pod"};
+    while (!unit.empty()) {
+        const auto line = trim(take_until(unit, "\n"));
+        if (line.starts_with("SourcePath=")) {
+            const auto path = line.substr(std::string_view{"SourcePath="}.size());
+            const bool quadlet = path.starts_with('/') && path.size() <= kMaxName &&
+                                 std::ranges::any_of(kSources, [&](std::string_view ending) {
+                                     return path.ends_with(ending);
+                                 });
+            return quadlet ? std::string{path} : std::string{};
+        }
+    }
+    return {};
+}
+
 std::vector<ContainerImage> parse_container_images(std::string_view text) {
     std::vector<ContainerImage> images;
     const auto document = parse_json(text);

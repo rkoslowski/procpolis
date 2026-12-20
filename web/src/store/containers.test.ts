@@ -4,6 +4,7 @@ import {
   containerById,
   describeLayers,
   describeNetwork,
+  describeUnit,
   containerOf,
   containers,
   homeFolderOf,
@@ -29,6 +30,8 @@ const box: Container = {
   ports: '',
   layers: null,
   imageSize: null,
+  unit: '',
+  declaredIn: '',
   rootIs: 1,
   seccomp: true,
   hostFolders: [],
@@ -40,6 +43,10 @@ it('finds the container of a process in its control group', () => {
   );
   expect(containerOf('/machine.slice/libpod-ab12.scope')).toBe(ID);
   expect(containerOf('/machine.slice/libpod-conmon-ab12.scope')).toBeNull(); // the watcher
+  expect(containerOf('/system.slice/web.service/libpod-payload-ab12')).toBe(ID); // a Quadlet
+  expect(containerOf('/system.slice/web.service/libpod-payload-ab12/init.scope')).toBe(ID);
+  expect(containerOf('/system.slice/web.service/supervisor')).toBeNull();
+  expect(containerOf('/system.slice/libpod-ab12')).toBeNull();
   expect(containerOf('/app.slice/app-flatpak-org.example.App-1.scope')).toBeNull();
   expect(containerOf('')).toBeNull();
 });
@@ -84,6 +91,8 @@ it('turns the facts into containers', () => {
     ports: '',
     layers: null,
     imageSize: null,
+    unit: '',
+    declaredIn: '',
     rootIs: 1,
     seccomp: false,
     hostFolders: [{ source: '/home/demo', destination: '/home/demo', readOnly: false }],
@@ -111,6 +120,18 @@ it('says how a container’s files are made', () => {
     '3 layers of the image (1200 B)',
   );
   expect(describeLayers(box, size)).toBe('');
+});
+
+it('says when systemd runs a container', () => {
+  const quadlet = {
+    ...box,
+    unit: 'web.service',
+    declaredIn: '/etc/containers/systemd/web.container',
+  };
+  expect(describeUnit(quadlet)).toContain(
+    'Quadlet in /etc/containers/systemd/web.container: systemd runs it as the service web.service',
+  );
+  expect(describeUnit(box)).toBe('');
 });
 
 it('knows a pod from the host', () => {

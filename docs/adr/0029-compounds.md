@@ -33,6 +33,11 @@ The storage's `layers.json` (and `volatile-layers.json`) links each layer to its
 container's own layer, it gives how many layers of the image lie below and their size; the container's own layer is
 where its writes go.
 
+A Quadlet (a container declared as a systemd unit) runs with `--cgroups=split`: conmon is in the unit's service, the
+container in `libpod-payload-<id>` below it. A service is only taken for a Quadlet if the unit that Quadlet's generator
+wrote (`/run/systemd/generator/` or `/run/user/<uid>/systemd/generator/`, the latter with the owner rule) names a
+`.container`, `.kube` or `.pod` file as `SourcePath=`: conmon also runs in services that merely started Podman.
+
 **Only files of the conmon's owner are read** (`SystemRoot::read_owned`: a regular file, not a symlink in the last place,
 owned by the process's real user, at most 1 MiB). Anyone can start a process called conmon with any arguments. Without
 the rule, the privileged sensor would read root-only files for them; with it, nobody learns from the sensor what they

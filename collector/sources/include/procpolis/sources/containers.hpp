@@ -94,6 +94,13 @@ struct NetworkHelper {
 [[nodiscard]] std::optional<NetworkHelper> parse_network_helper(std::string_view comm,
                                                                 std::string_view cmdline);
 
+/// The systemd service a process runs in, from /proc/PID/cgroup ("web.service"); empty if none.
+[[nodiscard]] std::string service_of(std::string_view cgroup);
+
+/// The file a Quadlet unit was generated from (SourcePath= of a unit in the generator folder):
+/// "/etc/containers/systemd/web.container". Empty if the unit wasn't made by Quadlet.
+[[nodiscard]] std::string quadlet_source(std::string_view unit);
+
 /// The image each container was made from, by ID, from containers.json.
 struct ContainerImage {
     std::string id;

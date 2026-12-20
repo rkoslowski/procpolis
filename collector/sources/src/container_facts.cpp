@@ -152,6 +152,20 @@ void read_containers(const SystemRoot& root, FactList& facts) {
             }
         }
         facts.text(id, "kind", kind_name(config->kind));
+        // A Quadlet: conmon runs in a service that Quadlet's generator wrote.
+        if (const auto service =
+                service_of(root.read(std::format("proc/{}/cgroup", pid)).value_or(""));
+            !service.empty()) {
+            const auto generated =
+                *owner == 0 ? root.read(std::format("run/systemd/generator/{}", service))
+                            : root.read_owned(
+                                  std::format("run/user/{}/systemd/generator/{}", *owner, service),
+                                  *owner, kMaxContainerFile);
+            if (const auto source = quadlet_source(generated.value_or("")); !source.empty()) {
+                facts.text(id, "unit", service);
+                facts.text(id, "declared in", source);
+            }
+        }
         facts.text(id, "privileged", config->privileged ? "yes" : "no");
         const auto own = joined(config->own_namespaces);
         facts.text(id, "own namespaces", own.empty() ? "none" : own);

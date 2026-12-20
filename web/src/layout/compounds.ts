@@ -5,6 +5,7 @@ import {
   homeFolderOf,
   describeLayers,
   describeNetwork,
+  describeUnit,
   KIND_NAMES,
   reachOf,
   type Container,
@@ -61,6 +62,7 @@ function compound(desk: Desk, container: Container, people: readonly number[]): 
     about:
       [
         ABOUT[container.kind] ?? '',
+        describeUnit(container),
         describeLayers(container, formatSize),
         describeNetwork(container),
       ]

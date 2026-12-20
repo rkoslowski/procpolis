@@ -33,6 +33,9 @@ export interface Container {
   /** The image's layers below its own, and their size; null if unknown. */
   readonly layers: number | null;
   readonly imageSize: number | null;
+  /** A Quadlet: the systemd unit that runs it, and the file it was declared in; '' if not. */
+  readonly unit: string;
+  readonly declaredIn: string;
   /** The host user that "root" inside is; null without a user namespace, where root is root. */
   readonly rootIs: number | null;
   readonly seccomp: boolean;
@@ -41,8 +44,12 @@ export interface Container {
 
 /** The container a process runs in, from its control group; null if none. */
 export function containerOf(cgroup: string): string | null {
-  // libpod-conmon-<id>.scope holds the watcher, which runs outside the container.
-  return /\/libpod-([0-9a-f]+)\.scope(\/|$)/.exec(cgroup)?.[1] ?? null;
+  // libpod-conmon-<id>.scope holds the watcher, which runs outside the container. A Quadlet runs
+  // with --cgroups=split: the container is libpod-payload-<id> inside its service.
+  const match = /\/libpod-(?:payload-)?([0-9a-f]+)(\.scope)?(\/|$)/.exec(cgroup);
+  return match === null || (match[2] === undefined && !match[0].includes('payload'))
+    ? null
+    : (match[1] ?? null);
 }
 
 /** Lines of "source → destination", " (read-only)" at the end if so. */
@@ -77,6 +84,8 @@ export function containerById(store: FactStore, id: string): Container | null {
     ports: text('ports from the host'),
     layers: store.number(CONTAINERS, id, 'image layers'),
     imageSize: store.number(CONTAINERS, id, 'image size'),
+    unit: text('unit'),
+    declaredIn: text('declared in'),
     rootIs: store.number(CONTAINERS, id, 'root is host user'),
     seccomp: text('seccomp') === 'yes',
     hostFolders: parseFolders(text('host folders')),
@@ -148,6 +157,13 @@ export function reachOf(container: Container, home: string | null): Reach {
     }
   }
   return { escapes, shares };
+}
+
+/** Who runs it, if systemd does (a Quadlet), in a sentence; '' if not. */
+export function describeUnit({ unit, declaredIn }: Container): string {
+  return unit === ''
+    ? ''
+    : `Declared as a Quadlet in ${declaredIn}: systemd runs it as the service ${unit}, starts it at boot or login if asked to, and restarts it when it fails.`;
 }
 
 /** How a container's files are made, in a sentence; '' if unknown. */

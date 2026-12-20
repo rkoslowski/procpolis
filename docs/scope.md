@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 124 | Works end to end |
-| Open | 60 | In one of the tracks R2 to R7, before M6 |
+| Done | 125 | Works end to end |
+| Open | 59 | In one of the tracks R3 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -32,7 +32,7 @@ extended attributes, SELinux denials and the audit log.
 | Track | Theme | Open rows |
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
-| R2 | Compounds: Quadlets | 1 |
+| R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
@@ -130,7 +130,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
-## systemd, services and boot (done 3, open 12, out 3)
+## systemd, services and boot (done 4, open 11, out 3)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Service sandboxing | R3 | Detail |  | Inspector and safety check |
 | Security exposure score | R3 | Look |  | One lens "how well a service is locked in", from the sandboxing properties |
 | Drop-ins and generators | R3 | Detail |  | Moved from Out (ADR 0028): where a unit is defined and what changes it, `/usr` or `/etc` |
-| Podman Quadlets | R2 | Detail |  | On the compound: declared as unit X |
+| Podman Quadlets | R2 | Detail | yes | On the compound: the service that runs it and the `.container` file it was declared in, when conmon runs in a service whose generated unit names a Quadlet file (`SourcePath=`); the container itself is found in `libpod-payload-<id>` (`--cgroups=split`) |
 | logind sessions, seats, users | R3 | Detail |  | On the building of the user: sessions, kind, since when; from `/run/systemd/sessions` |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail |  | Phases on the running image in the shipyard; start time on each unit |
