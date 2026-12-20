@@ -50,6 +50,40 @@ describe('a process with the rights of root', () => {
   });
 });
 
+it('doesn’t count a container that reaches the host as a sandbox', () => {
+  const store = system();
+  store.apply([
+    facts('containers', {
+      ab12: {
+        name: 'dev',
+        user: 1000,
+        kind: 'distrobox',
+        privileged: 'yes',
+        'own namespaces': 'user',
+      },
+      cd34: {
+        name: 'web',
+        user: 1000,
+        kind: 'container',
+        'own namespaces': 'pid, user, network',
+        seccomp: 'yes',
+      },
+    }),
+  ]);
+  const inside = (id: string) =>
+    checkProcess(
+      process(1, {
+        exe: '/usr/bin/x',
+        cgroup: `/user.slice/libpod-${id}.scope/container`,
+        rights: rights({ uidMap: [0, 1000, 1] }),
+      }),
+      store,
+    );
+  expect(inside('ab12').standing).toBe(Standing.Ordinary);
+  expect(inside('ab12').reasons.join()).toContain('distrobox dev, which doesn’t keep it apart');
+  expect(inside('cd34').standing).toBe(Standing.Sandboxed);
+});
+
 it('knows ordinary programs and sandboxes', () => {
   expect(check({}).standing).toBe(Standing.Ordinary);
   expect(check({ rights: rights(filtered) }).standing).toBe(Standing.Sandboxed);

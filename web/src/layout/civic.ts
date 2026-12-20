@@ -17,6 +17,7 @@ import {
 import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { auditOffice } from './audit';
 import { cityGates } from './city-gates';
+import { compoundsQuarter } from './compounds';
 import { gates } from './gates';
 import { BLOCKS, type Crowd } from './people';
 import {
@@ -757,6 +758,7 @@ export function planQuarters(
     shipyard,
     guestHouse,
     (d: Desk) => cityGates(d, { sockets, processes }),
+    (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => townHall(d, processes, programs),
     unsorted,
   ]

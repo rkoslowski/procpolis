@@ -1,0 +1,86 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Podman containers, without asking Podman (track R2, ADR 0029). Each running container has a
+// conmon process that watches it, and its command line says where the container's files are.
+// Those files are written by whoever started the container, so everything here is hostile input.
+
+namespace procpolis::sources {
+
+/// The largest config.json or containers.json that is read. Real ones have 40 KiB and about 1 KiB
+/// per container.
+inline constexpr std::size_t kMaxContainerFile = std::size_t{1} << 20U;
+
+/// What conmon's command line says about the container it watches.
+struct Conmon {
+    /// The full ID, as in the control group "libpod-<id>.scope".
+    std::string id;
+    std::string name;
+    /// The folder with config.json.
+    std::string bundle;
+    /// Podman's storage: <storage>/<driver>-containers/containers.json.
+    std::string storage;
+    std::string driver;
+    /// Podman's files while it runs (.containerenv, secrets).
+    std::string runroot;
+    /// `podman exec` starts a conmon of its own for a command in a running container.
+    bool exec{};
+
+    bool operator==(const Conmon&) const = default;
+};
+
+/// From /proc/PID/cmdline (arguments separated by NULs). Nothing without an ID or a bundle.
+[[nodiscard]] std::optional<Conmon> parse_conmon(std::string_view cmdline);
+
+/// A folder of the host that the container sees.
+struct HostFolder {
+    std::string source;
+    std::string destination;
+    bool read_only{};
+
+    bool operator==(const HostFolder&) const = default;
+};
+
+enum class ContainerKind : std::uint8_t { Container, Toolbox, Distrobox };
+
+/// What the OCI runtime was told to build (the bundle's config.json).
+struct ContainerConfig {
+    ContainerKind kind{ContainerKind::Container};
+    /// podman run --privileged: all rights, all devices, no filters.
+    bool privileged{};
+    /// Namespaces it has for itself ("network", "pid", ...). What is missing it shares with the
+    /// host.
+    std::vector<std::string> own_namespaces;
+    /// Which host user "root" inside is. None: no user namespace, so root is root.
+    std::optional<std::uint32_t> root_is;
+    std::size_t rights{};
+    bool seccomp{};
+    std::string selinux_label;
+    /// Bind mounts from the host, without /dev, /proc, /sys and Podman's own files. At most 64.
+    std::vector<HostFolder> host_folders;
+
+    bool operator==(const ContainerConfig&) const = default;
+};
+
+/// Nothing if it isn't a JSON object, or nests deeper than any real one does. Bind mounts from the
+/// `podman` folders (storage and runroot) are Podman's own, not the host's.
+[[nodiscard]] std::optional<ContainerConfig>
+parse_container_config(std::string_view json, std::span<const std::string_view> podman);
+
+/// The image each container was made from, by ID, from containers.json.
+struct ContainerImage {
+    std::string id;
+    std::string image;
+
+    bool operator==(const ContainerImage&) const = default;
+};
+[[nodiscard]] std::vector<ContainerImage> parse_container_images(std::string_view json);
+
+} // namespace procpolis::sources

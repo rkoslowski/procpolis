@@ -1,10 +1,9 @@
 import type { ProcessStore } from '../store/processes';
-import { findSandboxes, peopleByGroup, unitName, type Sandbox } from '../store/groups';
+import { peopleByGroup, unitName } from '../store/groups';
 import { lockedFiles } from '../store/locks';
 import { describeSudo, sudoNamesOfUser, sudoPower } from '../store/sudo';
-import { formatMap, groupName, NAMESPACES, USER_KINDS, userKind } from '../store/rights';
+import { groupName, USER_KINDS, userKind } from '../store/rights';
 import { formatPeople, formatSize } from '../ui/format';
-import { processName } from '../ui/process';
 import { memoryShare } from './people';
 import { registry, type Registered } from './registry';
 import { building, clamp, logarithmic, type Building, type Desk, type Quarter } from './quarter';
@@ -183,31 +182,6 @@ function userGroups(desk: Desk, processes: ProcessStore): Building[] {
   });
 }
 
-function sandbox({ id, own, people }: Sandbox): Building[] {
-  const [oldest] = people;
-  if (oldest === undefined) {
-    return [];
-  }
-  const kinds = own.map((kind) => NAMESPACES[kind]?.[1] ?? '');
-  const uidMap = oldest.rights?.uidMap ?? [];
-  const isContainer = own.length >= NAMESPACES.length / 2;
-  return [
-    building({
-      id,
-      name: processName(oldest),
-      height: own.length / NAMESPACES.length,
-      shade: isContainer ? 'good' : 'info',
-      summary: `${formatPeople(people.length)}, ${own.length === 1 ? '1 own namespace' : `${String(own.length)} own namespaces`}`,
-      about:
-        `Sees a part of the system as if it were all of it. Has its own: ${kinds.join(', ')}.` +
-        (isContainer ? ' That is what a container is made of.' : '') +
-        (uidMap.length > 0 ? ` Its users: ${formatMap(uidMap)}.` : ''),
-      facts: [],
-      people: people.map((process) => process.id),
-    }),
-  ];
-}
-
 export function townHall(
   desk: Desk,
   processes: ProcessStore,
@@ -219,12 +193,11 @@ export function townHall(
   desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
   const groups = controlGroups(desk, processes);
-  const boxes = findSandboxes(processes).flatMap(sandbox);
   const count = desk.store.items(GROUPS).length;
   return {
     name: 'Town hall',
     about: 'Which processes belong together, and to whom.',
-    summary: `${String(count)} control groups, ${String(boxes.length)} sandboxes`,
+    summary: `${String(count)} control groups`,
     sections: [
       {
         name: 'Control groups',
@@ -235,13 +208,6 @@ export function townHall(
         weight: 170,
       },
       registry(desk, programs),
-      {
-        name: 'Sandboxes',
-        about:
-          'Processes that share namespaces: they see their own files, network or process list instead of those of the system. Containers are made of this, and so is the protection of many services. Those of other users are only visible with the rights of root.',
-        buildings: boxes,
-        weight: 60,
-      },
       {
         name: 'Users',
         about: 'Everyone in whose name a process can run. Higher: runs more.',

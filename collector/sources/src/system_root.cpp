@@ -15,6 +15,7 @@
 #include <format>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace procpolis::sources {
 
@@ -40,6 +41,29 @@ common::Result<std::string> SystemRoot::read(const std::string& path) const {
     return open(path, O_RDONLY).and_then([](const common::UniqueFd& fd) {
         return read_all(fd.get());
     });
+}
+
+common::Result<std::string> SystemRoot::read_owned(const std::string& path, std::uint32_t owner,
+                                                   std::size_t limit) const {
+    // O_NONBLOCK: a FIFO in its place would otherwise wait for a writer forever.
+    auto fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY);
+    if (!fd) {
+        return std::unexpected{fd.error()};
+    }
+    struct stat info{};
+    if (::fstat(fd->get(), &info) != 0) {
+        return common::fail_errno();
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return std::unexpected{std::make_error_code(std::errc::invalid_argument)};
+    }
+    if (std::cmp_not_equal(info.st_uid, owner)) {
+        return std::unexpected{std::make_error_code(std::errc::operation_not_permitted)};
+    }
+    if (std::cmp_greater(info.st_size, limit)) {
+        return std::unexpected{std::make_error_code(std::errc::file_too_large)};
+    }
+    return read_all(fd->get());
 }
 
 std::string SystemRoot::read_word(const std::string& path) const {

@@ -3,6 +3,8 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -27,6 +29,12 @@ public:
     /// The contents of a file.
     [[nodiscard]] common::Result<std::string> read(const std::string& path) const;
 
+    /// The contents of a regular file that belongs to `owner`, at most `limit` bytes. For paths
+    /// that a process names, such as a container's files on the command line of conmon: the sensor
+    /// must not read for a user what that user couldn't read anyway. A symlink as the last part
+    /// fails (ELOOP), another owner with EPERM, a larger file with EFBIG.
+    [[nodiscard]] common::Result<std::string>
+    read_owned(const std::string& path, std::uint32_t owner, std::size_t limit) const;
     /// The contents without blanks and line breaks around them. Empty if the file can't be read:
     /// the usual reason is that this kernel or machine doesn't have it.
     [[nodiscard]] std::string read_word(const std::string& path) const;

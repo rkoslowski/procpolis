@@ -1,5 +1,6 @@
 import { ProcessFlags } from '../protocol/generated/procpolis/proto/process-flags.js';
 import { SeccompMode } from '../protocol/generated/procpolis/proto/seccomp-mode.js';
+import { containerById, containerOf, homeOf, KIND_NAMES, reachOf } from './containers';
 import type { FactStore } from './facts';
 import { inputsOf, isDesktop } from './held';
 import type { Activity, Process } from './processes';
@@ -59,6 +60,19 @@ function suspicions({ exe, flags, tracer }: Process): string[] {
   return result;
 }
 
+/** Why the container of a process doesn't keep it apart from the host; null if it does, or none. */
+function leakyContainer(process: Process, facts: FactStore): string | null {
+  const id = containerOf(process.cgroup);
+  const container = id === null ? null : containerById(facts, id);
+  if (container === null) {
+    return null;
+  }
+  const [escape] = reachOf(container, homeOf(facts, container.user)).escapes;
+  return escape === undefined
+    ? null
+    : `It runs in the ${KIND_NAMES[container.kind] ?? container.kind} ${container.name}, which doesn’t keep it apart from the host: ${escape}.`;
+}
+
 /** What else is known about a process: its activity, and the displays it uses (see displaysOf). */
 export interface Seen {
   readonly activity?: Activity | undefined;
@@ -114,8 +128,13 @@ export function checkProcess(
       'It shows its windows through X11 (XWayland), which keeps no program apart from another: every X11 program can read what is typed into the others and see their windows.',
     );
   }
+  const leaky = leakyContainer(process, facts);
+  if (leaky !== null) {
+    notes.push(leaky);
+  }
   const isSandboxed =
-    rights.uidMap.length > 0 || (rights.seccomp !== SeccompMode.None && rights.noNewPrivs);
+    leaky === null &&
+    (rights.uidMap.length > 0 || (rights.seccomp !== SeccompMode.None && rights.noNewPrivs));
   if (isSandboxed) {
     notes.push(
       rights.uidMap.length > 0

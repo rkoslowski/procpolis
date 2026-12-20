@@ -1,0 +1,140 @@
+#include <procpolis/sources/containers.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <string>
+#include <string_view>
+
+using namespace procpolis::sources;
+using namespace std::string_view_literals;
+
+namespace {
+
+constexpr std::array<std::string_view, 2> kPodman{"/home/demo/.local/share/containers/storage",
+                                                  "/run/user/1000/containers"};
+
+/// A distrobox as Podman writes it, shortened.
+constexpr std::string_view kDistrobox = R"({
+  "ociVersion": "1.0.0",
+  "process": {
+    "args": ["/usr/bin/entrypoint", "--name", "demo"],
+    "capabilities": {"effective": ["CAP_CHOWN", "CAP_SYS_ADMIN", "CAP_NET_ADMIN"]}
+  },
+  "annotations": {"io.podman.annotations.privileged": "TRUE"},
+  "mounts": [
+    {"destination": "/proc", "type": "proc", "source": "proc"},
+    {"destination": "/dev", "type": "bind", "source": "/dev", "options": ["rbind"]},
+    {"destination": "/run/host/", "type": "bind", "source": "/", "options": ["rbind"]},
+    {"destination": "/etc/hosts", "type": "bind", "source": "/etc/hosts", "options": ["ro", "rbind"]},
+    {"destination": "/usr/bin/entrypoint", "type": "bind", "source": "/usr/bin/distrobox-init",
+     "options": ["ro", "rbind"]},
+    {"destination": "/run/.containerenv", "type": "bind",
+     "source": "/run/user/1000/containers/overlay-containers/1/userdata/.containerenv"},
+    {"destination": "/var/log/journal", "type": "bind",
+     "source": "/home/demo/.local/share/containers/storage/volumes/2/_data"},
+    {"destination": "/home/demo", "type": "bind", "source": "/home/demo", "options": ["rbind"]}
+  ],
+  "linux": {
+    "uidMappings": [{"containerID": 1000, "hostID": 0, "size": 1},
+                    {"containerID": 0, "hostID": 1, "size": 1000}],
+    "namespaces": [{"type": "uts"}, {"type": "mount"}, {"type": "user"},
+                   {"type": "network", "path": "/proc/1/ns/net"}]
+  }
+})";
+
+} // namespace
+
+TEST_CASE("parse_conmon finds the container and Podman's folders") {
+    const auto conmon = parse_conmon(
+        "/usr/bin/conmon\0--api-version\0"
+        "1\0-c\0abc123\0-u\0abc123\0-r\0/usr/bin/crun\0"
+        "-b\0/data/abc123/userdata\0-n\0web\0--exit-command-arg\0--root\0"
+        "--exit-command-arg\0/data\0--exit-command-arg\0--runroot\0--exit-command-arg\0/run/c\0"sv);
+    CHECK(conmon == Conmon{.id = "abc123",
+                           .name = "web",
+                           .bundle = "/data/abc123/userdata",
+                           .storage = "/data",
+                           .driver = "overlay",
+                           .runroot = "/run/c",
+                           .exec = false});
+    const auto exec = parse_conmon("conmon\0-c\0abc\0-b\0/b\0-e\0--exec-attach\0"sv);
+    CHECK((exec && exec->exec));
+    CHECK_FALSE(parse_conmon("conmon\0-b\0/b\0"sv));             // no ID
+    CHECK_FALSE(parse_conmon("conmon\0-c\0../etc\0-b\0/b\0"sv)); // not an ID
+    CHECK_FALSE(parse_conmon("conmon\0-c\0abc\0"sv));            // no bundle
+    CHECK_FALSE(parse_conmon("conmon\0-c"sv));
+    CHECK_FALSE(parse_conmon(""));
+}
+
+TEST_CASE("parse_container_config tells what a container can reach") {
+    const auto config = parse_container_config(kDistrobox, kPodman);
+    CHECK(config ==
+          ContainerConfig{
+              .kind = ContainerKind::Distrobox,
+              .privileged = true,
+              .own_namespaces = {"mount", "user", "uts"},
+              .root_is = 1,
+              .rights = 3,
+              .seccomp = false,
+              .selinux_label = "",
+              .host_folders =
+                  {{.source = "/", .destination = "/run/host/", .read_only = false},
+                   {.source = "/etc/hosts", .destination = "/etc/hosts", .read_only = true},
+                   {.source = "/usr/bin/distrobox-init",
+                    .destination = "/usr/bin/entrypoint",
+                    .read_only = true},
+                   {.source = "/home/demo", .destination = "/home/demo", .read_only = false}},
+          });
+    const auto toolbox = parse_container_config(
+        R"({"process": {"args": ["/usr/bin/toolbox", "--log-level", "debug", "init-container"],
+                        "selinuxLabel": "system_u:system_r:container_t:s0"},
+            "linux": {"seccomp": {"defaultAction": "SCMP_ACT_ERRNO"},
+                      "namespaces": [{"type": "pid"}, {"type": "pid"}, {"type": "network"}]}})",
+        kPodman);
+    // No user namespace: root inside is root.
+    CHECK(toolbox == ContainerConfig{.kind = ContainerKind::Toolbox,
+                                     .privileged = false,
+                                     .own_namespaces = {"network", "pid"},
+                                     .root_is = std::nullopt,
+                                     .rights = 0,
+                                     .seccomp = true,
+                                     .selinux_label = "system_u:system_r:container_t:s0",
+                                     .host_folders = {}});
+}
+
+TEST_CASE("parse_container_config survives broken and hostile files") {
+    CHECK_FALSE(parse_container_config("", kPodman));
+    CHECK_FALSE(parse_container_config("[1, 2]", kPodman));
+    CHECK_FALSE(parse_container_config(R"({"process": )", kPodman));
+    CHECK_FALSE(parse_container_config(std::string(100, '[') + std::string(100, ']'), kPodman));
+    CHECK_FALSE(parse_container_config("{\"a\": \"" + std::string(kMaxContainerFile, 'x') + "\"}",
+                                       kPodman));
+    // Wrong types everywhere: ignored, not trusted.
+    const auto odd = parse_container_config(
+        R"({"process": "x", "mounts": [1, {"type": "bind", "source": 7}, {"type": "bind",
+            "source": "/a\nb", "destination": "/c"}], "linux": {"uidMappings": [{"containerID": 0,
+            "hostID": -5, "size": 1}, {"containerID": 0, "hostID": 99999999999, "size": 1}],
+            "namespaces": "all"}, "annotations": {"io.podman.annotations.privileged": true}})",
+        kPodman);
+    CHECK(odd == ContainerConfig{});
+    std::string many = R"({"mounts": [)";
+    for (int i = 0; i < 100; ++i) {
+        many += R"({"type": "bind", "source": "/x", "destination": "/y"},)";
+    }
+    many += "{}]}";
+    CHECK(parse_container_config(many, kPodman).value_or(ContainerConfig{}).host_folders.size() ==
+          64);
+}
+
+TEST_CASE("parse_container_images reads the image of each container") {
+    CHECK(
+        parse_container_images(
+            R"([{"id": "abc", "metadata": "{\"image-name\":\"registry.example/demo:1\",\"name\":\"web\"}"},
+                  {"id": "def", "metadata": "not json"},
+                  {"id": "../x", "metadata": "{\"image-name\":\"bad\"}"},
+                  {"metadata": "{\"image-name\":\"no id\"}"}, 5])") ==
+        std::vector<ContainerImage>{{.id = "abc", .image = "registry.example/demo:1"}});
+    CHECK(parse_container_images("{}").empty());
+    CHECK(parse_container_images("").empty());
+}

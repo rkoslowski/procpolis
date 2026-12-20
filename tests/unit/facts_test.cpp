@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,7 @@
 #include <vector>
 
 using namespace procpolis;
+using namespace std::string_view_literals;
 
 namespace {
 
@@ -373,4 +375,37 @@ TEST_CASE("read_file_locks finds the file behind a lock among those that its own
           Lines{path + "|kind|POSIX", path + "|locked for writing by|7",
                 "inode 5 on 00:24|kind|FLOCK", "inode 5 on 00:24|locked for reading by|77",
                 "inode 5 on 00:24|waiting|8", "inode 6 on 00:24|kind|OFDLCK"});
+}
+
+TEST_CASE("Containers are found through conmon, and only their owner's files are read") {
+    const FakeSystem system;
+    const auto me = std::to_string(::getuid());
+    const auto conmon = [&](const std::string& pid, std::string_view id, std::string_view uid,
+                            std::string_view bundle) {
+        system.write("proc/" + pid + "/comm", "conmon\n");
+        system.write("proc/" + pid + "/status",
+                     std::format("Name:\tconmon\nUid:\t{0}\t{0}\t{0}\t{0}\n", uid));
+        system.write("proc/" + pid + "/cmdline",
+                     std::format("conmon\0-c\0{}\0-n\0web\0-b\0{}\0--exit-command-arg\0--root\0"
+                                 "--exit-command-arg\0/store\0"sv,
+                                 id, bundle));
+    };
+    system.write("store/abc/config.json",
+                 R"({"annotations": {"io.podman.annotations.privileged": "TRUE"},
+                     "mounts": [{"type": "bind", "source": "/srv", "destination": "/srv"}],
+                     "linux": {"namespaces": [{"type": "pid"}, {"type": "network"}]}})");
+    system.write("store/overlay-containers/containers.json",
+                 R"([{"id": "abc", "metadata": "{\"image-name\":\"demo:1\"}"}])");
+    conmon("10", "abc", me, "/store/abc");
+    conmon("11", "abc", me, "/store/abc");     // podman exec: the same container once more
+    conmon("12", "def", "4242", "/store/abc"); // claims files that aren't its own
+    system.link("store/link/config.json", "../abc/config.json");
+    conmon("13", "ghi", me, "/store/link"); // a symlink in the last place
+    system.write("proc/14/comm", "bash\n");
+    CHECK(system.read("containers") ==
+          Lines{"abc|name|web", "abc|user|" + me, "abc|image|demo:1", "abc|kind|container",
+                "abc|privileged|yes", "abc|own namespaces|network, pid", "abc|rights|0",
+                "abc|seccomp|no", "abc|SELinux|none", "abc|host folders|/srv → /srv\n",
+                "def|name|web", "def|user|4242", "def|kind|container", "ghi|name|web",
+                "ghi|user|" + me, "ghi|kind|container"});
 }

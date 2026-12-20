@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 116 | Works end to end |
-| Open | 68 | In one of the tracks R2 to R7, before M6 |
+| Done | 119 | Works end to end |
+| Open | 65 | In one of the tracks R2 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -32,7 +32,7 @@ extended attributes, SELinux denials and the audit log.
 | Track | Theme | Open rows |
 | --- | --- | --- |
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
-| R2 | Compounds: containers, toolboxes, Flatpak apps, VMs | 9 |
+| R2 | Compounds: Flatpak apps, VMs, networking, image layers, Quadlets | 6 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal | 25 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 16 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
@@ -169,21 +169,21 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Device access | R3 | Detail |  | From `DeviceAllow` of systemd (D-Bus), not the BPF programs |
 | Attached cgroup BPF programs | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
 
-## Namespaces and containers (done 4, open 7, out 0)
+## Namespaces and containers (done 7, open 4, out 0)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Namespace types | M3 ride | Detail | yes | All eight, in the inspector of a process |
-| Namespace groups | M3 ride | Place | yes | Town hall, the sandboxes: who shares one with whom. They become compounds in R2 |
+| Namespace groups | M3 ride | Place | yes | Compounds, the sandboxes: who shares one with whom; processes of a container are in its compound instead (ADR 0029) |
 | User namespace mappings | M3 ride | Detail | yes | Inspector: who root in there really is |
-| Podman containers | R2 | Place |  | A compound: name, image, state; from the control group, the command line of `conmon` and the state files of Podman, no API |
+| Podman containers | R2 | Place | yes | A compound per running container, with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
 | Image layers | R2 | Detail |  | On the compound: image, layers, where writes go |
-| toolbox / distrobox | R2 | Place |  | A compound marked "shares your home" |
+| toolbox / distrobox | R2 | Place | yes | A compound of that kind, which says what it shares on purpose: home, session, the host's files |
 | Flatpak sandboxes | R2 | Place |  | A compound per app; its permissions in the inspector and the safety check |
 | Container networking | R2 | Detail |  | On the compound: pasta, bridge, own interfaces |
 | chroot and pivot_root | M3 ride | Detail | yes | Inspector, if the root differs from `/` |
 | Virtual machines | R2 | Detail |  | A process that holds `/dev/kvm` runs a virtual machine; no libvirt |
-| Escape surface | R2 | Look |  | A compound that can reach the host is red; safety check |
+| Escape surface | R2 | Look | yes | A container compound is red if it has a way out (privileged, root of the host inside, the host's files or the starter's home writable); what it only shares is listed. Its processes then don't count as sandboxed in the safety check. Flatpak permissions with Flatpak sandboxes |
 
 ## Security (done 18, open 2, out 5)
 
