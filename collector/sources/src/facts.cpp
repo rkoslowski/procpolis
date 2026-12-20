@@ -5,6 +5,7 @@
 #include "kernel_facts.hpp"
 #include "lock_facts.hpp"
 #include "repeat.hpp"
+#include "time_facts.hpp"
 #include "user_facts.hpp"
 
 #include <unistd.h>
@@ -290,6 +291,8 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "users", .read = read_users},
         FactReader{.group = "groups", .read = read_groups},
         FactReader{.group = "sudo", .read = read_sudo},
+        FactReader{.group = "clock", .read = read_clock},
+        FactReader{.group = "scheduled jobs", .read = read_scheduled_jobs},
         FactReader{.group = "file locks", .read = read_file_locks},
         FactReader{.group = "input devices", .read = read_input_devices},
         FactReader{.group = "containers", .read = read_containers},

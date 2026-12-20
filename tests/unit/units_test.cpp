@@ -44,6 +44,7 @@ std::string text_of(const std::vector<procpolis::proto::FactEntry>& entries, std
 
 constexpr const char* kGood = "/org/freedesktop/systemd1/unit/web_2eservice";
 constexpr const char* kOdd = "/org/freedesktop/systemd1/unit/odd_2eservice";
+constexpr const char* kTimer = "/org/freedesktop/systemd1/unit/trim_2etimer";
 
 int list_units(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
     return sd_bus_reply_method_return(call, "a(ssssssouso)", 2, "web.service", "The web server",
@@ -111,6 +112,28 @@ int lock_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
     return sd_bus_message_append(reply, "a(ss)", 1, "/dev/dri", "rw");
 }
 
+int timer_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*/,
+                const char* property, sd_bus_message* reply, void* /*userdata*/,
+                sd_bus_error* /*error*/) {
+    const std::string_view name{property};
+    if (name == "Unit") {
+        return sd_bus_message_append(reply, "s", "trim.service");
+    }
+    if (name == "TimersCalendar") {
+        return sd_bus_message_append(reply, "a(sst)", 1, "OnCalendar", "Mon *-*-* 00:00:00",
+                                     std::uint64_t{1'800'000'000'000'000});
+    }
+    if (name == "TimersMonotonic") {
+        return sd_bus_message_append(reply, "a(stt)", 1, "OnBootUSec", std::uint64_t{900'000'000},
+                                     std::uint64_t{0});
+    }
+    if (name == "Persistent") {
+        return sd_bus_message_append(reply, "b", 1);
+    }
+    return sd_bus_message_append(reply, "t",
+                                 name == "NextElapseUSecRealtime" ? 1'800'000'000'000'000 : 0);
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
 const sd_bus_vtable kManagerTable[] = {
     SD_BUS_VTABLE_START(0),
@@ -140,6 +163,17 @@ const sd_bus_vtable kServiceTable[] = {
     SD_BUS_PROPERTY("SystemCallFilter", "(bas)", lock_value, 0, 0),
     SD_BUS_PROPERTY("DevicePolicy", "s", lock_value, 0, 0),
     SD_BUS_PROPERTY("DeviceAllow", "a(ss)", lock_value, 0, 0),
+    SD_BUS_VTABLE_END,
+};
+
+const sd_bus_vtable kTimerTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("Unit", "s", timer_value, 0, 0),
+    SD_BUS_PROPERTY("TimersCalendar", "a(sst)", timer_value, 0, 0),
+    SD_BUS_PROPERTY("TimersMonotonic", "a(stt)", timer_value, 0, 0),
+    SD_BUS_PROPERTY("NextElapseUSecRealtime", "t", timer_value, 0, 0),
+    SD_BUS_PROPERTY("LastTriggerUSec", "t", timer_value, 0, 0),
+    SD_BUS_PROPERTY("Persistent", "b", timer_value, 0, 0),
     SD_BUS_VTABLE_END,
 };
 
@@ -185,6 +219,8 @@ private:
                                        kServiceTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, kOdd, "org.freedesktop.systemd1.Unit",
                                        kOddTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, kTimer, "org.freedesktop.systemd1.Timer",
+                                       kTimerTable, nullptr);
         if (sd_bus_start(bus) >= 0) {
             while (!stop.stop_requested()) {
                 const int r = sd_bus_process(bus, nullptr);
@@ -212,6 +248,7 @@ TEST_CASE("Services and scopes that are there, and every unit that failed, are s
     CHECK(is_shown(row("disk.mount", "failed", "failed")));
     CHECK_FALSE(is_shown(row("web.service", "inactive", "dead")));
     CHECK_FALSE(is_shown(row("gone.service", "active", "running", "not-found")));
+    CHECK(is_shown(row("trim.timer", "active", "waiting")));
     CHECK_FALSE(is_shown(row("multi-user.target", "active", "active")));
     CHECK_FALSE(is_shown(row("dev-sda.device", "active", "plugged")));
 }
@@ -229,7 +266,8 @@ TEST_CASE("A unit's facts say its state, its files and what it depends on", "[un
                            .wants = {},
                            .after = {"network.target", "db.service"},
                            .wanted_by = {},
-                           .lock = {}},
+                           .lock = {},
+                           .timer = {}},
                facts);
     const auto entries = std::move(facts).take();
     CHECK(text_of(entries, "state") == "active");
@@ -301,6 +339,17 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(lock->devices[0].device == "/dev/dri");
     CHECK(lock->devices[0].access == "rw");
     CHECK_FALSE(lock->private_tmp); // not sent: as systemd's default
+
+    const auto timer = bus->timer_details(kTimer);
+    REQUIRE(timer.has_value());
+    CHECK(timer->starts == "trim.service");
+    REQUIRE(timer->calendar.size() == 1);
+    CHECK(timer->calendar[0].spec == "Mon *-*-* 00:00:00");
+    REQUIRE(timer->monotonic.size() == 1);
+    CHECK(timer->monotonic[0].after == 900'000'000);
+    CHECK(timer->next == 1'800'000'000'000'000);
+    CHECK(timer->last == 0);
+    CHECK(timer->persistent);
     CHECK(lock->namespaces == ~std::uint64_t{0});
 }
 
@@ -328,4 +377,24 @@ TEST_CASE("A service's lock says who it runs as and which protections are on", "
           "not root, fewer rights, only some devices, no new namespaces, system calls filtered");
     CHECK(text_of(entries, "rights").starts_with("2 of "));
     CHECK(text_of(entries, "devices") == "the basic ones (null, zero, random, tty), /dev/dri (rw)");
+}
+
+TEST_CASE("A timer's facts say what it starts and when", "[units]") {
+    FactList facts;
+    procpolis::sources::timer_facts(
+        "trim.timer",
+        {.starts = "trim.service",
+         .calendar = {{.base = "OnCalendar", .spec = "Mon *-*-* 00:00:00", .next = 0}},
+         .monotonic = {{.base = "OnUnitActiveUSec", .after = 3'600'000'000, .next = 0}},
+         .next = 1'800'000'000'000'000,
+         .next_since_boot = 0,
+         .last = 0,
+         .persistent = false},
+        facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "starts") == "trim.service");
+    CHECK(text_of(entries, "when") == "Mon *-*-* 00:00:00; OnUnitActiveSec=3600s");
+    CHECK(text_of(entries, "next") == "(number)");
+    CHECK(text_of(entries, "last") == "(none)"); // never elapsed
+    CHECK(text_of(entries, "catches up") == "(none)");
 }

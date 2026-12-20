@@ -25,6 +25,7 @@ add_library(procpolis_sources
     src/processes.cpp
     src/syscalls.cpp
     src/system_root.cpp
+    src/time_facts.cpp
     src/units.cpp
     src/user_facts.cpp
     src/xattrs.cpp)

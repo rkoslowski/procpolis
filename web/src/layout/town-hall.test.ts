@@ -181,3 +181,41 @@ describe('units', () => {
     expect(desk.rest().filter(({ group }) => group === 'units')).toEqual([]);
   });
 });
+
+describe('timetable', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('units', {
+      'trim.timer': {
+        description: 'Trim the disks weekly',
+        state: 'active',
+        'sub state': 'waiting',
+        starts: 'trim.service',
+        when: 'Mon *-*-* 00:00:00',
+        'catches up': 'a time missed while the computer was off',
+      },
+    }),
+    facts('clock', { 'system clock': { synchronized: 'no', offset: 0.5 } }),
+    facts('scheduled jobs', { '/etc/crontab': { jobs: 2 } }),
+  ]);
+  const desk = new Desk(store);
+  const hall = townHall(desk, new ProcessStore());
+  const times = hall.sections.find((s) => s.name === 'Timetable')?.buildings ?? [];
+
+  it('has the clock, the timers and the cron jobs', () => {
+    expect(times.map(({ name, summary }) => [name, summary])).toEqual([
+      ['The clock', 'not synchronized'],
+      ['trim.timer', 'Mon *-*-* 00:00:00'],
+      ['/etc/crontab', '2 jobs'],
+    ]);
+    expect(only(times, 'The clock').shade).toBe('weak');
+    expect(only(times, 'trim.timer').about).toContain('starts trim.service');
+    expect(only(times, 'trim.timer').about).toContain('caught up');
+  });
+
+  it('keeps timers out of the units without processes', () => {
+    const without = hall.sections.find((s) => s.name === 'Units without processes');
+    expect(without?.buildings).toEqual([]);
+    expect(desk.rest()).toEqual([]);
+  });
+});

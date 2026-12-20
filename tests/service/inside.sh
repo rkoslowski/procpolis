@@ -67,6 +67,8 @@ if [[ -S /run/dbus/system_bus_socket ]]; then
     city '^fact "units" "procpolis-sensor.service" "state" "active"' > /dev/null ||
         fail "it can't ask systemd about its units"
 fi
+# adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
+city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
 case $1 in
     with-ebpf)

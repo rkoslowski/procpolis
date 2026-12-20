@@ -22,6 +22,7 @@ const KINDS: ReadonlyMap<string, string> = new Map([
     'Programs that something else started and systemd keeps together: an app, a login or a container.',
   ],
   ['slice', 'A slice: the computer is divided between the groups in it.'],
+  ['timer', 'A timer: at set times, systemd starts another unit.'],
 ]);
 
 const aboutUnit = (name: string): string =>
@@ -88,7 +89,7 @@ function unitsWithout(desk: Desk): Building[] {
   const groups = new Set(store.items(GROUPS).map(unitId));
   return store
     .items(UNITS)
-    .filter((id) => !groups.has(id))
+    .filter((id) => !groups.has(id) && !id.endsWith('.timer'))
     .map((id) => ({ id, state: unitState(store, id) }))
     .sort((a, b) => Number(b.state?.active === 'failed') - Number(a.state?.active === 'failed'))
     .map(({ id, state }) => {
@@ -105,6 +106,70 @@ function unitsWithout(desk: Desk): Building[] {
         facts: desk.take(UNITS, id),
       });
     });
+}
+
+const CLOCK = 'system clock';
+
+/** systemd's timers, the clock they go by, and cron and at where they exist. */
+function timetable(desk: Desk): Building[] {
+  const { store } = desk;
+  const timers = store
+    .items(UNITS)
+    .filter((id) => id.endsWith('.timer'))
+    .map((id) => {
+      const state = unitState(store, id);
+      const starts = store.text(UNITS, id, 'starts');
+      return building({
+        id: `${UNITS}/${id}`,
+        name: unitName(id),
+        height: 0.15,
+        shade: (state === null ? null : unitMark(state)) ?? 'plain',
+        summary: store.text(UNITS, id, 'when') ?? '',
+        about: [
+          starts === null ? aboutUnit(id) : `A timer: at set times, systemd starts ${starts}.`,
+          ...aboutState(desk, id),
+          ...(store.text(UNITS, id, 'catches up') === null
+            ? []
+            : ['A time missed while the computer was off is caught up after the next start.']),
+        ].join(' '),
+        facts: desk.take(UNITS, id),
+      });
+    });
+  const synchronized = store.text('clock', CLOCK, 'synchronized');
+  const clock =
+    synchronized === null
+      ? []
+      : [
+          building({
+            id: `clock/${CLOCK}`,
+            name: 'The clock',
+            height: 0.3,
+            shade: synchronized === 'yes' ? 'good' : 'weak',
+            summary: synchronized === 'yes' ? 'synchronized' : 'not synchronized',
+            about:
+              synchronized === 'yes'
+                ? 'The kernel keeps the time, and a time server (chrony or systemd-timesyncd) keeps it right. Timers, logs and certificates go by it.'
+                : 'Nobody has told the kernel the right time for a while, so it may drift. Timers, logs and certificates go by it.',
+            facts: desk.take('clock', CLOCK),
+          }),
+        ];
+  const jobs = store.items('scheduled jobs').map((item) => {
+    const count = store.number('scheduled jobs', item, 'jobs');
+    return building({
+      id: `scheduled jobs/${item}`,
+      name: item,
+      height: 0.15,
+      summary:
+        count === null
+          ? (store.text('scheduled jobs', item, 'users with a crontab') ?? '')
+          : `${String(count)} ${count === 1 ? 'job' : 'jobs'}`,
+      about: item.includes('/at')
+        ? 'Jobs that at runs once, at a time someone chose.'
+        : 'cron runs these jobs again and again, at the times they name. What they run is not shown.',
+      facts: desk.take('scheduled jobs', item),
+    });
+  });
+  return [...clock, ...timers, ...jobs];
 }
 
 const ABOUT_USERS: Readonly<Record<(typeof USER_KINDS)[number], string>> = {
@@ -237,6 +302,7 @@ export function townHall(
   desk.store.items('input devices').forEach((device) => desk.take('input devices', device));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
   const groups = controlGroups(desk, processes);
+  const times = timetable(desk);
   const count = desk.store.items(GROUPS).length;
   return {
     name: 'Town hall',
@@ -250,6 +316,13 @@ export function townHall(
         summary: `${String(count)} groups`,
         buildings: groups,
         weight: 170,
+      },
+      {
+        name: 'Timetable',
+        about:
+          'What runs at set times: systemd’s timers, with what each starts and when it runs next, and the clock they all go by. cron and at only if this system has them.',
+        buildings: times,
+        weight: 30,
       },
       {
         name: 'Units without processes',

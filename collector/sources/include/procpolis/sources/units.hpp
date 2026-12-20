@@ -83,6 +83,34 @@ struct ServiceLock {
     std::vector<DeviceRule> devices;
 };
 
+/// When a timer elapses: OnCalendar= and the others that name a moment of the calendar.
+struct CalendarRule {
+    std::string base;
+    std::string spec;
+    std::uint64_t next = 0;
+};
+
+/// When a timer elapses: a time after something, such as OnBootSec= or OnUnitActiveSec=.
+struct MonotonicRule {
+    std::string base;
+    std::uint64_t after = 0;
+    std::uint64_t next = 0;
+};
+
+/// What a timer starts, and when. Times in microseconds since the Unix epoch.
+struct TimerDetails {
+    std::string starts;
+    std::vector<CalendarRule> calendar;
+    std::vector<MonotonicRule> monotonic;
+    std::uint64_t next = 0;
+    /// The same, for timers that count from boot (microseconds since boot), before it is turned
+    /// into a moment of the calendar.
+    std::uint64_t next_since_boot = 0;
+    std::uint64_t last = 0;
+    /// Persistent=: a time missed while the computer was off is caught up after boot.
+    bool persistent = false;
+};
+
 /// What is read once for each unit, and again when its state changes.
 struct UnitDetails {
     /// When it last became active, microseconds since the Unix epoch.
@@ -101,10 +129,12 @@ struct UnitDetails {
     std::vector<std::string> wanted_by;
     /// Only for services.
     std::optional<ServiceLock> lock;
+    /// Only for timers.
+    std::optional<TimerDetails> timer;
 };
 
-/// Services and scopes that are there, and every unit that failed. Not the many targets, devices
-/// and mounts, nor what is stopped (ADR 0028).
+/// Services, scopes and timers that are there, and every unit that failed. Not the many targets,
+/// devices and mounts, nor what is stopped (ADR 0028).
 [[nodiscard]] bool is_shown(const UnitRow& row) noexcept;
 
 /// The facts about one unit, with its name as the item.
@@ -113,6 +143,9 @@ void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts)
 /// How a service is locked in, as facts about it: who it runs as, which protections are on and
 /// which are off, how many rights it keeps, and which devices it may open.
 void lock_facts(std::string_view name, const ServiceLock& lock, FactList& facts);
+
+/// When a timer elapses, and what it starts then, as facts about it.
+void timer_facts(std::string_view name, const TimerDetails& timer, FactList& facts);
 
 /// A connection to a message bus. Closed by its destructor.
 class Bus {
@@ -131,6 +164,9 @@ public:
     /// How systemd locks in a service.
     [[nodiscard]] std::expected<ServiceLock, std::error_code>
     service_lock(std::string_view object) const;
+    /// What a timer starts, and when.
+    [[nodiscard]] std::expected<TimerDetails, std::error_code>
+    timer_details(std::string_view object) const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this
     /// connection, and sd-bus keeps such messages until they are processed.
     void drop_unasked() const;

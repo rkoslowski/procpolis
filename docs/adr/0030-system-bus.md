@@ -58,8 +58,13 @@ something a reader can check by counting. The safety check counts a well locked-
 
 - The sensor links libsystemd (dynamically: it is part of the host, like libbpf). Only the sensor and the tests link
   it, not the server.
-- The sensor's unit needs nothing new: `AF_UNIX` is allowed, and with `--view-of 1` it sees the host's `/run`, where the
-  bus socket is.
+- The bus needs nothing new in the sensor's unit: `AF_UNIX` is allowed, and with `--view-of 1` it sees the host's `/run`,
+  where the bus socket is. The clock of the timetable does: `adjtimex()` with no mode set only asks whether the clock is
+  synchronized and how far off it may be, but `ProtectClock=yes` blocks the call altogether. So the unit allows
+  `clock_adjtime` (the system call that glibc's `adjtimex()` makes) and turns `ProtectClock=` off; setting the
+  clock still needs `CAP_SYS_TIME`, which its bounding set leaves out.
+- Timers are read every round, not only on a change of state: when a timer elapses next changes while it stays
+  "waiting". Eight timers cost about 8 ms.
 - systemd's answers are about the whole system and contain no secrets. Unit descriptions and paths are untrusted text
   in the browser, like every name.
 - firewalld, rpm-ostree and fwupd will be asked the same way, each with its own decision about what is sent.

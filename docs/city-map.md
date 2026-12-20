@@ -27,7 +27,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Processes whose program isn't in the city | Guest house | Blocks for those hidden from us, for deleted programs, and for programs in folders the city doesn't show; those of compounds live there | M3, R2 |
 | Containers, toolboxes, Flatpak apps, VMs, other sandboxes | Compounds, east of the City gates | One compound each, with its processes; red when it has a way out to the host. Beside them, processes that share namespaces without being a known container | R2 |
 | Control groups and systemd units, users | Town hall | Plates inside plates like the real hierarchy, with what systemd says about each unit; units without processes in a section of their own, failed ones red; frozen groups iced; how well a service is locked in, as a way to group the inhabitants | M3, R3 |
-| Timers and the clock | Town hall, the timetable | One building per timer; the clock green when synchronized | R3 |
+| Timers and the clock | Town hall, the timetable | One building per timer, with what it starts and when; the clock green when synchronized; cron and at only where they exist | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
 | Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients | M5, R3 |

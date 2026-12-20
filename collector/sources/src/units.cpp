@@ -3,6 +3,7 @@
 
 #include "repeat.hpp"
 
+#include <ctime>
 #include <linux/capability.h>
 #include <systemd/sd-bus.h>
 
@@ -31,12 +32,14 @@ constexpr const char* kManagerPath = "/org/freedesktop/systemd1";
 constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
 constexpr const char* kUnit = "org.freedesktop.systemd1.Unit";
 constexpr const char* kService = "org.freedesktop.systemd1.Service";
+constexpr const char* kTimer = "org.freedesktop.systemd1.Timer";
 constexpr const char* kProperties = "org.freedesktop.DBus.Properties";
 
 /// Details older than this are read again, so a changed unit file shows without a change of state.
 constexpr std::chrono::minutes kDetailsAge{5};
 
-constexpr std::array kShownKinds{std::string_view{".service"}, std::string_view{".scope"}};
+constexpr std::array kShownKinds{std::string_view{".service"}, std::string_view{".scope"},
+                                 std::string_view{".timer"}};
 
 std::error_code bus_error(int r) {
     return {-r, std::system_category()};
@@ -119,6 +122,44 @@ int read_value(sd_bus_message* message, std::vector<DeviceRule>& into) {
         DeviceRule rule;
         r = in_order([&] { return read_value(message, rule.device); },
                      [&] { return read_value(message, rule.access); },
+                     [&] { return sd_bus_message_exit_container(message); });
+        if (r < 0) {
+            return r;
+        }
+        into.push_back(std::move(rule));
+    }
+    return r < 0 ? r : sd_bus_message_exit_container(message);
+}
+
+int read_value(sd_bus_message* message, std::vector<CalendarRule>& into) {
+    int r = sd_bus_message_enter_container(message, 'a', "(sst)");
+    if (r < 0) {
+        return r;
+    }
+    while ((r = sd_bus_message_enter_container(message, 'r', "sst")) > 0) {
+        CalendarRule rule;
+        r = in_order([&] { return read_value(message, rule.base); },
+                     [&] { return read_value(message, rule.spec); },
+                     [&] { return read_value(message, rule.next); },
+                     [&] { return sd_bus_message_exit_container(message); });
+        if (r < 0) {
+            return r;
+        }
+        into.push_back(std::move(rule));
+    }
+    return r < 0 ? r : sd_bus_message_exit_container(message);
+}
+
+int read_value(sd_bus_message* message, std::vector<MonotonicRule>& into) {
+    int r = sd_bus_message_enter_container(message, 'a', "(stt)");
+    if (r < 0) {
+        return r;
+    }
+    while ((r = sd_bus_message_enter_container(message, 'r', "stt")) > 0) {
+        MonotonicRule rule;
+        r = in_order([&] { return read_value(message, rule.base); },
+                     [&] { return read_value(message, rule.after); },
+                     [&] { return read_value(message, rule.next); },
                      [&] { return sd_bus_message_exit_container(message); });
         if (r < 0) {
             return r;
@@ -212,6 +253,16 @@ constexpr std::array kServiceProperties{
     property<&ServiceLock::address_families>("RestrictAddressFamilies"),
     property<&ServiceLock::device_policy>("DevicePolicy"),
     property<&ServiceLock::devices>("DeviceAllow"),
+};
+
+constexpr std::array kTimerProperties{
+    property<&TimerDetails::starts>("Unit"),
+    property<&TimerDetails::calendar>("TimersCalendar"),
+    property<&TimerDetails::monotonic>("TimersMonotonic"),
+    property<&TimerDetails::next>("NextElapseUSecRealtime"),
+    property<&TimerDetails::next_since_boot>("NextElapseUSecMonotonic"),
+    property<&TimerDetails::last>("LastTriggerUSec"),
+    property<&TimerDetails::persistent>("Persistent"),
 };
 
 /// Reads the value of the variant that `message` is at into `details`, if it has the type that
@@ -312,6 +363,39 @@ void unit_facts(const UnitRow& row, const UnitDetails& details, FactList& facts)
     facts.text(name, "wanted by", joined(details.wanted_by));
     if (details.lock) {
         lock_facts(name, *details.lock, facts);
+    }
+    if (details.timer) {
+        timer_facts(name, *details.timer, facts);
+    }
+}
+
+void timer_facts(std::string_view name, const TimerDetails& timer, FactList& facts) {
+    facts.text(name, "starts", timer.starts);
+    std::string when;
+    for (const auto& rule : timer.calendar) {
+        when += when.empty() ? "" : "; ";
+        when += rule.spec;
+    }
+    for (const auto& rule : timer.monotonic) {
+        when += when.empty() ? "" : "; ";
+        // OnUnitActiveUSec, 3600000000 -> OnUnitActiveSec=3600s: as the unit file says it.
+        auto base = std::string_view{rule.base};
+        if (base.ends_with("USec")) {
+            base.remove_suffix(4);
+        }
+        when += std::format("{}Sec={}s", base, rule.after / 1'000'000);
+    }
+    facts.text(name, "when", when);
+    if (timer.next > 0) {
+        facts.number(name, "next", static_cast<double>(timer.next) / 1e6,
+                     proto::FactUnit::UnixTime);
+    }
+    if (timer.last > 0) {
+        facts.number(name, "last", static_cast<double>(timer.last) / 1e6,
+                     proto::FactUnit::UnixTime);
+    }
+    if (timer.persistent) {
+        facts.text(name, "catches up", "a time missed while the computer was off");
     }
 }
 
@@ -454,6 +538,24 @@ std::expected<ServiceLock, std::error_code> Bus::service_lock(std::string_view o
     return get_all(bus_, object, kService, kServiceProperties);
 }
 
+std::expected<TimerDetails, std::error_code> Bus::timer_details(std::string_view object) const {
+    auto timer = get_all(bus_, object, kTimer, kTimerProperties);
+    if (timer && timer->next == 0 && timer->next_since_boot > 0) {
+        // A time after boot becomes a moment: now, plus how long it is from now since boot.
+        timespec since_boot{};
+        timespec now{};
+        ::clock_gettime(CLOCK_MONOTONIC, &since_boot);
+        ::clock_gettime(CLOCK_REALTIME, &now);
+        const auto micros = [](const timespec& time) {
+            return static_cast<std::int64_t>(time.tv_sec) * 1'000'000 + time.tv_nsec / 1000;
+        };
+        const auto moment =
+            micros(now) - micros(since_boot) + static_cast<std::int64_t>(timer->next_since_boot);
+        timer->next = static_cast<std::uint64_t>(std::max<std::int64_t>(moment, 0));
+    }
+    return timer;
+}
+
 void Bus::drop_unasked() const {
     // Signals nobody waits for are dropped, method calls get an error: this bus exports nothing.
     while (sd_bus_process(bus_, nullptr) > 0) {
@@ -524,6 +626,12 @@ void follow_units(std::chrono::milliseconds interval, const std::function<void(m
             if (!fresh && row.name.ends_with(".service")) {
                 if (auto lock = bus->service_lock(row.object)) {
                     unit.details.lock = std::move(*lock);
+                }
+            }
+            // Every round: when it elapses next changes without a change of state.
+            if (row.name.ends_with(".timer")) {
+                if (auto timer = bus->timer_details(row.object)) {
+                    unit.details.timer = std::move(*timer);
                 }
             }
             unit_facts(row, unit.details, facts);

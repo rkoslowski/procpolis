@@ -14,6 +14,8 @@
 // tests and the fuzzer can feed them anything. Lines they don't understand are skipped: a new
 // kernel may add some.
 
+struct timex; // from <sys/timex.h>
+
 namespace procpolis::sources {
 
 /// Collects the facts of one group.
@@ -107,6 +109,13 @@ struct FileLock {
 /// if there is none. Good for os-release, .origin files, boot entries and uevent.
 [[nodiscard]] std::string_view value_of(std::string_view text, std::string_view key,
                                         char separator = '=');
+
+/// What adjtimex() said about the system clock: whether it is synchronized, its offset, and the
+/// error the kernel estimates and allows. `state` is what adjtimex() returned.
+void parse_clock(int state, const ::timex& clock, FactList& facts);
+
+/// The jobs in a crontab: lines that are neither empty, nor comments, nor settings (NAME=value).
+[[nodiscard]] std::size_t count_cron_jobs(std::string_view crontab);
 
 /// The value of a kernel parameter in /proc/cmdline. Empty if it is missing.
 [[nodiscard]] std::string_view kernel_parameter(std::string_view cmdline, std::string_view name);
