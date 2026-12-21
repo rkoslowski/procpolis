@@ -28,6 +28,8 @@ struct Options {
     std::optional<std::uint32_t> view_of;
     /// Count all system calls, which makes each of them a little slower (syscalls.hpp).
     bool syscalls{false};
+    /// Tell which process reads or writes which file. This costs a little, too (accesses.hpp).
+    bool accesses{false};
     bool help{false};
 };
 

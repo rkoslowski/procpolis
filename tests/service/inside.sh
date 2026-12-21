@@ -17,7 +17,7 @@ install -d -o 1000 /tmp/out
 install -D -m 0755 /files/procpolis-sensor /usr/local/libexec/procpolis/procpolis-sensor
 install -D -m 0644 /files/procpolis-sensor.service /run/systemd/system/procpolis-sensor.service
 mkdir /run/systemd/system/procpolis-sensor.service.d
-printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp --syscalls"\n' \
+printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp --syscalls --accesses"\n' \
     > /run/systemd/system/procpolis-sensor.service.d/settings.conf
 systemd-sysusers /files/procpolis-sensor.conf
 systemctl daemon-reload

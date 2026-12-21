@@ -727,6 +727,54 @@ TEST_CASE("World says once what happened, and where") {
     CHECK(world.take_delta().happened.empty());
 }
 
+TEST_CASE("World finds who got a signal, who sent it, and which file is used") {
+    auto world = world_with({file("cc", 2)});
+    auto compiler = process(10, 0);
+    compiler.program = key(2);
+    pass(world, 1, {compiler, process(11, 0)});
+    (void)world.take_delta();
+    const auto cc = processes(world).at(10).id;
+    const auto killer = processes(world).at(11).id;
+
+    model::Batch batch;
+    batch.pulses.signals = {
+        {.pid = 10, .command = "cc", .number = 15, .sender_pid = 11, .sender_command = "kill"},
+        {.pid = 77, .command = "gone", .number = 9, .cause = proto::SignalCause::OutOfMemory}};
+    batch.pulses.accesses = {{.file = key(2), .pid = 11, .written = true},
+                             {.file = key(99), .pid = 11, .written = false}};
+    world.apply(std::move(batch));
+    const auto happened = world.take_delta().happened;
+    const auto id = id_of(world, "cc");
+    CHECK(
+        happened.signals ==
+        std::vector<proto::Signal>{
+            {.process = cc,
+             .pid = 10,
+             .command = "cc",
+             .program = id,
+             .number = 15,
+             .sender = killer,
+             .sender_pid = 11,
+             .sender_command = "kill"},
+            {.pid = 77, .command = "gone", .number = 9, .cause = proto::SignalCause::OutOfMemory}});
+    // Files that aren't in the city are left out: nobody could show them.
+    CHECK(happened.accesses ==
+          std::vector<proto::Access>{{.file = id, .process = killer, .written = true}});
+
+    // A flood of signals takes no place from anything else.
+    batch = {};
+    batch.pulses.signals.resize(500);
+    batch.pulses.starts.resize(10);
+    batch.pulses.accesses.assign(2000, {.file = key(2), .pid = 11, .written = false});
+    world.apply(std::move(batch));
+    const auto flood = world.take_delta().happened;
+    CHECK(flood.signals.size() == model::World::kMaxSignals);
+    CHECK(flood.lost_signals == 500 - model::World::kMaxSignals);
+    CHECK(flood.accesses.size() == model::World::kMaxAccesses);
+    CHECK(flood.starts.size() == 10);
+    CHECK(flood.lost == 0);
+}
+
 TEST_CASE("A storm doesn't fill the memory, and what is left out is counted") {
     model::World world;
     for (int i = 0; i < 3; ++i) {

@@ -235,10 +235,28 @@ std::optional<UsagePass> read_stats(const ProcessStats& stats) {
 }
 
 std::optional<Happened> read_pulses(const Pulses& pulses) {
-    Happened happened{.starts = {}, .ends = {}, .lost = pulses.lost(), .denials = {}};
+    Happened happened;
+    happened.lost = pulses.lost();
     if (pulses.denials() != nullptr) {
         for (const AccessDenial* denial : *pulses.denials()) {
             happened.denials.push_back(read_denial(*denial));
+        }
+    }
+    if (pulses.signals() != nullptr) {
+        for (const SignalSent* table : *pulses.signals()) {
+            auto signal = read_signal(*table);
+            if (!signal) {
+                return std::nullopt;
+            }
+            happened.signals.push_back(std::move(*signal));
+        }
+    }
+    happened.lost_signals = pulses.lost_signals();
+    if (pulses.accesses() != nullptr) {
+        for (const FileAccess* access : *pulses.accesses()) {
+            happened.accesses.push_back({.file = access->file(),
+                                         .process = access->process(),
+                                         .written = access->written()});
         }
     }
     if (pulses.starts() != nullptr) {

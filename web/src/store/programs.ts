@@ -1,4 +1,6 @@
+import type { FileAccess } from './accesses';
 import type { Denial } from './denials';
+import type { Signal } from './signals';
 
 // Which programs start, and how they end (ADR 0021). Free of DOM and Three.js.
 
@@ -31,6 +33,11 @@ export interface Pulses {
   readonly lost: number;
   /** What SELinux refused (ADR 0027). */
   readonly denials: readonly Denial[];
+  readonly signals: readonly Signal[];
+  /** How many more signals there were. */
+  readonly lostSignals: number;
+  /** Files that were read or written, if the sensor was asked for them. */
+  readonly accesses: readonly FileAccess[];
 }
 
 /** A program: the ID of its file, or its path if that isn't in the city. */

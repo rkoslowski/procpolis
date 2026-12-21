@@ -1,5 +1,6 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import type { Refusal } from '../store/denials';
+import type { Received } from '../store/signals';
 import type { FactStore } from '../store/facts';
 import { bpfHolders, bpfKind } from '../store/held';
 import {
@@ -952,6 +953,7 @@ export function planQuarters(
   sockets = new SocketStore(),
   refusals: readonly Refusal[] = [],
   mounts: readonly Mount[] = [],
+  victims: readonly Received[] = [],
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
@@ -967,7 +969,7 @@ export function planQuarters(
     (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
-    (d: Desk) => townHall(d, processes, programs),
+    (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]
     .map((plan) => plan(desk, crowd))

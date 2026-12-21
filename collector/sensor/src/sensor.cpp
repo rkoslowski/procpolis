@@ -228,6 +228,14 @@ void observe(int server, Files files, Reports& reports) {
         } else {
             sink(sources::audit_unwatched());
         }
+        if (reports.signals) {
+            threads.push_back(
+                thread([&] { sources::follow_signals(*reports.signals, sink, stop); }));
+        }
+        if (reports.accesses) {
+            threads.push_back(
+                thread([&] { sources::follow_accesses(*reports.accesses, system, sink, stop); }));
+        }
         if (reports.syscalls) {
             threads.push_back(thread(
                 [&] { sources::follow_syscalls(*reports.syscalls, kVitalInterval, sink, stop); }));

@@ -48,7 +48,7 @@ void raise_descriptor_limit() {
 /// both, before anybody connects and before anything is read. So no mistake in what comes later can
 /// put another program there. Without those rights, the city has everything except who lives too
 /// short to be found in /proc.
-sensor::Reports ask_kernel(bool for_syscalls) {
+sensor::Reports ask_kernel(const sensor::Options& options) {
     sensor::Reports reports;
     auto lives = sources::LifeWatch::load();
     if (lives) {
@@ -57,7 +57,24 @@ sensor::Reports ask_kernel(bool for_syscalls) {
     } else {
         common::log_info("programs that end at once can't be seen: {}", lives.error());
     }
-    if (for_syscalls) {
+    auto signals = sources::SignalWatch::load();
+    if (signals) {
+        common::log_info("the kernel reports signals{}",
+                         signals->sees_victims() ? " and whom it ends for lack of memory" : "");
+        reports.signals = std::move(*signals);
+    } else {
+        common::log_info("signals can't be seen: {}", signals.error());
+    }
+    if (options.accesses) {
+        auto accesses = sources::AccessWatch::load();
+        if (accesses) {
+            reports.accesses = std::move(*accesses);
+            common::log_info("the kernel reports who reads and writes which file");
+        } else {
+            common::log_error("reads and writes can't be seen: {}", accesses.error());
+        }
+    }
+    if (options.syscalls) {
         auto syscalls = sources::SyscallCounter::load();
         if (syscalls) {
             reports.syscalls = std::move(*syscalls);
@@ -105,7 +122,7 @@ int run(std::span<const std::string_view> args) {
     }
     raise_descriptor_limit();
 
-    auto reports = ask_kernel(options->syscalls);
+    auto reports = ask_kernel(*options);
 
     const auto listener = sensor::listen_at(options->socket);
     if (!listener) {

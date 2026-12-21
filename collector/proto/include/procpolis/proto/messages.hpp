@@ -377,16 +377,44 @@ struct Denial {
     bool operator==(const Denial&) const = default;
 };
 
+/// A process got a signal (schema: SignalSent). Texts are raw bytes.
+struct Signal {
+    /// These model IDs are 0 until the model has found them by the pids.
+    std::uint32_t process{};
+    std::uint32_t pid{};
+    std::string command{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    std::uint32_t program{};
+    std::uint32_t number{};
+    SignalCause cause{};
+    std::uint32_t sender{};
+    std::uint32_t sender_pid{};
+    std::string sender_command{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+
+    bool operator==(const Signal&) const = default;
+};
+
+/// A process read or wrote a file (schema: FileAccess).
+struct Access {
+    std::uint32_t file{};
+    std::uint32_t process{};
+    bool written{};
+
+    bool operator==(const Access&) const = default;
+};
+
 /// What happened, in contrast to everything else here, which is what is (schema: Pulses).
 struct Happened {
     std::vector<Start> starts;
     std::vector<End> ends;
     std::uint32_t lost{};
-    std::vector<Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::vector<Denial> denials{};
+    std::vector<Signal> signals{};
+    std::uint32_t lost_signals{};
+    std::vector<Access> accesses{};
+    // NOLINTEND(readability-redundant-member-init)
 
-    [[nodiscard]] bool empty() const {
-        return starts.empty() && ends.empty() && lost == 0 && denials.empty();
-    }
+    [[nodiscard]] bool empty() const { return *this == Happened{}; }
     bool operator==(const Happened&) const = default;
 };
 

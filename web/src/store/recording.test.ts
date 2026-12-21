@@ -12,6 +12,8 @@ import compoundsGolden from '../../../tests/fixtures/compounds.txt?raw';
 import compoundsRecording from '../../../tests/fixtures/compounds.ppr?inline';
 import programsGolden from '../../../tests/fixtures/programs.txt?raw';
 import programsRecording from '../../../tests/fixtures/programs.ppr?inline';
+import runningGolden from '../../../tests/fixtures/running.txt?raw';
+import runningRecording from '../../../tests/fixtures/running.ppr?inline';
 import livesGolden from '../../../tests/fixtures/lives.txt?raw';
 import livesRecording from '../../../tests/fixtures/lives.ppr?inline';
 import processesGolden from '../../../tests/fixtures/processes.txt?raw';
@@ -29,7 +31,9 @@ import { FactStore } from './facts';
 import { FsStore } from './fs-store';
 import type { Mount } from './mounts';
 import { ProcessStore } from './processes';
+import { AccessStore } from './accesses';
 import { DenialStore } from './denials';
+import { SignalStore } from './signals';
 import { ProgramStore } from './programs';
 import type { AclEntry } from './xattrs';
 import { SocketStore } from './sockets';
@@ -179,6 +183,17 @@ function canonical(
           `terminal=${String(p.terminal)} processors=${quote(p.processors)}`,
       );
     }
+    if (p.policy !== 0 || p.nice !== 0 || p.realtimePriority !== 0) {
+      lines.push(
+        `schedule ${String(p.id)} policy=${String(p.policy)} nice=${String(p.nice)} ` +
+          `realtime=${String(p.realtimePriority)}`,
+      );
+    }
+    if (p.libraries.length > 0 || p.writableCode !== 0) {
+      lines.push(
+        `code ${String(p.id)} libraries=${p.libraries.join(',')} writable=${String(p.writableCode)}`,
+      );
+    }
     if (p.tracer !== 0) {
       lines.push(`tracer ${String(p.tracer)} of=${String(p.id)}`);
     }
@@ -227,6 +242,22 @@ function canonical(
           `machines ${String(id)} vms=${String(a.virtualMachines)} vcpus=${String(a.virtualProcessors)}`,
         );
       }
+      if (a.gpuTime > 0 || a.gpuMemory > 0) {
+        lines.push(`gpu ${String(id)} time=${String(a.gpuTime)} memory=${String(a.gpuMemory)}`);
+      }
+      if (a.minorFaults > 0 || a.waited > 0 || a.ownMemory > 0) {
+        lines.push(
+          `use ${String(id)} faults=${whole(a.minorFaults)}/${whole(a.majorFaults)} ` +
+            `waited=${decimal(a.waited)} own=${whole(a.ownMemory)} files=${whole(a.fileMemory)} ` +
+            `shared=${whole(a.sharedMemory)} stack=${whole(a.stack)} code=${whole(a.code)} ` +
+            `libraries=${whole(a.libraryCode)}`,
+        );
+      }
+      if (a.cameras.length > 0 || a.microphones.length > 0) {
+        lines.push(
+          `watching ${String(id)} cameras=${a.cameras.join(',')} microphones=${a.microphones.join(',')}`,
+        );
+      }
     }
   }
   const hex = (bytes: Uint8Array) =>
@@ -256,6 +287,7 @@ it.each([
   ['input devices and eBPF programs', heldRecording, heldGolden],
   ['what files are', programsRecording, programsGolden],
   ['compounds and virtual machines', compoundsRecording, compoundsGolden],
+  ['processes at work', runningRecording, runningGolden],
 ])('replays a recording of %s to the same state as C++', async (_, recording, golden) => {
   const bytes = new Uint8Array(await (await fetch(recording)).arrayBuffer());
   const [hello, ...frames] = messagesOf(bytes);
@@ -269,6 +301,8 @@ it.each([
   const processes = new ProcessStore();
   const programs = new ProgramStore();
   const denials = new DenialStore();
+  const signals = new SignalStore();
+  const accesses = new AccessStore();
   const sockets = new SocketStore();
   let inKeyframe = false;
   for (const frame of frames) {
@@ -292,6 +326,8 @@ it.each([
     if (frame.pulses !== null) {
       programs.apply(frame.pulses, 0);
       denials.apply(frame.pulses.denials);
+      signals.apply(frame.pulses.signals, 0);
+      accesses.apply(frame.pulses.accesses, 0);
     }
     if (frame.flags & FrameFlags.KeyframeEnd) {
       inKeyframe = false;
@@ -305,6 +341,24 @@ it.each([
     expect(programs.get(2)?.lastExit).toMatchObject({ process: 4, status: 256, lasted: 2.5 });
     expect(programs.get('./a\ufffd')).toMatchObject({ starts: 1, ends: 1, lastParent: 3 });
     expect(programs.lost).toBe(7);
+  }
+  if (recording === runningRecording) {
+    // See record_small_running().
+    const [player, shell] = [40, 41].map((pid) =>
+      [...processes.byId.values()].find((process) => process.pid === pid),
+    );
+    expect(signals.of(player?.id ?? 0)).toMatchObject([
+      {
+        number: 12,
+        command: 'player',
+        sender: shell?.id,
+        senderPid: 41,
+        senderCommand: 'sh\ufffd',
+      },
+    ]);
+    expect(signals.victims).toMatchObject([{ process: 0, pid: 999, command: 'big', number: 9 }]);
+    expect(accesses.ofProcess(player?.id ?? 0, 0)).toMatchObject([{ written: false }]);
+    expect(accesses.ofProcess(0, 0)).toMatchObject([{ file: player?.program, written: true }]);
   }
   if (recording === auditRecording) {
     // Pulses too. See record_small_audit().

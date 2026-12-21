@@ -26,6 +26,10 @@ class World {
 public:
     /// More than this many starts and ends between two frames are only counted.
     static constexpr std::size_t kMaxPulses = 1000;
+    /// The same for signals, which anybody can send as many of as they like.
+    static constexpr std::size_t kMaxSignals = 200;
+    /// And for files that are read or written.
+    static constexpr std::size_t kMaxAccesses = 1000;
 
     /// Applies observations. Those about a directory the model doesn't know are ignored, because
     /// the directory vanished in the meantime.

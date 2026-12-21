@@ -169,8 +169,12 @@ export class ProcessStore {
       this.count(this.running, before?.program, -1);
       this.count(this.running, process.program, 1);
       if (before?.libraries.join() !== process.libraries.join()) {
-        before?.libraries.forEach((file) => { this.count(this.loading, file, -1); });
-        process.libraries.forEach((file) => { this.count(this.loading, file, 1); });
+        before?.libraries.forEach((file) => {
+          this.count(this.loading, file, -1);
+        });
+        process.libraries.forEach((file) => {
+          this.count(this.loading, file, 1);
+        });
       }
       this.byId.set(process.id, process);
       this.idByPid.set(process.pid, process.id);
@@ -184,7 +188,9 @@ export class ProcessStore {
     for (const id of ends ?? []) {
       const process = this.byId.get(id);
       this.count(this.running, process?.program, -1);
-      process?.libraries.forEach((file) => { this.count(this.loading, file, -1); });
+      process?.libraries.forEach((file) => {
+        this.count(this.loading, file, -1);
+      });
       // The kernel may have given the number to another one already.
       if (process !== undefined && this.idByPid.get(process.pid) === id) {
         this.idByPid.delete(process.pid);

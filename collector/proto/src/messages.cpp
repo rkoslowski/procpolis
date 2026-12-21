@@ -284,7 +284,14 @@ flatbuffers::Offset<Pulses> create_pulses(flatbuffers::FlatBufferBuilder& fbb,
                                      end.process, end.status, end.lasted);
         });
     const auto denials = create_tables(fbb, std::span{happened.denials}, create_denial);
-    return CreatePulses(fbb, starts, ends, happened.lost, denials);
+    const auto signals = create_tables(fbb, std::span{happened.signals}, create_signal);
+    std::vector<FileAccess> accesses;
+    accesses.reserve(happened.accesses.size());
+    for (const Access& access : happened.accesses) {
+        accesses.emplace_back(access.file, access.process, access.written);
+    }
+    return CreatePulses(fbb, starts, ends, happened.lost, denials, signals, happened.lost_signals,
+                        accesses.empty() ? 0 : fbb.CreateVectorOfStructs(accesses));
 }
 
 Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {

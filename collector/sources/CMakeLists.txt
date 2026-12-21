@@ -1,4 +1,5 @@
 add_library(procpolis_sources
+    src/accesses.cpp
     src/bpf_errors.cpp
     src/audit.cpp
     src/capabilities.cpp
@@ -17,6 +18,7 @@ add_library(procpolis_sources
     src/mounts.cpp
     src/netlink.cpp
     src/network.cpp
+    src/signals.cpp
     src/sockets.cpp
     src/sudoers.cpp
     src/process_parsers.cpp

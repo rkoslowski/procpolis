@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 180 | Works end to end |
-| Open | 4 | In one of the tracks R4 to R7, before M6 |
+| Done | 183 | Works end to end |
+| Open | 1 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -36,13 +36,13 @@ extended attributes, SELinux denials and the audit log.
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
 | R4 | The workshop and the storage stack: devices, GPU, disks | 0 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 1 |
-| R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
+| R6 | eBPF, small: file I/O, signals, OOM kills | 0 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 0 |
 
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
 `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (done 24, open 2, out 1)
+## Filesystem and storage (done 25, open 1, out 1)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -68,13 +68,13 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | R5 | Look |  | Lit windows, from a slow `cachestat` sweep over all files (about once a minute). Not "where you look": the sensor takes no input (ADR 0018) |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
-| Live file I/O | R6 | Look |  | eBPF: a building glows while a process reads or writes it |
+| Live file I/O | R6 | Look | yes | Look: a file glows while a process reads or writes it, and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
 | File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
 | Swap | M2 ride | Place | yes | Reservoir |
 | Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
 | Hidden files and dirs | Out |  |  | The name says it; the lens is gone (ADR 0028) |
 
-## Processes, threads and scheduling (done 23, open 1, out 2)
+## Processes, threads and scheduling (done 24, open 0, out 2)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -99,13 +99,13 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | seccomp and NoNewPrivs | M3 ride | Detail | yes | Inspector and safety check |
 | Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
 | Exit codes and crashes | M4 | Look | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
-| Signals | R6 | Detail |  | eBPF: the last signals a process got, and from whom; no masks |
+| Signals | R6 | Detail | yes | Detail: the last five signals a process got from others or the kernel, and from whom (eBPF, `signal_generate`, ADR 0032). No masks, no SIGCHLD, nothing a process sends to itself |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
 | Run queue per CPU | R5 | Look | yes | A queue in front of each processor in the power station: how many wait, on average (`/proc/schedstat`) |
 | Deleted executables | M3 ride | Place | yes | A square of their own in the guest house |
 
-## Memory (done 14, open 1, out 5)
+## Memory (done 15, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -127,7 +127,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |
 | zram and swap | M2 ride | Place | yes | Reservoir: stored, compressed, and the memory it takes |
 | Memory pressure | M2 ride | Look | yes | Power station, the control room |
-| OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
+| OOM kills | R6 | Look | yes | Look: the building of the ended program glows purple, and it gets a building among the crashes; its inspector says when (eBPF, `mark_victim`, ADR 0032). Systemd-oomd's reasons are in the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
 
 ## systemd, services and boot (done 15, open 0, out 3)

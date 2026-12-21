@@ -361,4 +361,28 @@ proto::Denial read_denial(const AccessDenial& denial) {
             .from_program = denial.from_program()};
 }
 
+flatbuffers::Offset<SignalSent> create_signal(flatbuffers::FlatBufferBuilder& fbb,
+                                              const proto::Signal& signal) {
+    const auto command = create_optional_bytes(fbb, signal.command);
+    const auto sender = create_optional_bytes(fbb, signal.sender_command);
+    return CreateSignalSent(fbb, signal.process, signal.pid, command, signal.program,
+                            static_cast<std::uint8_t>(signal.number), signal.cause, signal.sender,
+                            signal.sender_pid, sender);
+}
+
+std::optional<proto::Signal> read_signal(const SignalSent& signal) {
+    if (signal.cause() > SignalCause::MAX) {
+        return std::nullopt;
+    }
+    return proto::Signal{.process = signal.process(),
+                         .pid = signal.pid(),
+                         .command = std::string{read_bytes(signal.command())},
+                         .program = signal.program(),
+                         .number = signal.number(),
+                         .cause = signal.cause(),
+                         .sender = signal.sender(),
+                         .sender_pid = signal.sender_pid(),
+                         .sender_command = std::string{read_bytes(signal.sender_command())}};
+}
+
 } // namespace procpolis::proto

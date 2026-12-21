@@ -27,7 +27,11 @@ function(procpolis_bpf_program name)
 endfunction()
 procpolis_bpf_program(lives life_record.h)
 procpolis_bpf_program(syscalls syscall_counts.h)
-add_custom_target(procpolis_bpf_codegen DEPENDS ${gen_dir}/lives.skel.h ${gen_dir}/syscalls.skel.h)
+procpolis_bpf_program(signals signal_record.h)
+procpolis_bpf_program(accesses access_record.h)
+add_custom_target(procpolis_bpf_codegen DEPENDS
+    ${gen_dir}/lives.skel.h ${gen_dir}/syscalls.skel.h ${gen_dir}/signals.skel.h
+    ${gen_dir}/accesses.skel.h)
 
 add_library(procpolis_bpf INTERFACE)
 add_library(procpolis::bpf ALIAS procpolis_bpf)

@@ -53,6 +53,12 @@ void print_report(const Outcome& outcome, std::size_t file_bytes) {
     if (seen.denials > 0) {
         std::println("denials       {} reported by SELinux", seen.denials);
     }
+    if (seen.signals > 0) {
+        std::println("signals       {} sent to other processes", seen.signals);
+    }
+    if (seen.accesses > 0) {
+        std::println("accesses      {} to files", seen.accesses);
+    }
     std::size_t facts = 0;
     for (const proto::Facts& group : outcome.state.facts) {
         facts += group.entries.size();

@@ -8,6 +8,7 @@ target_compile_options(procpolis_test_support INTERFACE
     $<$<CXX_COMPILER_ID:Clang>:-Wno-c2y-extensions>)
 
 add_executable(procpolis_unit_tests
+    unit/accesses_test.cpp
     unit/audit_test.cpp
     unit/capabilities_test.cpp
     unit/confinement_test.cpp
@@ -26,6 +27,7 @@ add_executable(procpolis_unit_tests
     unit/messages_test.cpp
     unit/mounts_test.cpp
     unit/network_test.cpp
+    unit/signals_test.cpp
     unit/sockets_test.cpp
     unit/sudoers_test.cpp
     unit/options_test.cpp
@@ -62,7 +64,9 @@ target_compile_definitions(procpolis_e2e_tests PRIVATE
 add_dependencies(procpolis_e2e_tests procpolis-sensor procpolis-server)
 
 # eBPF needs root, so ctest doesn't know about these: `just bpf-test` runs them in a virtual machine.
-add_executable(procpolis_bpf_tests bpf/audit_test.cpp bpf/lives_test.cpp bpf/syscalls_test.cpp)
+add_executable(procpolis_bpf_tests
+    bpf/accesses_test.cpp bpf/audit_test.cpp bpf/lives_test.cpp bpf/signals_test.cpp
+    bpf/syscalls_test.cpp)
 target_link_libraries(procpolis_bpf_tests PRIVATE
     procpolis::sources procpolis_test_support Catch2::Catch2WithMain)
 
@@ -88,6 +92,7 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(client_message procpolis::proto)
     procpolis_fuzz_target(facts procpolis::sources)
     procpolis_fuzz_target(inotify_events procpolis::sources)
+    procpolis_fuzz_target(kernel_records procpolis::sources)
     procpolis_fuzz_target(lives procpolis::sources)
     procpolis_fuzz_target(mountinfo procpolis::sources)
     procpolis_fuzz_target(netlink procpolis::sources)

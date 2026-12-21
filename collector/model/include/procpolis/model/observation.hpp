@@ -134,6 +134,15 @@ struct ProcessExit {
     bool operator==(const ProcessExit&) const = default;
 };
 
+/// A process read or wrote a file.
+struct FileAccess {
+    FileKey file;
+    std::uint32_t pid{};
+    bool written{};
+
+    bool operator==(const FileAccess&) const = default;
+};
+
 /// What happened, as opposed to what is (ADR 0003).
 struct Pulses {
     std::vector<ProgramStart> starts;
@@ -141,7 +150,13 @@ struct Pulses {
     /// How many more there were.
     std::uint32_t lost{};
     /// Each with its pid, not yet with the ID of its process.
-    std::vector<proto::Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::vector<proto::Denial> denials{};
+    /// The same goes for these.
+    std::vector<proto::Signal> signals{};
+    std::uint32_t lost_signals{};
+    std::vector<FileAccess> accesses{};
+    // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const Pulses&) const = default;
 };

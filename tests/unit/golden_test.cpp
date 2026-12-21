@@ -732,6 +732,70 @@ void record_small_network(const std::filesystem::path& path) {
     studio.live();
 }
 
+/// What a process does while it runs: how it is scheduled, what it has loaded, what it uses, which
+/// signals it gets and which files it reads.
+void record_small_running(const std::filesystem::path& path) {
+    Studio studio{path};
+    model::World& world = studio.world();
+    model::Batch scan;
+    scan.roots = {dir("/usr", 1)};
+    scan.sightings = {found(1, file("player", 10, 100)), found(1, file("libsound.so.1", 11, 100)),
+                      found(1, file("song", 12, 5000))};
+    auto player = process(
+        40, 0, 1, {.threads = 2, .state = 'S'},
+        proto::ProcessInfo{.name = "player", .policy = 2, .nice = -5, .realtime_priority = 20});
+    player.program = key(10);
+    player.code = model::LoadedCode{.libraries = {key(11), key(99)}, .writable = 1};
+    player.activity = proto::ProcessActivity{.sockets = {500},
+                                             .gpu_time = 1.5,
+                                             .gpu_memory = 4096,
+                                             .minor_faults = 100,
+                                             .major_faults = 2,
+                                             .waited = 0.25,
+                                             .own_memory = 8192,
+                                             .file_memory = 4096,
+                                             .shared_memory = 1024,
+                                             .stack = 2048,
+                                             .code = 512,
+                                             .library_code = 256,
+                                             .cameras = {0},
+                                             .microphones = {256, 257}};
+    auto shell =
+        process(41, 0, 1, {.threads = 1, .state = 'S'}, proto::ProcessInfo{.name = "shell"});
+    scan.processes = {.read_ns = 1'000, .processes = {player, shell}};
+    scan.sockets = {{.inode = 500, .kind = proto::SocketKind::Netlink, .path = "route"}};
+    world.apply(std::move(scan));
+    (void)world.take_delta();
+    studio.keyframe();
+    studio.live();
+
+    // It gets a signal and reads its song. Then memory runs out, and somebody unknown has to go.
+    model::Batch events;
+    events.pulses.signals = {
+        {.pid = 40,
+         .command = "player",
+         .number = 12,
+         .cause = proto::SignalCause::Process,
+         .sender_pid = 41,
+         .sender_command = "sh\xff"},
+        {.pid = 999, .command = "big", .number = 9, .cause = proto::SignalCause::OutOfMemory}};
+    events.pulses.lost_signals = 3;
+    events.pulses.accesses = {{.file = key(12), .pid = 40, .written = false},
+                              {.file = key(10), .pid = 999, .written = true}};
+    world.apply(std::move(events));
+    studio.live();
+
+    // The library goes, and the player stops listening.
+    see(world, {gone(1, "libsound.so.1")});
+    player.activity->microphones.clear();
+    model::Batch later;
+    later.processes = {.read_ns = 2'000, .processes = {player, shell}};
+    world.apply(std::move(later));
+    studio.live();
+    studio.keyframe();
+    studio.live();
+}
+
 std::string read_text(const std::filesystem::path& path) {
     std::ifstream in{path, std::ios::binary};
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -755,7 +819,8 @@ TEST_CASE("The golden recordings end in the golden states") {
         Golden{"audit", {.live_frames = 3, .keyframes = 2, .denials = 2}},
         Golden{"held", {.live_frames = 3, .keyframes = 2}},
         Golden{"programs", {.live_frames = 3, .keyframes = 2}},
-        Golden{"compounds", {.live_frames = 3, .keyframes = 2}});
+        Golden{"compounds", {.live_frames = 3, .keyframes = 2}},
+        Golden{"running", {.live_frames = 4, .keyframes = 2, .signals = 2, .accesses = 2}});
     CAPTURE(golden.name);
     const auto file =
         procpolis::common::MappedFile::open(fixture(std::format("{}.ppr", golden.name)));
@@ -774,6 +839,8 @@ TEST_CASE("The golden recordings end in the golden states") {
     CHECK(replay.summary().ends == golden.expected.ends);
     CHECK(replay.summary().lost == golden.expected.lost);
     CHECK(replay.summary().denials == golden.expected.denials);
+    CHECK(replay.summary().signals == golden.expected.signals);
+    CHECK(replay.summary().accesses == golden.expected.accesses);
     std::string text;
     record::write_canonical(replay.snapshot(), [&](std::string_view line) { text += line; });
     CHECK(text == read_text(fixture(std::format("{}.txt", golden.name))));
@@ -782,6 +849,9 @@ TEST_CASE("The golden recordings end in the golden states") {
 // Hidden: only run when they are named. See the note at the top before you do.
 TEST_CASE("Record small.ppr again", "[.][record-golden-small]") {
     record_small_world(fixture("small.ppr"));
+}
+TEST_CASE("Record running.ppr again", "[.][record-golden-running]") {
+    record_small_running(fixture("running.ppr"));
 }
 TEST_CASE("Record network.ppr again", "[.][record-golden-network]") {
     record_small_network(fixture("network.ppr"));

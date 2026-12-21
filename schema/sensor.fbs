@@ -140,12 +140,22 @@ table ProcessExit {
   lasted: double;
 }
 
+table FileAccess {
+  file: FileKey;
+  pid: uint;
+  written: bool;
+}
+
 table Pulses {
   starts: [ProgramStart];
   exits: [ProcessExit];
   lost: uint;
   /// `process` is 0 here: the server's model finds it by `pid`.
   denials: [procpolis.proto.AccessDenial];
+  /// `process`, `program` and `sender` are 0 here, for the same reason.
+  signals: [procpolis.proto.SignalSent];
+  lost_signals: uint;
+  accesses: [FileAccess];
 }
 
 /// The first message.

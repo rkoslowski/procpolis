@@ -1,4 +1,5 @@
 import type { ProcessStore } from '../store/processes';
+import type { Received } from '../store/signals';
 import { peopleByGroup, unitName } from '../store/groups';
 import {
   complaintsMark,
@@ -199,6 +200,26 @@ function crashes(desk: Desk): Building[] {
   });
 }
 
+/** Programs that the kernel ended because memory ran out, one building each. */
+function outOfMemory(victims: readonly Received[]): Building[] {
+  const times = new Map<string, number>();
+  for (const { command } of victims) {
+    times.set(command, (times.get(command) ?? 0) + 1);
+  }
+  return [...times].map(([command, count]) =>
+    building({
+      id: `out of memory/${command}`,
+      name: command,
+      height: 0.1 + 0.5 * logarithmic(count, 100),
+      shade: 'weak',
+      summary: `ended for lack of memory${count === 1 ? '' : `, ${String(count)} times`}`,
+      about:
+        'Memory ran out, in the whole computer or in the control group of this program. The kernel then picks a process that uses a lot of it and ends it, so that the others can go on.',
+      facts: [],
+    }),
+  );
+}
+
 const CLOCK = 'system clock';
 
 /** systemd's timers, the clock they go by, and cron and at where they exist. */
@@ -389,6 +410,7 @@ export function townHall(
   desk: Desk,
   processes: ProcessStore,
   programs: readonly Registered[] = [],
+  victims: readonly Received[] = [],
 ): Quarter {
   // Locks are told on the file and the process (ADR 0028); taken here, so they don't end up unsorted.
   lockedFiles(desk.store).forEach((path) => desk.take('file locks', path));
@@ -438,8 +460,8 @@ export function townHall(
       {
         name: 'Crashes',
         about:
-          'Programs that crashed since the computer started, and how. The kernel ended them for something they did, such as touching memory that wasn’t theirs.',
-        buildings: crashes(desk),
+          'Programs that crashed since the computer started, and how. The kernel ended them for something they did, such as touching memory that wasn’t theirs. Also those that it ended because memory ran out, since you opened the city.',
+        buildings: [...crashes(desk), ...outOfMemory(victims)],
         weight: 10,
       },
       registry(desk, programs),

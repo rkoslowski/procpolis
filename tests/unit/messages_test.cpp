@@ -442,6 +442,20 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                               .permissive = pick(2) == 0,
                                               .from_program = pick(2) == 0});
         }
+        delta.happened.lost_signals = pick(3);
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            delta.happened.signals.push_back({.process = pick(9),
+                                              .pid = pick(100000),
+                                              .command = random_text(),
+                                              .program = pick(9),
+                                              .number = pick(65),
+                                              .cause = static_cast<proto::SignalCause>(pick(3)),
+                                              .sender = pick(9),
+                                              .sender_pid = pick(100000),
+                                              .sender_command = random_text()});
+            delta.happened.accesses.push_back(
+                {.file = pick(9), .process = pick(9), .written = pick(2) == 0});
+        }
         for (std::uint32_t i = pick(4); i > 0; --i) {
             const std::size_t length = std::array<std::size_t, 3>{0, 4, 16}.at(pick(3));
             delta.sockets.push_back({.id = pick(1U << 31U),

@@ -18,7 +18,9 @@ import { isAclTag, type Acl, type AclEntry } from '../store/xattrs';
 import type { FactGroup } from '../store/facts';
 import type { Mount } from '../store/mounts';
 import type { Activity, Process, UsagePass } from '../store/processes';
+import type { FileAccess } from '../store/accesses';
 import type { Denial } from '../store/denials';
+import { SignalCause, type Signal } from '../store/signals';
 import type { Socket } from '../store/sockets';
 import type { ProcessExit, ProgramStart, Pulses } from '../store/programs';
 import { NAMESPACES, type Rights } from '../store/rights';
@@ -642,7 +644,9 @@ function readPulses(table: PulsesTable): Pulses | null {
   if (
     table.startsLength() > MAX_PULSES ||
     table.exitsLength() > MAX_PULSES ||
-    table.denialsLength() > MAX_PULSES
+    table.denialsLength() > MAX_PULSES ||
+    table.signalsLength() > MAX_PULSES ||
+    table.accessesLength() > MAX_PULSES
   ) {
     return null;
   }
@@ -708,7 +712,48 @@ function readPulses(table: PulsesTable): Pulses | null {
       fromProgram: denial.fromProgram(),
     });
   }
-  return { starts, exits, lost: table.lost(), denials };
+  const signals: Signal[] = [];
+  for (let i = 0; i < table.signalsLength(); i++) {
+    const signal = table.signals(i);
+    const command = signal?.commandArray();
+    const senderCommand = signal?.senderCommandArray();
+    if (
+      signal === null ||
+      signal.cause() > SignalCause.OutOfMemory ||
+      (command?.length ?? 0) > MAX_TEXT_BYTES ||
+      (senderCommand?.length ?? 0) > MAX_TEXT_BYTES
+    ) {
+      return null;
+    }
+    signals.push({
+      process: signal.process(),
+      pid: signal.pid(),
+      command: decoder.decode(command ?? undefined),
+      program: signal.program(),
+      number: signal.number(),
+      cause: signal.cause(),
+      sender: signal.sender(),
+      senderPid: signal.senderPid(),
+      senderCommand: decoder.decode(senderCommand ?? undefined),
+    });
+  }
+  const accesses: FileAccess[] = [];
+  for (let i = 0; i < table.accessesLength(); i++) {
+    const access = table.accesses(i);
+    if (access === null) {
+      return null;
+    }
+    accesses.push({ file: access.file(), process: access.process(), written: access.written() });
+  }
+  return {
+    starts,
+    exits,
+    lost: table.lost(),
+    denials,
+    signals,
+    lostSignals: table.lostSignals(),
+    accesses,
+  };
 }
 
 /** Returns null if it is malformed. */

@@ -36,5 +36,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0029](0029-compounds.md) | Compounds: containers found through conmon, judged in the browser | Accepted |
 | [0030](0030-system-bus.md) | The sensor asks systemd over the system bus, with sd-bus | Accepted |
 | [0031](0031-journal.md) | The sensor reads the journal with sd-journal: warnings, errors and core dumps | Accepted |
+| [0032](0032-signals-and-file-use.md) | The kernel reports signals, OOM kills and, if asked for, the use of files | Accepted |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

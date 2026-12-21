@@ -141,6 +141,8 @@ std::expected<void, ReplayError> Replay::apply(proto::FrameContent frame) {
         summary_.ends += frame.delta.happened.ends.size();
         summary_.lost += frame.delta.happened.lost;
         summary_.denials += frame.delta.happened.denials.size();
+        summary_.signals += frame.delta.happened.signals.size();
+        summary_.accesses += frame.delta.happened.accesses.size();
         state_->tick = frame.tick;
         state_->apply(std::move(frame.delta));
     }

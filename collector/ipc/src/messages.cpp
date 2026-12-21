@@ -146,7 +146,14 @@ Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& 
                                            exit.pid, exit.status, exit.lasted);
         });
     const auto denials = create_tables(fbb, pulses.denials, proto::create_denial);
-    return wire::CreatePulses(fbb, starts, exits, pulses.lost, denials);
+    const auto signals = create_tables(fbb, pulses.signals, proto::create_signal);
+    const auto accesses =
+        create_tables(fbb, pulses.accesses, [](auto& builder, const model::FileAccess& access) {
+            const auto file = to_wire(access.file);
+            return wire::CreateFileAccess(builder, &file, access.pid, access.written);
+        });
+    return wire::CreatePulses(fbb, starts, exits, pulses.lost, denials, signals,
+                              pulses.lost_signals, accesses);
 }
 
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
@@ -313,6 +320,26 @@ std::optional<model::FileKey> read_program(const wire::FileKey* key) {
 
 bool read_pulses(const wire::Pulses& table, model::Pulses& pulses) {
     pulses.lost = table.lost();
+    pulses.lost_signals = table.lost_signals();
+    const auto read_signal = [](const proto::SignalSent& sent) {
+        auto signal = proto::read_signal(sent);
+        if (signal) { // only the model may say which process it is
+            signal->process = signal->program = signal->sender = 0;
+        }
+        return signal;
+    };
+    const auto read_access =
+        [](const wire::FileAccess& access) -> std::optional<model::FileAccess> {
+        if (access.file() == nullptr) {
+            return std::nullopt;
+        }
+        return model::FileAccess{
+            .file = from_wire(access.file()), .pid = access.pid(), .written = access.written()};
+    };
+    if (!read_tables(table.signals(), pulses.signals, read_signal) ||
+        !read_tables(table.accesses(), pulses.accesses, read_access)) {
+        return false;
+    }
     if (table.denials() != nullptr) {
         for (const proto::AccessDenial* denial : *table.denials()) {
             pulses.denials.push_back(proto::read_denial(*denial));

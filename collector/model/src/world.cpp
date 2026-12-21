@@ -109,6 +109,25 @@ void World::apply(Pulses pulses) {
             happened_.denials.push_back(std::move(denial));
         }
     }
+    happened_.lost_signals += pulses.lost_signals;
+    for (proto::Signal& signal : pulses.signals) {
+        if (happened_.signals.size() >= kMaxSignals) {
+            ++happened_.lost_signals;
+            continue;
+        }
+        signal.process = id_of_process(signal.pid);
+        signal.sender = id_of_process(signal.sender_pid);
+        const auto process = process_by_pid_.find(signal.pid);
+        signal.program = process == process_by_pid_.end() ? 0 : id_of_file(process->second.program);
+        happened_.signals.push_back(std::move(signal));
+    }
+    for (const FileAccess& access : pulses.accesses) {
+        const auto file = id_of_file(access.file);
+        if (file != 0 && happened_.accesses.size() < kMaxAccesses) {
+            happened_.accesses.push_back(
+                {.file = file, .process = id_of_process(access.pid), .written = access.written});
+        }
+    }
 }
 
 void World::end(const Process& process) {
