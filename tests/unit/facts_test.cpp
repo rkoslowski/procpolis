@@ -30,8 +30,8 @@ public:
     /// The facts of one group as "item|key|value" lines, which are easy to compare.
     [[nodiscard]] std::vector<std::string> read(std::string_view group) const {
         std::vector<std::string> lines;
-        for (const auto readers :
-             {sources::vital_facts(), sources::group_facts(), sources::slow_facts()}) {
+        for (const auto readers : {sources::vital_facts(), sources::group_facts(),
+                                   sources::slow_facts(), sources::device_facts()}) {
             for (const auto& reader : readers) {
                 if (reader.group != group) {
                     continue;
@@ -74,7 +74,8 @@ TEST_CASE("SystemRoot never leaves its directory") {
 
 TEST_CASE("No reader needs any file to exist") {
     const FakeSystem system;
-    for (const auto readers : {sources::vital_facts(), sources::slow_facts()}) {
+    for (const auto readers :
+         {sources::vital_facts(), sources::slow_facts(), sources::device_facts()}) {
         for (const auto& reader : readers) {
             CAPTURE(reader.group);
             const auto facts = sources::read_facts(system.root(), reader);

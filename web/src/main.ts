@@ -23,6 +23,7 @@ import { LENS_COLORS } from './scene/heat';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
+import { hotplugs } from './store/hotplug';
 import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
@@ -106,6 +107,8 @@ function run(token: string, status: StatusLine): void {
   /** What happened since the last picture: which programs were started, and how others ended. */
   const begun = new Set<ProgramKey>();
   const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
+  /** When the latest device came or went that the city has shown. Null: nothing is news yet. */
+  let hotplugShown: number | null = null;
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
   let plan: CivicPlan = { places: [], walls: [] };
@@ -337,6 +340,16 @@ function run(token: string, status: StatusLine): void {
     ended.clear();
   };
 
+  /** Lights up the devices that came or went since the last time. */
+  const showHotplugs = (now: number): void => {
+    const all = hotplugs(facts);
+    const news = all.filter(({ at }) => at > (hotplugShown ?? Infinity));
+    for (const { id, vanished } of news) {
+      city.highlightPlace(id, now, vanished ? 'changed' : 'started');
+    }
+    hotplugShown = Math.max(hotplugShown ?? 0, ...all.map(({ at }) => at));
+  };
+
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
@@ -394,6 +407,7 @@ function run(token: string, status: StatusLine): void {
     // In a build, somebody comes or goes in every frame.
     if (placesChanged && now >= placesDue) {
       updatePlaces();
+      showHotplugs(now);
       askPeople();
       placesChanged = false;
     }
@@ -465,6 +479,7 @@ function run(token: string, status: StatusLine): void {
           inKeyframe = true;
           store.clear();
           facts.clear();
+          hotplugShown = null;
           processes.clear();
           sockets.clear();
           layout = new CityLayout();

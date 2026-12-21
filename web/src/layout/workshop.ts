@@ -1,4 +1,5 @@
 import { describePci, describeUsb, deviceName, PCI, USB } from '../store/devices';
+import { cameAndWent, vanished } from './hotplug';
 import { building, type Building, type Desk, type Quarter } from './quarter';
 
 // The workshop (track R4, ADR 0028): one building per device, by how it is connected. Plain blocks
@@ -20,7 +21,7 @@ function pciDevices(desk: Desk): Building[] {
         .filter((part) => part !== '')
         .join(', '),
       about: describePci(store, address),
-      facts: desk.take(PCI, address),
+      facts: [...desk.take(PCI, address), ...cameAndWent(desk, PCI, address)],
     });
   });
 }
@@ -42,7 +43,7 @@ function usbDevices(desk: Desk): Building[] {
         .filter((part) => part !== '')
         .join(', '),
       about: describeUsb(store, item),
-      facts: desk.take(USB, item),
+      facts: [...desk.take(USB, item), ...cameAndWent(desk, USB, item)],
     });
   });
 }
@@ -58,7 +59,7 @@ function inputDevices(desk: Desk): Building[] {
       summary: store.text(INPUT, device, 'kind') ?? '',
       about:
         'An input device as the kernel offers it to programs (/dev/input). The name comes from the device itself. Which processes read it, their inspector says.',
-      facts: desk.take(INPUT, device),
+      facts: [...desk.take(INPUT, device), ...cameAndWent(desk, INPUT, device)],
     }),
   );
 }
@@ -78,19 +79,20 @@ export function workshop(desk: Desk): Quarter {
         name: 'PCI devices',
         about:
           'Devices on the PCI bus inside the computer: the processor’s helpers, graphics, network, storage, and the bridges they hang on. Gray: no driver has taken it.',
-        buildings: pci,
+        buildings: [...pci, ...vanished(desk, PCI)],
         weight: Math.max(pci.length, 3),
       },
       {
         name: 'USB devices',
-        about: 'Devices plugged in over USB, and the hubs between them and the computer.',
-        buildings: usb,
+        about:
+          'Devices plugged in over USB, and the hubs between them and the computer. One that was unplugged stays for ten minutes, gray and flat.',
+        buildings: [...usb, ...vanished(desk, USB)],
         weight: Math.max(usb.length, 3),
       },
       {
         name: 'Input devices',
         about: 'What the kernel offers to programs as keyboards, mice, buttons and switches.',
-        buildings: input,
+        buildings: [...input, ...vanished(desk, INPUT)],
         weight: Math.max(input.length, 2),
       },
     ],

@@ -51,6 +51,12 @@ if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
     sleep 1 # systemd-coredump writes to the journal after the program is gone
 fi
 
+# A device that comes and goes: a file as a disk. Not in the container, where udev doesn't run.
+if [[ $1 == with-ebpf ]]; then
+    truncate --size 8M /tmp/disk
+    (sleep 4 && losetup /dev/loop7 /tmp/disk && sleep 2 && losetup --detach /dev/loop7) &
+fi
+
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
 # 8 seconds: in the VM, the first round of systemd's units (a call for each unit) takes some seconds.
@@ -88,6 +94,13 @@ city '^fact "journal" "[^"]+" "last message" "a warning for the test"' > /dev/nu
 }
 if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
     city '^fact "crashes" "/usr/bin/bash" "signal" "SIGSEGV"' > /dev/null || fail "it didn't see the crash"
+fi
+# udev's announcement made it look at once: it looks every 10 seconds, and the disk was there for 2.
+if [[ $1 == with-ebpf ]]; then
+    city '^fact "hotplug" "block devices/loop7" "vanished at" ' > /dev/null || {
+        city '^fact "(hotplug|block devices)"' >&2 || true
+        fail "it didn't notice a disk that came and went"
+    }
 fi
 # adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
 city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"

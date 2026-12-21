@@ -28,6 +28,9 @@ struct FactReader {
 /// system images.
 [[nodiscard]] std::span<const FactReader> slow_facts() noexcept;
 
+/// Devices that can come and go while the system runs. For follow_devices() (hotplug.hpp).
+[[nodiscard]] std::span<const FactReader> device_facts() noexcept;
+
 /// Reads one group now.
 [[nodiscard]] proto::Facts read_facts(const SystemRoot& root, const FactReader& reader);
 

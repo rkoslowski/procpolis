@@ -243,6 +243,26 @@ describe('planQuarters', () => {
     expect(crash.summary).toBe('SIGSEGV, 2 times');
   });
 
+  it('keeps a device that was removed for a while, and says since when a new one is there', () => {
+    const store = new FactStore();
+    store.apply([
+      facts('usb devices', { '1-1': { model: 'A stick' }, '1-3': { model: 'Back again' } }),
+      facts('block devices', {}),
+      facts('hotplug', {
+        'usb devices/1-1': { 'appeared at': 1000 },
+        'usb devices/1-2': { 'vanished at': 1001, name: 'A keyboard', kind: 'keyboard' },
+        'usb devices/1-3': { 'vanished at': 1002, name: 'Back again' }, // read again since
+        'block devices/sda': { 'vanished at': 1001, name: 'A disk' },
+      }),
+    ]);
+    expect(find(store, 'usb devices/1-1').facts.map(({ key }) => key)).toContain('appeared at');
+    const gone = find(store, 'usb devices/1-2');
+    expect(gone).toMatchObject({ name: 'A keyboard', shade: 'quiet', summary: 'removed' });
+    expect(find(store, 'usb devices/1-3').summary).not.toBe('removed');
+    expect(find(store, 'block devices/sda').name).toBe('A disk');
+    expect(planQuarters(store).some(({ name }) => name === 'Unsorted')).toBe(false);
+  });
+
   it('puts every device into the workshop', () => {
     const store = storeWith(...SYSTEM);
     const workshop = planQuarters(store).find(({ name }) => name === 'Workshop');

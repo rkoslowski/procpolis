@@ -16,6 +16,7 @@ add_executable(procpolis_unit_tests
     unit/files_test.cpp
     unit/fs_source_test.cpp
     unit/golden_test.cpp
+    unit/hotplug_test.cpp
     unit/http_policy_test.cpp
     unit/inotify_test.cpp
     unit/ipc_messages_test.cpp

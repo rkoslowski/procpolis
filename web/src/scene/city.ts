@@ -7,6 +7,7 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
+import { GLOW_MS, GLOWS, type Glow } from './glows';
 import { LENS_COLORS } from './heat';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
@@ -16,16 +17,6 @@ const BACKGROUND = 0x0b1020;
 const LABEL_INTERVAL_MS = 200;
 /** Buildings at least this tall get the warmest color. */
 const TALLEST = 45;
-/** How long a building stays lit after something happened to it. */
-const GLOW_MS = 1500;
-/** And how. Above 1 is brighter than white. */
-const GLOWS = {
-  changed: new THREE.Color(2.5, 2.5, 2.5),
-  started: new THREE.Color(0.9, 2.2, 3.2),
-  endedWell: new THREE.Color(0.6, 2.8, 1.1),
-  failed: new THREE.Color(4, 0.4, 0.3),
-} as const;
-export type Glow = keyof typeof GLOWS;
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = 0x2b3350;
 const MARKER = 0xffffff;
@@ -174,6 +165,11 @@ export class City {
   showPlaces(plan: CivicPlan): void {
     this.landmarks.show(plan);
     this.placeMarker();
+  }
+
+  /** Lights up a building of the quarters to which something just happened. */
+  highlightPlace(id: string, now: number, glow: Glow): void {
+    this.landmarks.highlight(id, now, glow);
   }
 
   /** Marks something, or nothing. */

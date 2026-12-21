@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { isGround, pickPlace, type CivicPlan, type Place } from '../layout/civic-layout';
 import type { Shade } from '../layout/quarter';
 import type { Box, Ray } from '../layout/treemap';
+import { GLOW_MS, GLOWS, type Glow } from './glows';
 import { heat } from './heat';
 
 const GROUND = 0x141b33;
@@ -49,6 +50,7 @@ export class Landmarks {
   });
   /** How high each solid part is drawn at the moment, by id of its place. */
   private heights = new Map<string, number>();
+  private readonly glows = new Map<string, { readonly until: number; readonly glow: Glow }>();
   private moving = false;
   private before = 0;
 
@@ -104,10 +106,27 @@ export class Landmarks {
     this.moving = true;
   }
 
+  /** Lights up a building for a moment. */
+  highlight(id: string, now: number, glow: Glow): void {
+    this.glows.set(id, { until: now + GLOW_MS, glow });
+    if (this.solids !== null) {
+      this.color(this.solids);
+    }
+  }
+
+  private fadeGlows(now: number): void {
+    const done = [...this.glows].filter(([, { until }]) => until <= now);
+    done.forEach(([id]) => this.glows.delete(id));
+    if (done.length > 0 && this.solids !== null) {
+      this.color(this.solids);
+    }
+  }
+
   /** Brings the heights closer to what the facts say. */
   animate(now: number): void {
     const elapsed = now - this.before;
     this.before = now;
+    this.fadeGlows(now);
     if (!this.moving || this.solids === null) {
       return;
     }
@@ -131,7 +150,10 @@ export class Landmarks {
     const { places, walls } = this.plan;
     places.forEach((place, i) => {
       const { section, building, box } = place;
-      if (building === null || isGround(place)) {
+      const lit = this.glows.get(place.id);
+      if (lit !== undefined) {
+        color.copy(GLOWS[lit.glow]);
+      } else if (building === null || isGround(place)) {
         // The higher a plate lies, the lighter it is.
         color.setHex(section === null ? GROUND : SECTION).offsetHSL(0, 0, PLATE_LIGHT * box.base);
       } else if (typeof building.shade === 'number') {

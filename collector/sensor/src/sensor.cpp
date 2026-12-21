@@ -3,6 +3,7 @@
 #include <procpolis/common/log.hpp>
 #include <procpolis/ipc/messages.hpp>
 #include <procpolis/sources/facts.hpp>
+#include <procpolis/sources/hotplug.hpp>
 #include <procpolis/sources/journal.hpp>
 #include <procpolis/sources/mounts.hpp>
 #include <procpolis/sources/network.hpp>
@@ -216,6 +217,8 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(thread([&] { sources::follow_sockets(kSocketInterval, sink, stop); }));
         threads.push_back(thread([&] { sources::follow_system_bus(kSlowInterval, sink, stop); }));
         threads.push_back(thread([&] { sources::follow_journal(sink, stop); }));
+        threads.push_back(
+            thread([&] { sources::follow_devices(system, kSlowInterval, sink, stop); }));
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));

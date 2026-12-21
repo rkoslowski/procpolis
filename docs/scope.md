@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 159 | Works end to end |
-| Open | 25 | In one of the tracks R4 to R7, before M6 |
+| Done | 160 | Works end to end |
+| Open | 24 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -34,7 +34,7 @@ extended attributes, SELinux denials and the audit log.
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
-| R4 | The workshop and the storage stack: devices, GPU, disks | 7 |
+| R4 | The workshop and the storage stack: devices, GPU, disks | 6 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
@@ -285,7 +285,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
 | Loaded firmware | R4 | Detail |  | With the workshop: the firmware version of each device, a mark when fwupd has an update |
 
-## Hardware and devices (done 11, open 6, out 4)
+## Hardware and devices (done 12, open 5, out 4)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -299,7 +299,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | GPU | R4 | Place | yes | A tower per GPU in the power station (`/sys/class/drm/cardN`): filled as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users stand on the tower when there is one GPU. Temperature and power are in the weather station (hwmon) |
 | PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
 | USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
-| Hotplug events | R4 | Look |  | Devices appear and vanish in the workshop (udev netlink) |
+| Hotplug events | R4 | Look | yes | Devices appear and vanish within a second in the workshop and the storage quarter: a new one lights up, a removed one stays for ten minutes as a flat, gray plate. udev announces them over netlink once it has named them (`sd_device_monitor`, no right needed); the sensor then reads the devices again and compares (group "hotplug") |
 | Device to driver to module | R4 | Detail | yes | On each PCI and USB device: its driver and the module of that, from the links in sysfs. Not clickable yet: the inspector has no links between facts (M6) |
 | Input devices | R4 | Place | yes | The workshop, section Input devices: one building per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
 | Camera and microphone | R4 | Look |  | The device lights up while it is held open; the inspector names who (often PipeWire) |

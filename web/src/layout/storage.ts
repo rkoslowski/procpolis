@@ -1,6 +1,7 @@
 import type { Mount } from '../store/mounts';
 import { BLOCK, builtOn, describeBlock, madeFrom, mountsOf } from '../store/storage';
 import { formatSize } from '../ui/format';
+import { cameAndWent, vanished } from './hotplug';
 import { building, logarithmic, type Building, type Desk, type Quarter } from './quarter';
 
 // The storage stack (track R4, ADR 0028): each disk is a plate, and what is made from it stands
@@ -34,7 +35,7 @@ function stack(desk: Desk, mounts: readonly Mount[], device: string, seen: Set<s
       .filter((part) => part !== '')
       .join(', '),
     about: describeBlock(store, mounts, device),
-    facts: desk.take(BLOCK, device),
+    facts: [...desk.take(BLOCK, device), ...cameAndWent(desk, BLOCK, device)],
     ...(inside.length > 0 ? { inside } : {}),
   });
 }
@@ -65,8 +66,11 @@ export function storage(desk: Desk, mounts: readonly Mount[] = []): Quarter {
       {
         name: 'Other block devices',
         about:
-          'Devices that behave like disks without being one: compressed memory, files used as disks.',
-        buildings: build(roots.filter((device) => !disks.includes(device))),
+          'Devices that behave like disks without being one: compressed memory, files used as disks. And for ten minutes, flat, what was removed.',
+        buildings: [
+          ...build(roots.filter((device) => !disks.includes(device))),
+          ...vanished(desk, BLOCK),
+        ],
         weight: Math.max(roots.length - disks.length, 1),
       },
     ],

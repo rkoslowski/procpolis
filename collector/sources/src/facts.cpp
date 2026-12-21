@@ -297,14 +297,20 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "clock", .read = read_clock},
         FactReader{.group = "scheduled jobs", .read = read_scheduled_jobs},
         FactReader{.group = "file locks", .read = read_file_locks},
-        FactReader{.group = "input devices", .read = read_input_devices},
-        FactReader{.group = "pci devices", .read = read_pci_devices},
-        FactReader{.group = "usb devices", .read = read_usb_devices},
-        FactReader{.group = "block devices", .read = read_block_devices},
         FactReader{.group = "containers", .read = read_containers},
         FactReader{.group = "flatpak apps", .read = read_flatpak_apps},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
+    };
+    return kReaders;
+}
+
+std::span<const FactReader> device_facts() noexcept {
+    static constexpr std::array kReaders{
+        FactReader{.group = "input devices", .read = read_input_devices},
+        FactReader{.group = "pci devices", .read = read_pci_devices},
+        FactReader{.group = "usb devices", .read = read_usb_devices},
+        FactReader{.group = "block devices", .read = read_block_devices},
     };
     return kReaders;
 }
