@@ -200,6 +200,9 @@ struct ProcessInfo {
     std::uint32_t terminal{};
     std::string processors{};
     // NOLINTEND(readability-redundant-member-init)
+    std::uint8_t policy{};
+    std::int8_t nice{};
+    std::uint8_t realtime_priority{};
 
     bool operator==(const ProcessInfo&) const = default;
 };
@@ -213,6 +216,10 @@ struct ProcessEntity {
     double started{};
     ProcessInfo info;
     std::uint32_t tracer{};
+    /// IDs of files, each once, sorted.
+    // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
+    std::vector<std::uint32_t> libraries{};
+    std::uint32_t writable_code{};
 
     bool operator==(const ProcessEntity&) const = default;
 };
@@ -288,6 +295,18 @@ struct ProcessActivity {
     /// Seconds its work ran on GPUs, and bytes of memory its GPU buffers take up.
     double gpu_time{};
     double gpu_memory{};
+    double minor_faults{};
+    double major_faults{};
+    double waited{};
+    double own_memory{};
+    double file_memory{};
+    double shared_memory{};
+    double stack{};
+    double code{};
+    double library_code{};
+    /// N of /dev/videoN, and x * 256 + y of /dev/snd/pcmCxDyc. Each once, sorted.
+    std::vector<std::uint32_t> cameras{};
+    std::vector<std::uint32_t> microphones{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;

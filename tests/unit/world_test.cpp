@@ -522,6 +522,62 @@ TEST_CASE("World links processes to their parents and to the files they run") {
     }
 }
 
+TEST_CASE("Clients always know which libraries a process has loaded, however files come and go") {
+    const auto seed = GENERATE(range(1U, 30U));
+    CAPTURE(seed);
+    std::mt19937 rng{seed};
+    const auto pick = [&](std::uint32_t n) { return static_cast<std::uint32_t>(rng() % n); };
+    constexpr std::uint32_t kFirst = 10; // inodes 10 to 17 are libraries that come and go
+    auto world = world_with({});
+    std::map<std::uint32_t, bool> exists;
+    std::map<std::uint32_t, std::vector<std::uint32_t>> loaded; // inodes by PID
+    std::map<std::uint32_t, std::vector<std::uint32_t>> client; // IDs of files by ID of the process
+    for (std::uint64_t step = 1; step < 100; ++step) {
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            const auto inode = kFirst + pick(8);
+            const auto name = "lib" + std::to_string(inode);
+            exists[inode] = !exists[inode];
+            see(world, {exists[inode] ? found(1, file(name, inode)) : gone(1, name)});
+        }
+        std::vector<model::ProcessSighting> all;
+        for (std::uint32_t pid = 1; pid < 5; ++pid) {
+            auto sighting = process(pid, 0);
+            if (!loaded.contains(pid) || pick(6) == 0) {
+                auto& code = sighting.code.emplace();
+                loaded[pid].clear();
+                for (std::uint32_t inode = kFirst; inode < kFirst + 8; ++inode) {
+                    if (pick(2) == 0) {
+                        code.libraries.push_back(key(inode));
+                        loaded[pid].push_back(inode);
+                    }
+                }
+            }
+            all.push_back(std::move(sighting));
+        }
+        pass(world, step, std::move(all));
+        if (pick(3) == 0) {
+            continue; // a tick can hold more than one look
+        }
+        const auto before = processes(world);
+        const auto delta = world.take_delta();
+        for (const auto& entity : delta.processes) {
+            client[entity.id] = entity.libraries;
+        }
+        for (const auto& [pid, entity] : processes(world)) {
+            std::vector<std::uint32_t> expected;
+            for (const auto inode : loaded.at(pid)) {
+                if (exists[inode]) {
+                    expected.push_back(id_of(world, "lib" + std::to_string(inode)));
+                }
+            }
+            std::ranges::sort(expected);
+            REQUIRE(entity.libraries == expected);
+            REQUIRE(before.at(pid).libraries == expected); // also before the changes were taken
+            REQUIRE(client.at(entity.id) == expected);
+        }
+    }
+}
+
 TEST_CASE("World tells processes apart that had the same PID") {
     model::World world;
     pass(world, 1, {process(10, 0, 1), process(11, 10, 1)});

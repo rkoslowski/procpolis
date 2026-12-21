@@ -477,6 +477,11 @@ function readProcesses(frame: Frame): Process[] | null {
       session: process.session(),
       terminal: process.terminal(),
       processors,
+      policy: process.policy(),
+      nice: process.nice(),
+      realtimePriority: process.realtimePriority(),
+      libraries: [...(process.librariesArray() ?? [])],
+      writableCode: process.writableCode(),
     });
   }
   return processes;
@@ -500,6 +505,8 @@ function readActivities(frame: Frame): Activity[] | null {
       activity.socketsLength() > MAX_SOCKETS ||
       activity.pipesLength() > MAX_SOCKETS ||
       activity.inputsLength() > MAX_HELD ||
+      activity.camerasLength() > MAX_HELD ||
+      activity.microphonesLength() > MAX_HELD ||
       activity.bpfProgramsLength() > MAX_HELD
     ) {
       return null;
@@ -549,6 +556,17 @@ function readActivities(frame: Frame): Activity[] | null {
       virtualProcessors: activity.virtualProcessors(),
       gpuTime: activity.gpuTime(),
       gpuMemory: activity.gpuMemory(),
+      minorFaults: activity.minorFaults(),
+      majorFaults: activity.majorFaults(),
+      waited: activity.waited(),
+      ownMemory: activity.ownMemory(),
+      fileMemory: activity.fileMemory(),
+      sharedMemory: activity.sharedMemory(),
+      stack: activity.stack(),
+      code: activity.code(),
+      libraryCode: activity.libraryCode(),
+      cameras: [...(activity.camerasArray() ?? [])],
+      microphones: [...(activity.microphonesArray() ?? [])],
     };
     const numbers = [
       result.read ?? 0,
@@ -557,6 +575,15 @@ function readActivities(frame: Frame): Activity[] | null {
       result.preempted,
       result.gpuTime,
       result.gpuMemory,
+      result.minorFaults,
+      result.majorFaults,
+      result.waited,
+      result.ownMemory,
+      result.fileMemory,
+      result.sharedMemory,
+      result.stack,
+      result.code,
+      result.libraryCode,
     ];
     if (!numbers.every(Number.isFinite)) {
       return null;

@@ -389,6 +389,22 @@ void parse_schedstat(std::string_view text, FactList& facts) {
     });
 }
 
+void parse_microphones(std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        // "01-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1". The name can be empty.
+        if (!line.contains(": capture ")) {
+            return;
+        }
+        const auto card = common::parse_decimal<std::uint8_t>(take_until(line, "-"));
+        const auto device = common::parse_decimal<std::uint8_t>(take_until(line, ":"));
+        if (card && device) {
+            const auto item = std::format("pcmC{}D{}c", *card, *device);
+            facts.text(item, "kind", "microphone");
+            facts.text(item, "name", trim(take_until(line, ":")));
+        }
+    });
+}
+
 std::optional<double> parse_cache_size(std::string_view text) {
     double factor = 1;
     if (text.ends_with('K') || text.ends_with('M')) {

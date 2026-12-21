@@ -362,8 +362,13 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                           .group = pick(9),
                           .session = pick(9),
                           .terminal = pick(9),
-                          .processors = random_text()},
-                 .tracer = pick(9)});
+                          .processors = random_text(),
+                          .policy = static_cast<std::uint8_t>(pick(8)),
+                          .nice = static_cast<std::int8_t>(static_cast<int>(pick(40)) - 20),
+                          .realtime_priority = static_cast<std::uint8_t>(pick(100))},
+                 .tracer = pick(9),
+                 .libraries = {pick(9), pick(99)},
+                 .writable_code = pick(3)});
         }
         for (std::uint32_t i = pick(4); i > 0; --i) {
             proto::ProcessActivity activity{.id = i,
@@ -387,6 +392,17 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.virtual_processors = pick(17);
                 activity.gpu_time = pick(1000) / 8.0;
                 activity.gpu_memory = pick(1U << 30U);
+                activity.minor_faults = pick(1000);
+                activity.major_faults = pick(10);
+                activity.waited = pick(1000) / 8.0;
+                activity.own_memory = pick(1U << 30U);
+                activity.file_memory = pick(1U << 30U);
+                activity.shared_memory = pick(1U << 30U);
+                activity.stack = pick(1U << 20U);
+                activity.code = pick(1U << 20U);
+                activity.library_code = pick(1U << 20U);
+                activity.cameras = {pick(8)};
+                activity.microphones = {pick(1024)};
             }
             delta.activities.push_back(std::move(activity));
         }

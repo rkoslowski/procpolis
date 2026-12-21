@@ -51,6 +51,8 @@ constexpr std::string_view kStatus = "Name:\ta\\nUid:\t0\n"
                                      "Gid:\t10\t20\t30\t40\n"
                                      "Groups:\t10 1000 \n"
                                      "VmRSS:\t    8772 kB\n"
+                                     "RssAnon:\t       8 kB\n"
+                                     "VmLib:\t    2048 kB\n"
                                      "CapInh:\t0000000000000001\n"
                                      "CapPrm:\t0000000000000003\n"
                                      "CapEff:\t0000000000000002\n"
@@ -110,6 +112,51 @@ private:
 
 } // namespace
 
+TEST_CASE("parse_process_stat reads how the scheduler treats it") {
+    const auto line = [](std::string_view nice, std::string_view policy) {
+        return std::format("5 (a) S 7 41 40 0 -1 0 1 2 3 4 250 150 99 98 20 {} 12 0 1 1000 25 "
+                           "18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 6 {} 0 0 0\n",
+                           nice, policy);
+    };
+    CHECK(parse(line("-20", "0 0")).nice == -20);
+    CHECK(parse(line("19", "0 3")).nice == 19);
+    CHECK(parse(line("19", "0 3")).policy == 3);
+    CHECK(parse(line("0", "99 1")).realtime_priority == 99);
+    CHECK(parse(line("200", "0 0")).nice == 0); // not a nice value
+    CHECK(parse(line("-", "0 0")).nice == 0);
+}
+
+TEST_CASE("parse_process_maps finds files with code, and memory that is writable and runs") {
+    const auto maps = sources::parse_process_maps(
+        "55d0-55d1 r--p 00000000 00:29 10                         /usr/bin/a\n"
+        "55d1-55d2 r-xp 00001000 00:29 10                         /usr/bin/a\n"
+        "7f10-7f11 r-xp 00001000 00:29 11                         /usr/lib/with blank.so\n"
+        "7f11-7f12 r-xp 00002000 00:29 11                         /usr/lib/with blank.so\n"
+        "7f12-7f13 rw-p 00001000 00:29 12                         /usr/lib/data.so\n"
+        "7f13-7f14 r-xp 00001000 00:29 13                         /usr/lib/old.so (deleted)\n"
+        "7f14-7f15 rwxp 00000000 00:00 0 \n"
+        "7f15-7f16 rwxs 00000000 00:05 14                         /memfd:jit (deleted)\n"
+        "7ffd-7ffe r-xp 00000000 00:00 0                          [vdso]\n"
+        "7ffe-7fff r-xp\nbroken\n");
+    CHECK(maps.writable_code == 2);
+    CHECK(maps.code ==
+          std::vector<sources::ProcessMaps::File>{{.path = "/usr/bin/a", .inode = 10},
+                                                  {.path = "/usr/lib/with blank.so", .inode = 11}});
+    CHECK(sources::parse_process_maps("").code.empty());
+}
+
+TEST_CASE("Cameras and microphones are told by their device files") {
+    CHECK(sources::parse_camera("/dev/video2") == 2);
+    CHECK_FALSE(sources::parse_camera("/dev/video").has_value());
+    CHECK_FALSE(sources::parse_camera("/dev/media0").has_value());
+    CHECK(sources::parse_microphone("/dev/snd/pcmC1D2c") == 258);
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC1D0p").has_value()); // plays
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC1c").has_value());
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC999D0c").has_value());
+    CHECK(sources::parse_waited("5 2500000000 7\n") == 2.5);
+    CHECK_FALSE(sources::parse_waited("5\n").has_value());
+}
+
 TEST_CASE("parse_process_stat reads the fields that are used") {
     const auto text = stat_line(42, "bash", 1234, 'R');
     const auto stat = parse(text);
@@ -126,6 +173,10 @@ TEST_CASE("parse_process_stat reads the fields that are used") {
     CHECK(stat.session == 40);
     CHECK(stat.terminal == 34816);
     CHECK(stat.processor == 6);
+    CHECK(stat.minor_faults == 1);
+    CHECK(stat.major_faults == 3);
+    CHECK(stat.nice == 0);
+    CHECK(stat.policy == 0);
     CHECK(parse(stat_line(2, "kthreadd", 1, 'S', kKernelThread)).is_kernel_thread);
 }
 
@@ -637,6 +688,14 @@ TEST_CASE("ProcessSource finds real processes and the files they run") {
     CHECK_FALSE(info.processors.empty());
     CHECK(must(nap.activity).open.size() == static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
     CHECK(must(nap.activity).read.has_value());
+    CHECK(must(nap.activity).minor_faults > 0);
+    CHECK(must(nap.activity).own_memory > 0);
+    CHECK(must(nap.activity).library_code > 0);
+    // At least the C library, which is a file like any other here. Not the program itself.
+    const auto code = must(nap.code);
+    CHECK_FALSE(code.libraries.empty());
+    CHECK_FALSE(std::ranges::contains(code.libraries, file->key));
+    CHECK(code.writable == 0);
 
     std::filesystem::remove(dir / "nap");
     sources::ProcessSource fresh{root};

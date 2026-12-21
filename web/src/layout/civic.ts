@@ -965,7 +965,7 @@ export function planQuarters(
     guestHouse,
     (d: Desk) => cityGates(d, { sockets, processes }),
     (d: Desk) => compoundsQuarter(d, processes),
-    workshop,
+    (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
     (d: Desk) => townHall(d, processes, programs),
     unsorted,

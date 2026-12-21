@@ -8,7 +8,15 @@ import { FsStore } from '../store/fs-store';
 import { ProcessStore, type Process } from '../store/processes';
 import { SocketStore } from '../store/sockets';
 import { activity, columns, dir, facts, file, pass, process } from '../store/testing';
-import { busiest, formatLoad, inspectProcess, processName, relatives } from './process';
+import {
+  busiest,
+  describeSchedule,
+  formatLoad,
+  inspectProcess,
+  libraryUsers,
+  processName,
+  relatives,
+} from './process';
 
 const inspected = (subject: Process, uptime?: number): Map<string, string> => {
   const processes = new ProcessStore();
@@ -155,4 +163,42 @@ it('says which input devices and eBPF programs a process holds', () => {
   expect(lines.get('eBPF')).toBe('2 programs: filters the packets of a control group. 1 map');
   expect(lines.get('Runs')).toBe('1 virtual machine with 2 processors');
   expect(lines.get('Names on the system bus')).toBe('org.example.Admin, org.example.Web');
+});
+
+it('says how the scheduler treats a process, but only if that is special', () => {
+  expect(describeSchedule(process(1))).toBeNull();
+  expect(describeSchedule(process(1, { nice: 19 }))).toContain('lets others go first');
+  expect(describeSchedule(process(1, { nice: -11 }))).toContain('goes before others (nice -11');
+  const realtime = describeSchedule(process(1, { policy: 1, realtimePriority: 99 }));
+  expect(realtime).toContain('real-time (FIFO)');
+  expect(realtime).toContain('priority 99 of 99');
+  expect(describeSchedule(process(1, { policy: 77 }))).toBe('policy 77');
+});
+
+it('knows who has loaded a library, also after the process has ended', () => {
+  const processes = new ProcessStore();
+  processes.apply([process(1, { libraries: [7, 8] }), process(2, { libraries: [7] })], null, null);
+  expect(libraryUsers(7, processes, 10).map(({ id }) => processOf(id))).toEqual([1, 2]);
+  expect(processes.takeTouchedPrograms().sort()).toEqual([7, 8]);
+  processes.apply([process(1, { libraries: [8] })], null, null);
+  expect(processes.usersOf(7)).toEqual([2]);
+  expect(processes.isLoaded(8)).toBe(true);
+  processes.apply([], null, new Uint32Array([1, 2]));
+  expect(processes.isLoaded(7) || processes.isLoaded(8)).toBe(false);
+});
+
+it('names the camera and the microphone that a process has open', () => {
+  const processes = new ProcessStore();
+  const subject = process(1);
+  const holds = activity(1, { cameras: [1], microphones: [256, 770] });
+  processes.apply([subject], null, null, [holds]);
+  const known = new FactStore();
+  known.apply([
+    facts('cameras and microphones', {
+      video1: { kind: 'camera', name: 'Front' },
+      pcmC1D0c: { kind: 'microphone', name: 'Analog' },
+    }),
+  ]);
+  const lines = new Map(inspectProcess(subject, processes, known, new SocketStore()));
+  expect(lines.get('Camera and microphone')).toBe('it has Front, Analog, pcmC3D2c open');
 });

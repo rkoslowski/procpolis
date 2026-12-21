@@ -64,7 +64,7 @@ std::size_t encoded_size(const FsEntity& entity) {
 }
 
 /// One Process table with the offsets and lengths of its texts, rounded up.
-constexpr std::size_t kProcessBytes = 128;
+constexpr std::size_t kProcessBytes = 256;
 /// The same for one Rights table.
 constexpr std::size_t kRightsBytes = 192;
 
@@ -77,7 +77,8 @@ std::size_t encoded_size(const ProcessEntity& process) {
         rights = kRightsBytes + info.rights->label.size() + ids * sizeof(std::uint32_t);
     }
     return kProcessBytes + rights + info.name.size() + info.command.size() + info.exe.size() +
-           info.cwd.size() + info.root.size() + info.cgroup.size() + info.processors.size();
+           info.cwd.size() + info.root.size() + info.cgroup.size() + info.processors.size() +
+           process.libraries.size() * sizeof(std::uint32_t);
 }
 
 std::size_t encoded_size(const ProcessActivity& activity) {
@@ -88,7 +89,8 @@ std::size_t encoded_size(const ProcessActivity& activity) {
         bytes += kCapabilitiesBytes + file.name.size();
     }
     return bytes + (activity.sockets.size() + activity.pipes.size()) * sizeof(std::uint64_t) +
-           activity.inputs.size() * sizeof(std::uint32_t) +
+           (activity.inputs.size() + activity.cameras.size() + activity.microphones.size()) *
+               sizeof(std::uint32_t) +
            activity.bpf_programs.size() * sizeof(proto::HeldProgram);
 }
 
@@ -226,11 +228,13 @@ flatbuffers::Offset<Process> create_process(flatbuffers::FlatBufferBuilder& fbb,
     const ProcessInfo& info = process.info;
     // Kernel threads have only a name.
     const auto text = [&](const std::string& bytes) { return create_optional_bytes(fbb, bytes); };
-    return CreateProcess(fbb, process.id, process.parent, process.program, process.pid,
-                         process.started, static_cast<std::uint16_t>(info.flags), text(info.name),
-                         text(info.command), text(info.exe), text(info.cwd), text(info.root),
-                         create_rights(fbb, info.rights), process.tracer, text(info.cgroup),
-                         info.group, info.session, info.terminal, text(info.processors));
+    return CreateProcess(
+        fbb, process.id, process.parent, process.program, process.pid, process.started,
+        static_cast<std::uint16_t>(info.flags), text(info.name), text(info.command), text(info.exe),
+        text(info.cwd), text(info.root), create_rights(fbb, info.rights), process.tracer,
+        text(info.cgroup), info.group, info.session, info.terminal, text(info.processors),
+        info.policy, info.nice, info.realtime_priority,
+        process.libraries.empty() ? 0 : fbb.CreateVector(process.libraries), process.writable_code);
 }
 
 flatbuffers::Offset<ProcessStats> create_stats(flatbuffers::FlatBufferBuilder& fbb,

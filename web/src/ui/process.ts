@@ -7,7 +7,7 @@ import { sandboxId, systemNamespaces, unitName } from '../store/groups';
 import { findSharedMemory } from '../store/life';
 import { holdersOf, lockedFiles } from '../store/locks';
 import type { Process, ProcessStore } from '../store/processes';
-import { bpfKind, inputsOf } from '../store/held';
+import { bpfKind, inputsOf, watchedBy } from '../store/held';
 import { displaysOf, pipePartners, type SocketStore } from '../store/sockets';
 import { busNamesOf } from '../store/units';
 import { personSpot } from '../layout/people';
@@ -97,6 +97,17 @@ export function busiest(
     .slice(0, limit)
     .map(({ process }) => listItem(process, processes));
 }
+
+/** The processes that have loaded a file as a library, the busiest first. */
+export const libraryUsers = (
+  file: number,
+  processes: ProcessStore,
+  limit: number,
+): ListItem<string>[] =>
+  busiest(processes.usersOf(file), processes, limit).map((item) => ({
+    ...item,
+    name: `Used by: ${item.name}`,
+  }));
 
 /** Where to go from a process: the building of its program, its parent and its children. */
 export function relatives(
@@ -195,6 +206,32 @@ function remark({ flags, program, exe }: Process): string | null {
     : null;
 }
 
+/** By sched(7). Null for the normal case, which needs no line. */
+const POLICIES: readonly string[] = [
+  'normal',
+  'real-time (FIFO): it runs before all normal ones, until it stops by itself',
+  'real-time (round robin): it runs before all normal ones, and takes turns with its equals',
+  'batch: for long work, so it is woken up less eagerly',
+  '',
+  'idle: it only runs when nobody else wants to',
+  'deadline: it is promised its share of time within each period',
+  'left to an eBPF program (sched_ext)',
+];
+
+/** How the scheduler treats a process. Null if nothing about it is special. */
+export function describeSchedule({ policy, nice, realtimePriority }: Process): string | null {
+  const parts = [
+    policy === 0 ? '' : (POLICIES[policy] ?? `policy ${String(policy)}`),
+    realtimePriority === 0 ? '' : `priority ${String(realtimePriority)} of 99`,
+    nice === 0
+      ? ''
+      : nice > 0
+        ? `it lets others go first (nice ${String(nice)} of 19)`
+        : `it goes before others (nice ${String(nice)}, the least is -20)`,
+  ].filter((part) => part !== '');
+  return parts.length === 0 ? null : parts.join('; ');
+}
+
 /** Everything known about a process, as label and text. */
 export function inspectProcess(
   process: Process,
@@ -227,7 +264,20 @@ export function inspectProcess(
       result.push(['Memory', formatSize(memory)], ['Threads', formatCount(threads)]);
     }
   }
+  const schedule = describeSchedule(process);
+  if (schedule !== null) {
+    result.push(['Scheduling', schedule]);
+  }
   result.push(...inspectActivity(process, processes));
+  if (process.libraries.length > 0) {
+    result.push(['Shared libraries', `${formatCount(process.libraries.length)} in the city`]);
+  }
+  if (process.writableCode > 0) {
+    result.push([
+      'Memory it can write and run',
+      process.writableCode === 1 ? '1 region' : `${formatCount(process.writableCode)} regions`,
+    ]);
+  }
   const displays = displaysOf(id, sockets, processes);
   if (displays.length > 0) {
     result.push(['Windows', `on the display, through ${displays.join(' and ')}`]);
@@ -238,6 +288,10 @@ export function inspectProcess(
   );
   if (inputs.length > 0) {
     result.push(['Reads input from', inputs.join(', ')]);
+  }
+  const watching = watchedBy(activity, facts).map((name) => displayName(name, 80));
+  if (watching.length > 0) {
+    result.push(['Camera and microphone', `it has ${watching.join(', ')} open`]);
   }
   const programs = activity?.bpfPrograms ?? [];
   if (programs.length > 0 || (activity?.bpfMaps ?? 0) > 0) {

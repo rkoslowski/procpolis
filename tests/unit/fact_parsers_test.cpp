@@ -169,6 +169,15 @@ TEST_CASE("parse_schedstat takes the time waited for each processor") {
           Facts{counter("cpu0", "waited for it", 2.5, FactUnit::Seconds)});
 }
 
+TEST_CASE("parse_microphones takes only what can record") {
+    CHECK(parse(parse_microphones, "00-03: HDMI 0 : HDMI 0 : playback 1\n"
+                                   "01-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1\n"
+                                   "03-00: DMIC hifi-0 :  : capture 1\n"
+                                   "x-1: a : b : capture 1\n") ==
+          Facts{text("pcmC1D0c", "kind", "microphone"), text("pcmC1D0c", "name", "ALC257 Analog"),
+                text("pcmC3D0c", "kind", "microphone"), text("pcmC3D0c", "name", "DMIC hifi-0")});
+}
+
 TEST_CASE("parse_cache_size knows the two units of the kernel") {
     CHECK(parse_cache_size("32K") == 32768);
     CHECK(parse_cache_size("16M") == 16777216);

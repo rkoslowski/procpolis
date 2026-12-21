@@ -289,6 +289,18 @@ void read_input_devices(const SystemRoot& root, FactList& facts) {
     }
 }
 
+void read_cameras_and_microphones(const SystemRoot& root, FactList& facts) {
+    for (const auto& device : root.list("sys/class/video4linux")) {
+        const auto base = std::format("sys/class/video4linux/{}/", device);
+        // A camera has more than one device: the first gives pictures, the others tell about them.
+        if (device.starts_with("video") && root.read_word(base + "index") == "0") {
+            facts.text(device, "kind", "camera");
+            facts.text(device, "name", root.read_word(base + "name"));
+        }
+    }
+    parse_microphones(root.read("proc/asound/pcm").value_or(""), facts);
+}
+
 void read_power(const SystemRoot& root, FactList& facts) {
     struct Field {
         std::string_view name;
@@ -389,6 +401,7 @@ std::span<const FactReader> slow_facts() noexcept {
 std::span<const FactReader> device_facts() noexcept {
     static constexpr std::array kReaders{
         FactReader{.group = "input devices", .read = read_input_devices},
+        FactReader{.group = "cameras and microphones", .read = read_cameras_and_microphones},
         FactReader{.group = "pci devices", .read = read_pci_devices},
         FactReader{.group = "usb devices", .read = read_usb_devices},
         FactReader{.group = "block devices", .read = read_block_devices},

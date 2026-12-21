@@ -65,6 +65,9 @@ function formatDisk({ id, read, written }: Activity, processes: ProcessStore): s
     : `reads ${formatSize(pace.read)} and writes ${formatSize(pace.written)} per second (${total})`;
 }
 
+const perSecond = (count: number): string =>
+  count.toLocaleString('en', { maximumFractionDigits: count < 10 ? 1 : 0 });
+
 /** How much it uses the GPU: now, in all, and its memory there. */
 function formatGpu({ id, gpuTime, gpuMemory }: Activity, processes: ProcessStore): string {
   const pace = processes.pace(id);
@@ -72,6 +75,24 @@ function formatGpu({ id, gpuTime, gpuMemory }: Activity, processes: ProcessStore
     pace === undefined ? '' : `${(pace.gpu * 100).toFixed(0)}% busy now, `,
     `${formatDuration(Math.round(gpuTime))} of work in all`,
     gpuMemory > 0 ? `, ${formatSize(gpuMemory)} of graphics memory` : '',
+  ].join('');
+}
+
+/** What the memory of a process is made of. */
+function formatMemory(activity: Activity): string {
+  const { ownMemory, fileMemory, sharedMemory, stack, code, libraryCode } = activity;
+  return [
+    `${formatSize(ownMemory)} of its own, ${formatSize(fileMemory)} from files, ${formatSize(sharedMemory)} shared`,
+    `its stack has ${formatSize(stack)}, its code ${formatSize(code)}, that of its libraries ${formatSize(libraryCode)}`,
+  ].join('; ');
+}
+
+/** How often it touched memory that wasn't there yet. */
+function formatFaults({ id, minorFaults, majorFaults }: Activity, processes: ProcessStore): string {
+  const pace = processes.pace(id);
+  return [
+    pace === undefined ? '' : `${perSecond(pace.minorFaults + pace.majorFaults)} per second; `,
+    `${formatCount(minorFaults)} that only needed an entry in its map of memory, ${formatCount(majorFaults)} that had to wait for a disk`,
   ].join('');
 }
 
@@ -84,9 +105,6 @@ function formatOom({ oomScore }: Activity, processes: ProcessStore): string {
   const before = scores.filter((score) => score > oomScore).length;
   return `${before === 1 ? '1 other' : `${formatCount(before)} others`} would be ended first (score ${String(oomScore)})`;
 }
-
-const perSecond = (count: number): string =>
-  count.toLocaleString('en', { maximumFractionDigits: count < 10 ? 1 : 0 });
 
 /** What a process does and has open, as label and text. */
 export function inspectActivity(process: Process, processes: ProcessStore): [string, string][] {
@@ -103,6 +121,12 @@ export function inspectActivity(process: Process, processes: ProcessStore): [str
       ...(threads === '' ? [] : [['Names of threads', threads] satisfies [string, string]]),
       ['Open', formatOpen(activity.open)],
       ['Disks', formatDisk(activity, processes)],
+      ...(activity.ownMemory + activity.fileMemory > 0
+        ? [['Its memory', formatMemory(activity)] satisfies [string, string]]
+        : []),
+      ...(activity.minorFaults > 0
+        ? [['Page faults', formatFaults(activity, processes)] satisfies [string, string]]
+        : []),
       [
         'Processors',
         `last on ${String(activity.processor)}` +
@@ -112,7 +136,7 @@ export function inspectActivity(process: Process, processes: ProcessStore): [str
     if (pace !== undefined) {
       result.push([
         'Its first thread',
-        `stopped to wait ${perSecond(pace.yielded)} times per second, and was interrupted ${perSecond(pace.preempted)} times`,
+        `stopped to wait ${perSecond(pace.yielded)} times per second, was interrupted ${perSecond(pace.preempted)} times, and was ready but had to wait for a processor ${(pace.waited * 100).toFixed(1)}% of the time`,
       ]);
     }
     if (activity.gpuTime > 0 || activity.gpuMemory > 0) {

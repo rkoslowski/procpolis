@@ -181,6 +181,10 @@ std::optional<ProcessEntity> read_process(const Process& process) {
             return std::nullopt;
         }
     }
+    std::vector<std::uint32_t> libraries;
+    if (process.libraries() != nullptr) {
+        libraries.assign(process.libraries()->begin(), process.libraries()->end());
+    }
     return ProcessEntity{.id = process.id(),
                          .parent = process.parent(),
                          .program = process.program(),
@@ -197,8 +201,13 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                                   .group = process.group(),
                                   .session = process.session(),
                                   .terminal = process.terminal(),
-                                  .processors = std::string{read_bytes(process.processors())}},
-                         .tracer = process.tracer()};
+                                  .processors = std::string{read_bytes(process.processors())},
+                                  .policy = process.policy(),
+                                  .nice = process.nice(),
+                                  .realtime_priority = process.realtime_priority()},
+                         .tracer = process.tracer(),
+                         .libraries = std::move(libraries),
+                         .writable_code = process.writable_code()};
 }
 
 std::optional<UsagePass> read_stats(const ProcessStats& stats) {

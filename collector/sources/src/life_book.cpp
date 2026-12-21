@@ -2,10 +2,6 @@
 
 #include "fs_ops.hpp"
 
-#include <procpolis/common/unique_fd.hpp>
-
-#include <fcntl.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 
 #include <chrono>
@@ -16,24 +12,13 @@
 namespace procpolis::sources {
 
 LifeBook::Program LifeBook::find(std::uint32_t pid, const Exec& exec) const {
-    const auto file_at = [&](const std::string& path) -> std::optional<model::FileKey> {
-        const auto file = system_.open(path, O_PATH);
-        struct statx info{};
-        // The inode tells whether it is the right file. At this path, a container has another one
-        // than we do, and somebody may have replaced it since.
-        if (!file || ::statx(file->get(), "", AT_EMPTY_PATH, STATX_INO | STATX_BTIME, &info) != 0 ||
-            info.stx_ino != exec.inode) {
-            return std::nullopt;
-        }
-        return key_of(info);
-    };
     std::optional<model::FileKey> file;
     if (exec.path.starts_with('/')) {
-        file = file_at(exec.path);
+        file = find_file(system_, exec.path, exec.inode);
     }
     if (!file) {
         // Leads to the file wherever it is, but only for as long as the process runs.
-        file = file_at(std::format("proc/{}/exe", pid));
+        file = find_file(system_, std::format("proc/{}/exe", pid), exec.inode);
     }
     return {.file = file, .path = exec.path};
 }

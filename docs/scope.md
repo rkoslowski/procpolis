@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 169 | Works end to end |
-| Open | 15 | In one of the tracks R4 to R7, before M6 |
+| Done | 176 | Works end to end |
+| Open | 8 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -34,8 +34,8 @@ extended attributes, SELinux denials and the audit log.
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
-| R4 | The workshop and the storage stack: devices, GPU, disks | 1 |
-| R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 7 |
+| R4 | The workshop and the storage stack: devices, GPU, disks | 0 |
+| R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 1 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
 
@@ -74,7 +74,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
 | Hidden files and dirs | Out |  |  | The name says it; the lens is gone (ADR 0028) |
 
-## Processes, threads and scheduling (done 21, open 3, out 2)
+## Processes, threads and scheduling (done 23, open 1, out 2)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Credentials | M3 ride | Detail | yes | Inspector: user, groups, and who started it if that differs |
 | CPU usage | M3 | Look | yes | List and inspector; twice a second |
 | Current CPU and affinity | M3 ride | Detail | yes | Inspector; a processor in the power station lists who ran there last |
-| Scheduling class and priority | R5 | Detail |  | nice, real-time, idle, sched_ext; from `stat` and `/proc/PID/sched` |
+| Scheduling class and priority | R5 | Detail | yes | Inspector: class (normal, real-time, batch, idle, deadline, sched_ext), nice and real-time priority, from `/proc/PID/stat`; kernel threads too |
 | Context switches | M3 ride | Detail | yes | Of the first thread, as the kernel counts them per thread |
 | Wait channel | Out |  |  | A kernel function name: the state says what matters, and the stack needs root (ADR 0028) |
 | I/O counters | M3 ride | Look | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
@@ -101,20 +101,20 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Exit codes and crashes | M4 | Look | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
 | Signals | R6 | Detail |  | eBPF: the last signals a process got, and from whom; no masks |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
-| Delay accounting | R5 | Detail |  | With Run queue per CPU: time waited for a processor, from `/proc/PID/schedstat`; no taskstats, no root |
+| Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
 | Run queue per CPU | R5 | Look | yes | A queue in front of each processor in the power station: how many wait, on average (`/proc/schedstat`) |
 | Deleted executables | M3 ride | Place | yes | A square of their own in the guest house |
 
-## Memory (done 10, open 5, out 5)
+## Memory (done 14, open 1, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | System totals | M2 ride | Place | yes | Reservoir: how much is used for what |
 | Per-process usage | M3 ride | Look | yes | RSS, in the list and the inspector; PSS stays out (255 ms per pass) |
-| Memory map | R5 | Detail |  | A summary per process: code, heap, stack, mapped files; not every region |
-| Shared libraries | R5 | Look |  | The lens "Running programs" also lights libraries in use; who uses them in the inspector; tunnels with M6 |
+| Memory map | R5 | Detail | yes | A summary per process: its own memory, files and shared memory in RAM; the size of its stack, its code and that of its libraries (`/proc/PID/status`); not every region |
+| Shared libraries | R5 | Look | yes | The lens "Running programs" also lights libraries in use; who uses them in the inspector of the library. From `/proc/PID/maps`, read when a process starts, some seconds later, and every two minutes. Not those inside containers; tunnels with M6 |
 | Region details | Out |  |  | Too deep; the memory map summary says enough (ADR 0028) |
-| Writable and executable regions | R5 | Detail |  | Inspector and safety check, from the same maps |
+| Writable and executable regions | R5 | Detail | yes | How many there are, in the inspector and the safety check, from the same maps |
 | memfd and anonymous files | M3 ride | Detail | yes | Counted per process, from the links in `/proc/PID/fd` |
 | Virtual to physical mapping | Out |  |  | Root, large, abstract (ADR 0028) |
 | Physical page map | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
@@ -124,7 +124,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Huge pages and THP | M2 ride | Place | yes | Reservoir; the mode is at the keep |
 | KSM | Out |  |  | Normally inactive on Fedora desktops |
 | Paging activity | M2 ride | Place | yes | Reservoir, the pumps |
-| Page faults live | R5 | Detail |  | Minor and major faults per process from `/proc/PID/stat`, instead of eBPF |
+| Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |
 | zram and swap | M2 ride | Place | yes | Reservoir: stored, compressed, and the memory it takes |
 | Memory pressure | M2 ride | Look | yes | Power station, the control room |
 | OOM kills | R6 | Look |  | eBPF (`oom:mark_victim`): the building of the ended program flashes with a mark; the reasons of systemd-oomd with the journal (R3) |
@@ -285,7 +285,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
 | Loaded firmware | R4 | Detail | yes | Detail on the device: disks, USB devices, GPU; the mainboard's on the Secure Boot tower. A block in the workshop per update that fwupd found, asked only while fwupd runs (it is never started) |
 
-## Hardware and devices (done 16, open 1, out 4)
+## Hardware and devices (done 17, open 0, out 4)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -302,7 +302,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Hotplug events | R4 | Look | yes | Devices appear and vanish within a second in the workshop and the storage quarter: a new one lights up, a removed one stays for ten minutes as a flat, gray plate. udev announces them over netlink once it has named them (`sd_device_monitor`, no right needed); the sensor then reads the devices again and compares (group "hotplug") |
 | Device to driver to module | R4 | Detail | yes | On each PCI and USB device: its driver and the module of that, from the links in sysfs. Not clickable yet: the inspector has no links between facts (M6) |
 | Input devices | R4 | Place | yes | The workshop, section Input devices: one building per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
-| Camera and microphone | R4 | Look |  | The device lights up while it is held open; the inspector names who (often PipeWire) |
+| Camera and microphone | R4 | Look | yes | The device lights up in the workshop while a process has it open, at most a few seconds late; the inspector names who (often PipeWire). From the links in `/proc/PID/fd` |
 | Sound cards | Out |  |  | They appear in the workshop as devices anyway |
 | Storage devices | R4 | Place | yes | Detail on the disk in the storage stack: model, size, flash or spinning, how it is connected, and its controller in the workshop; no SMART (needs raw rights) |
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |

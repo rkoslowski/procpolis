@@ -58,6 +58,8 @@ private:
         std::uint64_t inspected_before{};
         std::uint32_t named_threads{}; ///< How many there were when their names were read.
         std::string thread_names;
+        /// Its code was read again after it had time to load all of it.
+        bool code_settled{};
         /// What the last look at it found, without details.
         model::ProcessSighting sighting;
     };
@@ -67,7 +69,19 @@ private:
     void read_activity(Known& known, const ProcessStat& stat, const ProcessStatus& status,
                        model::ProcessSighting& sighting) const;
 
+    /// Which files with code the process has in its memory, without `program`, and how much of its
+    /// memory it could write and run. This takes long (the kernel walks through all regions, and
+    /// holds a lock on them meanwhile), so it isn't done in every look.
+    [[nodiscard]] std::optional<model::LoadedCode>
+    read_code(const Known& known, const std::optional<model::FileKey>& program);
+
     const SystemRoot& system_;
+    struct Library {
+        std::uint64_t inode{};
+        model::FileKey key;
+    };
+    /// By path. Most processes have the same ones.
+    boost::unordered_flat_map<std::string, Library> libraries_;
     boost::unordered_flat_map<std::uint32_t, Known> known_;
     std::uint64_t passes_{0};
 };

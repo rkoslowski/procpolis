@@ -1,4 +1,6 @@
 import { describePci, describeUsb, deviceName, PCI, USB } from '../store/devices';
+import { WATCHERS, watcherHolders } from '../store/held';
+import type { ProcessStore } from '../store/processes';
 import { cameAndWent, vanished } from './hotplug';
 import { building, type Building, type Desk, type Quarter } from './quarter';
 
@@ -65,6 +67,28 @@ function inputDevices(desk: Desk): Building[] {
   );
 }
 
+function watchers(desk: Desk, processes: ProcessStore): Building[] {
+  const { store } = desk;
+  const holders = watcherHolders(processes);
+  return store.items(WATCHERS).map((item) => {
+    const people = holders.get(item) ?? [];
+    const names = people.flatMap((id) => processes.byId.get(id) ?? []).map(({ name }) => name);
+    const isCamera = store.text(WATCHERS, item, 'kind') === 'camera';
+    return building({
+      id: `${WATCHERS}/${item}`,
+      name: store.text(WATCHERS, item, 'name') ?? item,
+      height: 0.35,
+      // The hot end of the scale: this is worth a look.
+      shade: people.length > 0 ? 1 : 'plain',
+      summary: `${isCamera ? 'camera' : 'microphone'}, ${people.length === 0 ? 'nobody has it open' : `open in ${[...new Set(names)].join(', ')}`}`,
+      about:
+        'It lights up while a process has it open, a few seconds late at most. Often that is PipeWire (or WirePlumber), which passes the picture or the sound on to the programs that asked for it. Without the sensor of the system, only your own processes can be seen.',
+      facts: desk.take(WATCHERS, item),
+      people,
+    });
+  });
+}
+
 function firmwareUpdates(desk: Desk): Building[] {
   const { store } = desk;
   return store.items(UPDATES).map((device) =>
@@ -81,11 +105,12 @@ function firmwareUpdates(desk: Desk): Building[] {
   );
 }
 
-export function workshop(desk: Desk): Quarter {
+export function workshop(desk: Desk, processes: ProcessStore): Quarter {
   const pci = pciDevices(desk);
   const usb = usbDevices(desk);
   const input = inputDevices(desk);
   const updates = firmwareUpdates(desk);
+  const watching = watchers(desk, processes);
   const count = pci.length + usb.filter(({ id }) => !id.startsWith(`${USB}/usb`)).length;
   return {
     name: 'Workshop',
@@ -113,6 +138,16 @@ export function workshop(desk: Desk): Quarter {
         buildings: [...input, ...vanished(desk, INPUT)],
         weight: Math.max(input.length, 2),
       },
+      ...(watching.length === 0
+        ? []
+        : [
+            {
+              name: 'Cameras and microphones',
+              about: 'What can see and hear you. Red: a process has it open.',
+              buildings: watching,
+              weight: Math.max(watching.length, 2),
+            },
+          ]),
       ...(updates.length === 0
         ? []
         : [{ name: 'Firmware updates', buildings: updates, weight: updates.length }]),

@@ -107,15 +107,27 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
             text(process.info->exe), text(process.info->cwd), text(process.info->root),
             proto::create_rights(fbb, process.info->rights), text(process.info->cgroup),
             process.info->group, process.info->session, process.info->terminal,
-            text(process.info->processors));
+            text(process.info->processors), process.info->policy, process.info->nice,
+            process.info->realtime_priority);
     }
     const auto activity = process.activity ? proto::create_activity(fbb, *process.activity) : 0;
+    Offset<wire::LoadedCode> code;
+    if (process.code) {
+        std::vector<wire::FileKey> libraries;
+        libraries.reserve(process.code->libraries.size());
+        for (const model::FileKey& library : process.code->libraries) {
+            libraries.push_back(to_wire(library));
+        }
+        code = wire::CreateLoadedCode(fbb,
+                                      libraries.empty() ? 0 : fbb.CreateVectorOfStructs(libraries),
+                                      process.code->writable);
+    }
     const auto program = to_wire(process.program.value_or(model::FileKey{}));
     const proto::Usage& usage = process.usage;
     return wire::CreateProcessSighting(
         fbb, process.pid, process.started, process.parent_pid, usage.user, usage.system,
         usage.memory, usage.threads, static_cast<std::uint8_t>(usage.state), info,
-        process.program ? &program : nullptr, process.tracer_pid, activity);
+        process.program ? &program : nullptr, process.tracer_pid, activity, code);
 }
 
 Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& pulses) {
@@ -263,7 +275,10 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                         .group = info->group(),
                         .session = info->session(),
                         .terminal = info->terminal(),
-                        .processors = std::string{proto::read_bytes(info->processors())}};
+                        .processors = std::string{proto::read_bytes(info->processors())},
+                        .policy = info->policy(),
+                        .nice = info->nice(),
+                        .realtime_priority = info->realtime_priority()};
         if (info->rights() != nullptr) {
             process.info->rights = proto::read_rights(*info->rights());
             if (!process.info->rights) {
@@ -278,6 +293,15 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
         process.activity = proto::read_activity(*table.activity());
         if (!process.activity) {
             return std::nullopt;
+        }
+    }
+    if (const wire::LoadedCode* code = table.code()) {
+        auto& loaded =
+            process.code.emplace(model::LoadedCode{.libraries = {}, .writable = code->writable()});
+        if (code->libraries() != nullptr) {
+            for (const wire::FileKey* library : *code->libraries()) {
+                loaded.libraries.push_back(from_wire(library));
+            }
         }
     }
     return process;

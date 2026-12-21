@@ -95,6 +95,9 @@ void parse_slabinfo(std::string_view text, double page_size, FactList& facts);
 /// over all of them. So how fast it grows is how many wait, on average.
 void parse_schedstat(std::string_view text, FactList& facts);
 
+/// /proc/asound/pcm: the devices that sound can be recorded from, as pcmCxDyc.
+void parse_microphones(std::string_view text, FactList& facts);
+
 /// The size of a processor's cache in bytes, from "1024K" or "32M".
 [[nodiscard]] std::optional<double> parse_cache_size(std::string_view text);
 

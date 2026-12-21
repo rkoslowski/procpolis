@@ -14,7 +14,7 @@
 using namespace procpolis::sources;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-    static constexpr std::array<void (*)(std::string_view, FactList&), 33> kParsers{
+    static constexpr std::array<void (*)(std::string_view, FactList&), 34> kParsers{
         parse_meminfo,
         parse_vmstat,
         [](std::string_view text, FactList& facts) { parse_stat(text, 100, facts); },
@@ -25,6 +25,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         parse_swaps,
         parse_modules,
         parse_schedstat,
+        parse_microphones,
         [](std::string_view text, FactList& facts) { parse_buddyinfo(text, 4096, facts); },
         [](std::string_view text, FactList& facts) { parse_slabinfo(text, 4096, facts); },
         [](std::string_view text, FactList& facts) {

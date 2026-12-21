@@ -65,6 +65,16 @@ struct Listing {
     bool operator==(const Listing&) const = default;
 };
 
+/// What /proc/PID/maps says about the code in a process.
+struct LoadedCode {
+    /// Files with code, without its program. Those that the city can't have are left out.
+    std::vector<FileKey> libraries;
+    /// Regions of memory that can be written and run.
+    std::uint32_t writable{};
+
+    bool operator==(const LoadedCode&) const = default;
+};
+
 /// One process, as a pass over /proc found it. PID and start time identify it.
 struct ProcessSighting {
     std::uint32_t pid{};
@@ -79,6 +89,9 @@ struct ProcessSighting {
     /// Without ID and time, which the model knows. Nothing if it wasn't read in this pass.
     // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
     std::optional<proto::ProcessActivity> activity{};
+    /// Nothing if it wasn't read in this pass, which is most of the time.
+    // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
+    std::optional<LoadedCode> code{};
 
     bool operator==(const ProcessSighting&) const = default;
 };

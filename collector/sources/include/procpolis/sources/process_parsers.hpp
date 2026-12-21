@@ -31,6 +31,12 @@ struct ProcessStat {
     std::uint32_t terminal{};
     /// Where it ran last.
     std::uint32_t processor{};
+    std::uint64_t minor_faults{};
+    std::uint64_t major_faults{};
+    /// How the scheduler treats it: see `policy` in the schema.
+    std::uint8_t policy{};
+    std::int8_t nice{};
+    std::uint8_t realtime_priority{};
 };
 
 /// The name points into `text`.
@@ -50,10 +56,37 @@ struct ProcessStatus {
     /// it.
     std::uint64_t yielded{};
     std::uint64_t preempted{};
+    /// Bytes. In RAM: its own, from files, and shared. As mapped: stack, its code, its libraries'.
+    double own_memory{};
+    double file_memory{};
+    double shared_memory{};
+    double stack{};
+    double code{};
+    double library_code{};
 };
 
 /// Nothing if the IDs or the capabilities are missing: 0 would mean root.
 [[nodiscard]] std::optional<ProcessStatus> parse_process_status(std::string_view text);
+
+/// The second number of /proc/PID/schedstat, in seconds: how long the thread was ready to run but
+/// had to wait for a processor.
+[[nodiscard]] std::optional<double> parse_waited(std::string_view text);
+
+/// What /proc/PID/maps says about code.
+struct ProcessMaps {
+    /// A file with code in it. The path is as the process sees it, and points into the text.
+    struct File {
+        std::string_view path;
+        std::uint64_t inode{};
+
+        bool operator==(const File&) const = default;
+    };
+    /// Each once, in the order of the text.
+    std::vector<File> code;
+    /// Regions that can be written and run.
+    std::uint32_t writable_code{};
+};
+[[nodiscard]] ProcessMaps parse_process_maps(std::string_view text);
 
 /// The path in /proc/PID/cgroup. Empty if there is none. Points into `text`.
 [[nodiscard]] std::string_view parse_cgroup(std::string_view text);
@@ -87,6 +120,13 @@ struct ProcessTraffic {
 
 /// The 12 in "/dev/input/event12", an input device. Nothing for anything else.
 [[nodiscard]] std::optional<std::uint32_t> parse_input_device(std::string_view target);
+
+/// The 2 in "/dev/video2". Nothing for anything else.
+[[nodiscard]] std::optional<std::uint32_t> parse_camera(std::string_view target);
+
+/// "/dev/snd/pcmC1D0c" as 1 * 256 + 0: a device that sound is recorded from. Nothing for anything
+/// else, also not for one that sound is played on ("pcmC1D0p").
+[[nodiscard]] std::optional<std::uint32_t> parse_microphone(std::string_view target);
 
 /// Whether the target of /proc/PID/fd/* is an eBPF program or map ("anon_inode:bpf-prog").
 [[nodiscard]] bool is_bpf_program(std::string_view target);

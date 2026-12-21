@@ -1,6 +1,7 @@
 #include <procpolis/proto/tables.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -91,18 +92,22 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
     for (const HeldProgram& program : activity.bpf_programs) {
         programs.emplace_back(program.id, program.kind);
     }
-    return CreateActivity(fbb, activity.id, activity.read_ns, activity.read, activity.written,
-                          activity.yielded, activity.preempted, activity.oom_score,
-                          activity.processor,
-                          activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
-                          memory.empty() ? 0 : fbb.CreateVector(memory),
-                          create_optional_bytes(fbb, activity.thread_names),
-                          activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
-                          activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
-                          activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
-                          programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs),
-                          activity.bpf_maps, activity.virtual_machines, activity.virtual_processors,
-                          activity.gpu_time, activity.gpu_memory);
+    return CreateActivity(
+        fbb, activity.id, activity.read_ns, activity.read, activity.written, activity.yielded,
+        activity.preempted, activity.oom_score, activity.processor,
+        activity.open.empty() ? 0 : fbb.CreateVector(activity.open),
+        memory.empty() ? 0 : fbb.CreateVector(memory),
+        create_optional_bytes(fbb, activity.thread_names),
+        activity.sockets.empty() ? 0 : fbb.CreateVector(activity.sockets),
+        activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
+        activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
+        programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps,
+        activity.virtual_machines, activity.virtual_processors, activity.gpu_time,
+        activity.gpu_memory, activity.minor_faults, activity.major_faults, activity.waited,
+        activity.own_memory, activity.file_memory, activity.shared_memory, activity.stack,
+        activity.code, activity.library_code,
+        activity.cameras.empty() ? 0 : fbb.CreateVector(activity.cameras),
+        activity.microphones.empty() ? 0 : fbb.CreateVector(activity.microphones));
 }
 
 flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
@@ -239,8 +244,27 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
     activity.virtual_processors = table.virtual_processors();
     activity.gpu_time = table.gpu_time();
     activity.gpu_memory = table.gpu_memory();
-    if (!std::isfinite(activity.gpu_time) || !std::isfinite(activity.gpu_memory)) {
+    activity.minor_faults = table.minor_faults();
+    activity.major_faults = table.major_faults();
+    activity.waited = table.waited();
+    activity.own_memory = table.own_memory();
+    activity.file_memory = table.file_memory();
+    activity.shared_memory = table.shared_memory();
+    activity.stack = table.stack();
+    activity.code = table.code();
+    activity.library_code = table.library_code();
+    if (const std::array numbers{activity.gpu_time, activity.gpu_memory, activity.minor_faults,
+                                 activity.major_faults, activity.waited, activity.own_memory,
+                                 activity.file_memory, activity.shared_memory, activity.stack,
+                                 activity.code, activity.library_code};
+        !std::ranges::all_of(numbers, [](double number) { return std::isfinite(number); })) {
         return std::nullopt;
+    }
+    if (table.cameras() != nullptr) {
+        activity.cameras.assign(table.cameras()->begin(), table.cameras()->end());
+    }
+    if (table.microphones() != nullptr) {
+        activity.microphones.assign(table.microphones()->begin(), table.microphones()->end());
     }
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {

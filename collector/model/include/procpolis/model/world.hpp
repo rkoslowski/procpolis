@@ -4,6 +4,7 @@
 
 #include <boost/container/flat_set.hpp>
 #include <boost/unordered/unordered_flat_map.hpp>
+#include <boost/unordered/unordered_flat_set.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -79,6 +80,7 @@ private:
         std::uint32_t parent_pid{};
         std::optional<FileKey> program;
         std::uint32_t tracer_pid{};
+        std::vector<FileKey> libraries;
         /// Nothing until it was in a complete pass.
         std::optional<proto::Usage> usage;
         bool dirty{false};
@@ -108,6 +110,12 @@ private:
     /// file is replaced or a parent ends.
     [[nodiscard]] Links links_of(const Process& process) const;
     void take_processes(proto::Delta& delta);
+    /// The IDs of a process's libraries. Unlike links_of() too much to look up every time: 300
+    /// processes have 20,000. So their IDs are kept, until a file among `library_keys_` comes or
+    /// goes.
+    [[nodiscard]] std::vector<std::uint32_t> libraries_of(const Process& process) const;
+    /// Has to hear about every file that comes or goes.
+    void notice(const FileKey& key) { libraries_stale_ |= library_keys_.contains(key); }
     [[nodiscard]] std::uint32_t next_id();
     /// Makes `place` refer to the inode in `entry`, whatever it referred to before.
     void link(Place place, const FileKey& key, const proto::FsMeta& meta);
@@ -140,6 +148,9 @@ private:
 
     boost::unordered_flat_map<std::uint32_t, Process> process_by_pid_;
     std::vector<std::uint32_t> ended_;
+    /// What any process has loaded, whether or not it is among the entities.
+    boost::unordered_flat_set<FileKey> library_keys_;
+    bool libraries_stale_{false};
     /// When the latest pass began. Nothing before the first one.
     std::optional<std::uint64_t> usage_ns_;
     bool usage_changed_{false};

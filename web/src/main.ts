@@ -42,7 +42,7 @@ import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
 import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
-import { busiest, inspectProcess, processName, relatives } from './ui/process';
+import { busiest, inspectProcess, libraryUsers, processName, relatives } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
 
@@ -167,6 +167,7 @@ function run(token: string, status: StatusLine): void {
           nearby: () => [
             ...(program === undefined ? [] : startedBy(program, processes)),
             ...busiest(crowd.get(row) ?? [], processes, MAX_MATCHES),
+            ...libraryUsers(store.ids[row] ?? 0, processes, MAX_MATCHES),
           ],
         };
   };

@@ -390,6 +390,19 @@ table Process {
   terminal: uint;
   /// The processors it may run on, such as "0-3,8".
   processors: [ubyte];
+  /// How the scheduler treats it, as sched(7) numbers it: 0 normal, 1 and 2 real-time (FIFO, round
+  /// robin), 3 batch, 5 idle, 6 deadline, 7 sched_ext.
+  policy: ubyte;
+  /// From -20 (goes first) to 19 (lets others go first). Only counts for policies that aren't real-time.
+  nice: byte;
+  /// From 1 to 99, for real-time policies. 0 for the others.
+  realtime_priority: ubyte;
+  /// IDs of the files whose code it has loaded, next to its program: shared libraries. Each once,
+  /// sorted. Those in containers are left out, because the city has no building for them.
+  libraries: [uint];
+  /// How many regions of its memory it can write and run. Normal programs have none; interpreters
+  /// that compile while they run can have some.
+  writable_code: uint;
 }
 
 /// What changes all the time, as columns of the same length: one pass over all processes. It has
@@ -488,6 +501,24 @@ table Activity {
   /// another process, such as a window and the compositor, count for both.
   gpu_time: double;
   gpu_memory: double;
+  /// Page faults so far: memory it touched that wasn't there yet. Minor ones only needed an entry in
+  /// its map of memory, major ones had to wait for a disk.
+  minor_faults: double;
+  major_faults: double;
+  /// Seconds its first thread was ready to run but had to wait for a processor.
+  waited: double;
+  /// What its memory is, in bytes. In RAM: its own (heap and stack), from files, and shared. As mapped,
+  /// whether in RAM or not: its stack, the code of its program, and that of its libraries.
+  own_memory: double;
+  file_memory: double;
+  shared_memory: double;
+  stack: double;
+  code: double;
+  library_code: double;
+  /// The N of each /dev/videoN it has open: cameras, and other sources and sinks of pictures.
+  cameras: [uint];
+  /// The capture devices for sound it has open, /dev/snd/pcmCxDyc, each as x * 256 + y.
+  microphones: [uint];
 }
 
 /// An eBPF program that a process holds.

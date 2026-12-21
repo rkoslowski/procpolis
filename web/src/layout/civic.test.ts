@@ -48,6 +48,7 @@ const times = (user: number, idle: number) => ({
 /** A small system with something for every quarter. */
 const SYSTEM: readonly FactGroup[] = [
   facts('cpu', { '': { ...times(1, 1), interrupts: 5 }, cpu0: times(1, 1), cpu1: times(1, 1) }),
+  facts('cameras and microphones', { video1: { kind: 'camera', name: 'Cam' } }),
   facts('firmware updates', { 'Some SSD': { version: '1', update: '2' } }),
   facts('run queues', { cpu0: { 'waited for it': 5 }, cpu1: { 'waited for it': 6 } }),
   facts('energy', { 'package-0': { energy: 5 }, 'package-0 core': { energy: 3 } }),
@@ -168,6 +169,18 @@ describe('planQuarters', () => {
       'paging',
       'sensors: broken',
     ]);
+  });
+
+  it('lights up a camera while a process has it open', () => {
+    const store = storeWith(...SYSTEM);
+    const processes = new ProcessStore();
+    const camera = (): Building | undefined =>
+      buildingsOf(planQuarters(store, new Map(), processes)).find(
+        ({ id }) => id === 'cameras and microphones/video1',
+      );
+    expect(camera()).toMatchObject({ shade: 'plain', summary: 'camera, nobody has it open' });
+    processes.apply([process(4)], null, null, [activity(4, { cameras: [1] })]);
+    expect(camera()).toMatchObject({ shade: 1, summary: 'camera, open in p4', people: [4] });
   });
 
   it('gives every building an id of its own and a size between 0 and 1', () => {

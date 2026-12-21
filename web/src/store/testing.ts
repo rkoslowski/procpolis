@@ -145,6 +145,11 @@ export const process = (id: number, values: Partial<Process> = {}): Process => (
   session: 1000 + id,
   terminal: 0,
   processors: '',
+  policy: 0,
+  nice: 0,
+  realtimePriority: 0,
+  libraries: [],
+  writableCode: 0,
   ...values,
 });
 
@@ -169,6 +174,17 @@ export const activity = (id: number, values: Partial<Activity> = {}): Activity =
   virtualProcessors: 0,
   gpuTime: 0,
   gpuMemory: 0,
+  minorFaults: 0,
+  majorFaults: 0,
+  waited: 0,
+  ownMemory: 0,
+  fileMemory: 0,
+  sharedMemory: 0,
+  stack: 0,
+  code: 0,
+  libraryCode: 0,
+  cameras: [],
+  microphones: [],
   ...values,
 });
 

@@ -5,10 +5,12 @@
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
 #include <procpolis/model/observation.hpp>
+#include <procpolis/sources/system_root.hpp>
 
 #include <sys/stat.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -17,6 +19,11 @@ namespace procpolis::sources {
 
 /// What identifies the inode that statx() described, if it was asked for STATX_BTIME.
 [[nodiscard]] model::FileKey key_of(const struct statx& stx);
+
+/// Identifies the file at `path`, if it has this inode. If not, it is another file than the one
+/// that is meant: a container has others at the same paths, and files are replaced.
+[[nodiscard]] std::optional<model::FileKey> find_file(const SystemRoot& root,
+                                                      const std::string& path, std::uint64_t inode);
 
 struct Stat {
     model::FileKey key;

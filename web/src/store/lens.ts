@@ -83,11 +83,14 @@ export const LENSES: readonly Lens[] = [
   },
 ];
 
-/** The files that processes run at the moment. */
+/** The files that processes run at the moment, and those whose code they have loaded. */
 export const runningLens = (processes: ProcessStore): Lens => ({
   label: 'Running programs',
-  categories: ['running program'],
-  classify: (store, row) => (processes.isRunning(store.ids[row] ?? 0) ? 0 : NONE),
+  categories: ['running program', 'library in use'],
+  classify: (store, row) => {
+    const id = store.ids[row] ?? 0;
+    return processes.isRunning(id) ? 0 : processes.isLoaded(id) ? 1 : NONE;
+  },
 });
 
 /** A lens that needs the mount table, and so has to be made again when that changes. */
