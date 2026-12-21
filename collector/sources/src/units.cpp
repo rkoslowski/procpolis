@@ -37,6 +37,7 @@ constexpr const char* kManagerPath = "/org/freedesktop/systemd1";
 constexpr const char* kBroker = "org.freedesktop.DBus";
 constexpr const char* kBrokerPath = "/org/freedesktop/DBus";
 constexpr const char* kFirewall = "org.fedoraproject.FirewallD1";
+constexpr const char* kFwupd = "org.freedesktop.fwupd";
 constexpr const char* kFirewallPath = "/org/fedoraproject/FirewallD1";
 constexpr const char* kFirewallZone = "org.fedoraproject.FirewallD1.zone";
 constexpr const char* kManager = "org.freedesktop.systemd1.Manager";
@@ -277,6 +278,17 @@ constexpr std::array kServiceSettings{
     property<&FirewallService::ports>("ports"),
 };
 
+// fwupd too: a dictionary per device, and one per version that a device could get.
+constexpr std::array kFirmwareProperties{
+    property<&Firmware::id>("DeviceId"),   property<&Firmware::name>("Name"),
+    property<&Firmware::vendor>("Vendor"), property<&Firmware::version>("Version"),
+    property<&Firmware::flags>("Flags"),
+};
+
+constexpr std::array kReleaseProperties{
+    property<&Firmware::update>("Version"),
+};
+
 constexpr std::array kBootProperties{
     property<&BootTimes::firmware>("FirmwareTimestampMonotonic"),
     property<&BootTimes::loader>("LoaderTimestampMonotonic"),
@@ -379,6 +391,27 @@ read_dictionary(sd_bus_message* raw, const std::array<Property<Details>, N>& pro
     return details;
 }
 
+/// Reads a list of dictionaries, aa{sv}.
+template <typename Details, std::size_t N>
+std::expected<std::vector<Details>, std::error_code>
+read_dictionaries(sd_bus_message* raw, const std::array<Property<Details>, N>& properties) {
+    if (const int r = sd_bus_message_enter_container(raw, 'a', "a{sv}"); r < 0) {
+        return std::unexpected{bus_error(r)};
+    }
+    std::vector<Details> result;
+    while (sd_bus_message_at_end(raw, 0) == 0) {
+        auto details = read_dictionary(raw, properties);
+        if (!details) {
+            return std::unexpected{details.error()};
+        }
+        if (const int r = sd_bus_message_exit_container(raw); r < 0) {
+            return std::unexpected{bus_error(r)};
+        }
+        result.push_back(std::move(*details));
+    }
+    return result;
+}
+
 /// Asks for all properties of one interface of an object, and keeps those in `properties`.
 template <typename Details, std::size_t N>
 std::expected<Details, std::error_code>
@@ -434,6 +467,17 @@ std::string joined(const std::vector<std::string>& parts) {
 }
 
 } // namespace
+
+void firmware_facts(const std::vector<Firmware>& devices, FactList& facts) {
+    for (const Firmware& device : devices) {
+        if (device.update.empty()) {
+            continue;
+        }
+        facts.text(device.name, "vendor", device.vendor);
+        facts.text(device.name, "version", device.version);
+        facts.text(device.name, "update", device.update);
+    }
+}
 
 bool is_shown(const UnitRow& row) noexcept {
     if (row.active == "failed") {
@@ -886,6 +930,33 @@ std::expected<Firewall, std::error_code> Bus::firewall() const {
     return firewall;
 }
 
+std::expected<std::vector<Firmware>, std::error_code> Bus::firmware() const {
+    auto reply = call_running(bus_, kFwupd, "/", kFwupd, "GetDevices");
+    if (!reply) {
+        return std::unexpected{reply.error()};
+    }
+    auto devices = read_dictionaries(reply->get(), kFirmwareProperties);
+    if (!devices) {
+        return std::unexpected{devices.error()};
+    }
+    constexpr std::uint64_t kUpdatable = 1U << 1U; // FWUPD_DEVICE_FLAG_UPDATABLE
+    std::erase_if(*devices, [](const Firmware& device) {
+        return (device.flags & kUpdatable) == 0 || device.id.empty();
+    });
+    for (Firmware& device : *devices) {
+        // An error means that there is nothing newer.
+        auto upgrades = call_running(bus_, kFwupd, "/", kFwupd, "GetUpgrades", device.id.c_str());
+        if (!upgrades) {
+            continue;
+        }
+        if (auto read = read_dictionaries(upgrades->get(), kReleaseProperties);
+            read && !read->empty()) {
+            device.update = std::move(read->front().update); // the newest comes first
+        }
+    }
+    return devices;
+}
+
 std::expected<TimerDetails, std::error_code> Bus::timer_details(std::string_view object) const {
     auto timer = get_all(bus_, object, kTimer, kTimerProperties);
     if (timer && timer->next == 0 && timer->next_since_boot > 0) {
@@ -920,7 +991,8 @@ void follow_system_bus(std::chrono::milliseconds interval,
     std::map<std::string, Known, std::less<>> known;
     std::optional<Bus> bus;
     std::optional<BootTimes> boot;
-    std::error_code failed; // the last failure told, so it is told once
+    std::uint32_t asked_fwupd = 0; // the process that was asked last
+    std::error_code failed;        // the last failure told, so it is told once
     const auto send = [&](std::string group, std::vector<proto::FactEntry> entries) {
         const auto now = std::chrono::steady_clock::now().time_since_epoch();
         model::Batch batch;
@@ -1020,6 +1092,18 @@ void follow_system_bus(std::chrono::milliseconds interval,
             FactList owners;
             for (const auto& name : *names) {
                 bus_name_facts(name, owners);
+                // Once per run of fwupd: it stops when nobody asks for a while, and what it said
+                // stays true after that.
+                // shortcut: an update found later in the same run isn't seen; follow its signal
+                // "Changed" if that matters.
+                if (name.name == kFwupd && name.pid != asked_fwupd) {
+                    asked_fwupd = name.pid;
+                    if (const auto devices = bus->firmware()) {
+                        FactList updates;
+                        firmware_facts(*devices, updates);
+                        send("firmware updates", std::move(updates).take());
+                    }
+                }
             }
             send("bus names", std::move(owners).take());
         }

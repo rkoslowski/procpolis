@@ -100,6 +100,9 @@ const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: 
   ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
 ]);
 
+/** What a processor draws when it works hard. */
+const LARGE_WATTS = 65;
+
 const GPUS = 'gpus';
 
 /** The GPUs: one tower each, filled as far as it is busy, where the driver tells (amdgpu). */
@@ -201,6 +204,34 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
       people: lastOn.get(item) ?? [],
     });
   });
+  const queues = store.items('run queues').map((item) => {
+    // Little's law: seconds waited per second, summed over all who wait, is how many wait.
+    const waiting = store.rate('run queues', item, 'waited for it');
+    return building({
+      id: `run queues/${item}`,
+      name: `Queue for ${item}`,
+      height: 0.03 + 0.97 * logarithmic(waiting ?? 0, 32),
+      shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
+      summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
+      about:
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
+      facts: desk.take('run queues', item),
+    });
+  });
+  const meters = store.items('energy').map((item) => {
+    const watts = store.rate('energy', item, 'energy');
+    const isHidden = store.text('energy', item, 'energy') !== null;
+    return building({
+      id: `energy/${item}`,
+      name: item.startsWith('package') && !item.includes(' ') ? `Processor (${item})` : item,
+      height: 0.05 + 0.95 * clamp((watts ?? 0) / LARGE_WATTS),
+      shade: watts === null ? 'quiet' : clamp(watts / LARGE_WATTS),
+      summary: isHidden ? 'readable only by root' : watts === null ? '…' : `${watts.toFixed(1)} W`,
+      about:
+        'How much power the processor draws, from its own meter (RAPL). A package is the whole chip, core the part that runs programs. Only root may read it: how it changes can give away secret keys that a program works with.',
+      facts: desk.take('energy', item),
+    });
+  });
   const load = desk.number('load', '', 'load 1 min');
   const loadFacts = [
     ...desk.take('load', ''),
@@ -219,6 +250,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
   });
   const control = [
     ...(loadFacts.length > 0 ? [loadTower] : []),
+    ...meters,
     ...store.items('pressure').map((item) => {
       // While an interrupt is handled, nothing else runs, so for them there is only "full".
       const waited =
@@ -243,6 +275,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     summary: all === null ? `${String(threads.length)} processors` : `${percent(all)} busy`,
     sections: [
       { name: 'Processors', buildings: processors },
+      { name: 'Queues', buildings: queues },
       { name: 'GPU', buildings: gpuTowers(desk, processes), weight: 2 },
       { name: 'Control room', buildings: control, weight: 5 },
     ],
@@ -321,7 +354,13 @@ function reservoir(desk: Desk): Quarter {
   const memory = (key: string): number => desk.number('memory', '', key);
   const total = Math.max(1, memory('MemTotal'));
   const used = clamp(1 - memory('MemAvailable') / total);
-  const tank = (name: string, keys: readonly string[], size: number, about: string): Building =>
+  const tank = (
+    name: string,
+    keys: readonly string[],
+    size: number,
+    about: string,
+    more: readonly GroupedFact[] = [],
+  ): Building =>
     building({
       id: `memory/${name}`,
       name,
@@ -330,7 +369,7 @@ function reservoir(desk: Desk): Quarter {
       shade: 'info',
       summary: formatSize(size),
       about,
-      facts: desk.take('memory', '', keys),
+      facts: [...desk.take('memory', '', keys), ...more],
     });
   const sum = (keys: readonly string[]): number => keys.reduce((all, key) => all + memory(key), 0);
   const tanks: Building[] = [];
@@ -361,7 +400,15 @@ function reservoir(desk: Desk): Quarter {
         'Kernel',
         [...kernel, 'KernelStack', 'KReclaimable', 'SReclaimable', 'SUnreclaim'],
         sum(kernel),
-        'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread.',
+        'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread. Objects of one kind share a cache; the largest are listed. dentry holds names of files, and the caches with inode in their name what is known about them.',
+        // The caches are items of their own, so their name has to be in the line.
+        store
+          .items('slab caches')
+          .flatMap((item) =>
+            desk
+              .take('slab caches', item)
+              .map((fact) => ({ ...fact, key: `${item} ${fact.key}`.trim() })),
+          ),
       ),
       tank(
         'Huge pages',
@@ -382,7 +429,8 @@ function reservoir(desk: Desk): Quarter {
         'Empty',
         ['MemFree'],
         memory('MemFree'),
-        'Not used for anything. A healthy system keeps little of it: empty memory is wasted memory.',
+        'Not used for anything. A healthy system keeps little of it: empty memory is wasted memory. The kernel hands it out in blocks of 1, 2, 4, … pages (the buddy allocator). If only small blocks are left, memory is fragmented, and huge pages are hard to get.',
+        desk.take('free blocks', ''),
       ),
     ];
     tanks.push(
@@ -586,13 +634,11 @@ function citadel(
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
   const wall = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
-    return protection(
-      'security',
-      item,
-      checkSetting(item, value),
-      String(value),
-      desk.take('security', item),
-    );
+    return protection('security', item, checkSetting(item, value), String(value), [
+      ...desk.take('security', item),
+      // The firmware is who checks the first signature.
+      ...(item === 'Secure Boot' ? desk.take('firmware', 'System firmware') : []),
+    ]);
   });
   const guards = store
     .items('security modules')

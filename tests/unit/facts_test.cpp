@@ -188,6 +188,60 @@ TEST_CASE("Protection is reported as it is, without a judgment") {
           Lines{"capability|position|1", "yama|position|3", "bpf|position|4"});
 }
 
+TEST_CASE("Thunderbolt counts as careful as its least careful controller") {
+    const FakeSystem system;
+    const auto told = [&](const std::string& value) {
+        return std::ranges::contains(system.read("security"), "Thunderbolt|value|" + value);
+    };
+    const std::string bus = "sys/bus/thunderbolt/devices/";
+    system.write(bus + "0-0/security", "none\n"); // a device, not a controller
+    CHECK_FALSE(told("any device is let in"));
+    system.write(bus + "domain0/security", "user\n");
+    system.write(bus + "domain0/iommu_dma_protection", "1\n");
+    CHECK(told("new devices need approval, memory is shielded"));
+    system.write(bus + "domain1/security", "none\n");
+    system.write(bus + "domain1/iommu_dma_protection", "0\n");
+    system.write(bus + "domain2/security", "user\n");
+    system.write(bus + "domain2/iommu_dma_protection", "1\n");
+    CHECK(told("any device is let in"));
+
+    system.write("sys/class/tpm/tpm0/tpm_version_major", "2\n");
+    CHECK(std::ranges::contains(system.read("security"),
+                                "Secure Boot|security chip (TPM)|version 2"));
+}
+
+TEST_CASE("Caches of a processor name who shares them, beyond their own core") {
+    const FakeSystem system;
+    const std::string cpu = "sys/devices/system/cpu/cpu0/";
+    system.write(cpu + "topology/thread_siblings_list", "0-1\n");
+    system.write(cpu + "cache/index0/level", "1\n");
+    system.write(cpu + "cache/index0/type", "Data\n");
+    system.write(cpu + "cache/index0/size", "32K\n");
+    system.write(cpu + "cache/index0/shared_cpu_list", "0-1\n");
+    system.write(cpu + "cache/index3/level", "3\n");
+    system.write(cpu + "cache/index3/type", "Unified\n");
+    system.write(cpu + "cache/index3/size", "16M\n");
+    system.write(cpu + "cache/index3/shared_cpu_list", "0-15\n");
+    const auto lines = system.read("processors");
+    CHECK(std::ranges::contains(lines, "cpu0|L1 data cache|32768"));
+    CHECK_FALSE(std::ranges::contains(lines, "cpu0|L1 data cache shared by|0-1"));
+    CHECK(std::ranges::contains(lines, "cpu0|L3 cache|16777216"));
+    CHECK(std::ranges::contains(lines, "cpu0|L3 cache shared by|0-15"));
+}
+
+TEST_CASE("The energy meters are named after the processor and its parts") {
+    const FakeSystem system;
+    const std::string base = "sys/class/powercap/";
+    system.write(base + "intel-rapl/enabled", "1\n");
+    system.write(base + "intel-rapl:0/name", "package-0\n");
+    system.write(base + "intel-rapl:0/energy_uj", "65000000\n");
+    system.write(base + "intel-rapl:0:0/name", "core\n");
+    system.write(base + "intel-rapl:0:0/energy_uj", "nonsense\n");
+    CHECK(system.read("energy") == Lines{"package-0|energy|65"});
+    system.write(base + "intel-rapl:0:0/energy_uj", "1500000\n");
+    CHECK(system.read("energy") == Lines{"package-0|energy|65", "package-0 core|energy|1.5"});
+}
+
 TEST_CASE("PCI devices: what each is, its driver and module, IOMMU group and bridge") {
     const FakeSystem system;
     const std::string bridge = "sys/devices/pci0000:00/0000:00:08.1";

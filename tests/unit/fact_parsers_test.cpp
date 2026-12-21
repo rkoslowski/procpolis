@@ -133,6 +133,49 @@ TEST_CASE("parse_swaps undoes escapes and accepts negative priorities") {
                                           number("/my swap\\", "priority", -2)});
 }
 
+TEST_CASE("parse_buddyinfo sums the free blocks of all zones") {
+    CHECK(parse(parse_buddyinfo,
+                "Node 0, zone      DMA      1      2\n"
+                "Node 0, zone   Normal     10     20     30\n"
+                "zone without a node 5\nNode 0, zone Movable x 3\n",
+                4096.0) == Facts{number("", "free blocks of 4 KiB", 11),
+                                 number("", "free blocks of 8 KiB", 22),
+                                 number("", "free blocks of 16 KiB", 30)});
+    CHECK(parse(parse_buddyinfo, "", 4096.0).empty());
+}
+
+TEST_CASE("parse_slabinfo keeps the caches that take the most memory") {
+    CHECK(parse(parse_slabinfo,
+                "slabinfo - version: 2.1\n"
+                "# name <active_objs> <num_objs> <objsize> <objperslab> <pagesperslab>\n"
+                "small 1 2 8 512 1 : tunables 0 0 0 : slabdata 1 1 0\n"
+                "dentry 50 63 192 21 2 : tunables 0 0 0 : slabdata 3 3 0\n"
+                "unused 0 0 192 21 1 : tunables 0 0 0 : slabdata 0 0 0\n"
+                "cut 5 5 192 21 1 : slabdata\n",
+                4096.0) ==
+          Facts{number("dentry", "memory", 24576, FactUnit::Bytes), number("dentry", "objects", 50),
+                number("small", "memory", 4096, FactUnit::Bytes), number("small", "objects", 1)});
+    std::string many;
+    for (int i = 0; i < 50; ++i) {
+        many += std::format("cache{} 1 1 8 1 1 : tunables 0 0 0 : slabdata 1 {} 0\n", i, i + 1);
+    }
+    CHECK(parse(parse_slabinfo, many, 4096.0).size() == 20);
+}
+
+TEST_CASE("parse_schedstat takes the time waited for each processor") {
+    CHECK(parse(parse_schedstat, "version 17\ntimestamp 5\n"
+                                 "cpu0 0 0 0 0 0 0 9000000000 2500000000 77\n"
+                                 "domain0 MC 03 0 0 0 0 0 0 0 0\ncpu1 0 0 0\n") ==
+          Facts{counter("cpu0", "waited for it", 2.5, FactUnit::Seconds)});
+}
+
+TEST_CASE("parse_cache_size knows the two units of the kernel") {
+    CHECK(parse_cache_size("32K") == 32768);
+    CHECK(parse_cache_size("16M") == 16777216);
+    CHECK_FALSE(parse_cache_size("K").has_value());
+    CHECK_FALSE(parse_cache_size("").has_value());
+}
+
 TEST_CASE("parse_modules reads users and taint") {
     CHECK(parse(parse_modules, "uas 40960 0 - Live 0x0000000000000000\n"
                                "drm 800 2 evdi,amdgpu, Loading 0x0 (OE)\n"

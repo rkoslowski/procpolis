@@ -112,6 +112,15 @@ void read_usb_devices(const SystemRoot& root, FactList& facts) {
         if (const auto speed = parse_real(root.read_word(path + "/speed"))) {
             facts.number(name, "speed in Mbit/s", *speed);
         }
+        // Four digits, "1010" for 10.10. The maker counts them up with the firmware, or never.
+        if (const auto release = root.read_word(path + "/bcdDevice");
+            release.size() == 4 && !name.starts_with("usb")) {
+            facts.text(name, "firmware",
+                       std::format("{}.{}",
+                                   release.substr(release.front() == '0' ? 1 : 0,
+                                                  release.front() == '0' ? 1 : 2),
+                                   release.substr(2)));
+        }
         const auto removable = root.read_word(path + "/removable");
         if (removable == "removable" || removable == "fixed") {
             facts.text(name, "removable", removable == "removable" ? "yes" : "no");
@@ -172,6 +181,9 @@ void read_block_devices(const SystemRoot& root, FactList& facts) {
             continue;
         }
         facts.text(name, "model", root.read_word(path + "/device/model"));
+        const auto firmware = root.read_word(path + "/device/firmware_rev"); // NVMe
+        facts.text(name, "firmware",
+                   firmware.empty() ? root.read_word(path + "/device/rev") : firmware);
         const auto bus = udev_property(udev, "ID_BUS");
         facts.text(name, "connected by", bus.empty() && name.starts_with("nvme") ? "nvme" : bus);
         facts.text(name, "behind", pci_device_above(root, path));
@@ -186,6 +198,16 @@ void read_block_devices(const SystemRoot& root, FactList& facts) {
             facts.text(name, "read-only", "yes");
         }
     }
+}
+
+void read_firmware(const SystemRoot& root, FactList& facts) {
+    // What the mainboard tells about itself (DMI). Its serial numbers, next to these, are left out.
+    const std::string base = "sys/class/dmi/id/";
+    constexpr std::string_view kItem = "System firmware";
+    facts.text(kItem, "version", root.read_word(base + "bios_version"));
+    facts.text(kItem, "date", root.read_word(base + "bios_date"));
+    facts.text(kItem, "vendor", root.read_word(base + "bios_vendor"));
+    facts.text(kItem, "embedded controller", root.read_word(base + "ec_firmware_release"));
 }
 
 void read_gpus(const SystemRoot& root, FactList& facts) {
@@ -227,6 +249,7 @@ void read_gpus(const SystemRoot& root, FactList& facts) {
         amount("memory used", "mem_info_vram_used", proto::FactUnit::Bytes);
         amount("mapped RAM", "mem_info_gtt_total", proto::FactUnit::Bytes);
         amount("mapped RAM used", "mem_info_gtt_used", proto::FactUnit::Bytes);
+        facts.text(card, "firmware", root.read_word(device + "/vbios_version"));
         if (const auto clock = current_clock(root.read(device + "/pp_dpm_sclk").value_or(""))) {
             facts.number(card, "clock", *clock, proto::FactUnit::Hertz);
         }

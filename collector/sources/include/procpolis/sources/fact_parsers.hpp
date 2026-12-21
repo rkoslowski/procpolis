@@ -84,6 +84,20 @@ void parse_softirqs(std::string_view text, FactList& facts);
 /// /proc/swaps.
 void parse_swaps(std::string_view text, FactList& facts);
 
+/// /proc/buddyinfo: how many free blocks there are of each size, over all zones. The kernel hands
+/// out memory in blocks of 1, 2, 4, … pages.
+void parse_buddyinfo(std::string_view text, double page_size, FactList& facts);
+
+/// /proc/slabinfo: the ten caches of kernel objects that take the most memory.
+void parse_slabinfo(std::string_view text, double page_size, FactList& facts);
+
+/// /proc/schedstat: how long programs that were ready to run have waited for each processor, summed
+/// over all of them. So how fast it grows is how many wait, on average.
+void parse_schedstat(std::string_view text, FactList& facts);
+
+/// The size of a processor's cache in bytes, from "1024K" or "32M".
+[[nodiscard]] std::optional<double> parse_cache_size(std::string_view text);
+
 /// /proc/modules.
 void parse_modules(std::string_view text, FactList& facts);
 

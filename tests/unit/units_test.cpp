@@ -241,7 +241,32 @@ int socket_value(sd_bus* /*bus*/, const char* /*path*/, const char* /*interface*
     return sd_bus_message_append(reply, "a(ss)", 2, "Stream", "/run/web.sock", "Stream", "[::]:80");
 }
 
+int firmware_devices(sd_bus_message* call, void* /*userdata*/, sd_bus_error* /*error*/) {
+    return sd_bus_reply_method_return(
+        call, "aa{sv}", 3, //
+        5, "DeviceId", "s", "a1", "Name", "s", "Some SSD", "Version", "s", "1.0", "Flags", "t",
+        std::uint64_t{2}, "Guid", "as", 1, "x",                                           //
+        3, "DeviceId", "s", "b2", "Name", "s", "Current", "Flags", "t", std::uint64_t{3}, //
+        3, "DeviceId", "s", "c3", "Name", "s", "Fixed", "Flags", "t", std::uint64_t{1});
+}
+
+int firmware_upgrades(sd_bus_message* call, void* /*userdata*/, sd_bus_error* error) {
+    const char* id = nullptr;
+    if (sd_bus_message_read(call, "s", &id) < 0 || std::string_view{id} != "a1") {
+        return sd_bus_error_set(error, "org.freedesktop.fwupd.NothingToDo", "no upgrades");
+    }
+    return sd_bus_reply_method_return(call, "aa{sv}", 2, 1, "Version", "s", "3.0", 1, "Version",
+                                      "s", "2.0");
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays): sd-bus takes C arrays
+const sd_bus_vtable kFwupdTable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("GetDevices", "", "aa{sv}", firmware_devices, 0),
+    SD_BUS_METHOD("GetUpgrades", "s", "aa{sv}", firmware_upgrades, 0),
+    SD_BUS_VTABLE_END,
+};
+
 const sd_bus_vtable kManagerTable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("ListUnits", "", "a(ssssssouso)", list_units, 0),
@@ -391,6 +416,8 @@ private:
                                        "org.fedoraproject.FirewallD1", kFirewallTable, nullptr);
         (void)sd_bus_add_object_vtable(bus, nullptr, "/org/fedoraproject/FirewallD1",
                                        "org.fedoraproject.FirewallD1.zone", kZoneTable, nullptr);
+        (void)sd_bus_add_object_vtable(bus, nullptr, "/", "org.freedesktop.fwupd", kFwupdTable,
+                                       nullptr);
         if (sd_bus_start(bus) >= 0) {
             while (!stop.stop_requested()) {
                 const int r = sd_bus_process(bus, nullptr);
@@ -563,6 +590,17 @@ TEST_CASE("Units and their details are read over the bus", "[units]") {
     CHECK(fallback.ports.empty());           // of the wrong type
     REQUIRE(firewall->services.size() == 1); // "unknown" isn't known to firewalld either
     CHECK(firewall->services.at("ssh").ports.front().port == "22");
+
+    const auto firmware = bus->firmware();
+    REQUIRE(firmware.has_value());
+    REQUIRE(firmware->size() == 2); // not the one that can't be updated
+    CHECK(firmware->front().update == "3.0");
+    CHECK(firmware->back().update.empty());
+    procpolis::sources::FactList updates;
+    procpolis::sources::firmware_facts(*firmware, updates);
+    const auto told = std::move(updates).take();
+    REQUIRE(told.size() == 2); // the version it has, and the one that waits
+    CHECK(told.front().item == "Some SSD");
 
     const auto sessions = bus->sessions();
     REQUIRE(sessions.has_value());

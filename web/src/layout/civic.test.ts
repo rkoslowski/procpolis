@@ -48,6 +48,12 @@ const times = (user: number, idle: number) => ({
 /** A small system with something for every quarter. */
 const SYSTEM: readonly FactGroup[] = [
   facts('cpu', { '': { ...times(1, 1), interrupts: 5 }, cpu0: times(1, 1), cpu1: times(1, 1) }),
+  facts('firmware updates', { 'Some SSD': { version: '1', update: '2' } }),
+  facts('run queues', { cpu0: { 'waited for it': 5 }, cpu1: { 'waited for it': 6 } }),
+  facts('energy', { 'package-0': { energy: 5 }, 'package-0 core': { energy: 3 } }),
+  facts('free blocks', { '': { 'free blocks of 4 KiB': 7 } }),
+  facts('slab caches', { dentry: { memory: 4096, objects: 20 } }),
+  facts('firmware', { 'System firmware': { version: '1.2' } }),
   facts('load', { '': { 'load 1 min': 3, uptime: 100 } }),
   facts('processors', { '': { online: '0-1' }, cpu0: { core: 1 }, cpu1: { core: 0 } }),
   facts('pressure', { cpu: { 'some avg10': 25 }, 'new kind': { 'some avg10': 0 } }),
@@ -63,7 +69,11 @@ const SYSTEM: readonly FactGroup[] = [
   }),
   facts('paging', { '': { pgpgin: 1, pgmajfault: 2, 'new counter': 3 } }),
   facts('swap', { '/dev/zram0': { size: 100, used: 10 } }),
-  facts('security', { lockdown: { value: 'none' }, 'kernel.new': { value: 1 } }),
+  facts('security', {
+    'Secure Boot': { value: 'on' },
+    lockdown: { value: 'none' },
+    'kernel.new': { value: 1 },
+  }),
   facts('security modules', { selinux: { position: 3 } }),
   facts('vulnerabilities', { meltdown: { state: 'Not affected' } }),
   facts('kernel config', { CFI: { value: 'y' }, RUST: { value: 'y' } }),

@@ -313,6 +313,91 @@ void parse_swaps(std::string_view text, FactList& facts) {
     });
 }
 
+void parse_buddyinfo(std::string_view text, double page_size, FactList& facts) {
+    constexpr std::size_t kMaxOrders = 32; // the kernel has 11
+    std::vector<double> free;
+    each_line(text, [&](std::string_view line) {
+        take_until(line, ","); // "Node 0"
+        if (take_word(line) != "zone") {
+            return;
+        }
+        take_word(line);
+        for (std::size_t order = 0; order < kMaxOrders; ++order) {
+            const auto count = to_number(take_word(line));
+            if (!count) {
+                return;
+            }
+            free.resize(std::max(free.size(), order + 1));
+            free[order] += *count;
+        }
+    });
+    for (double size = page_size / kBytesPerKib; const double count : free) {
+        facts.number("", std::format("free blocks of {} KiB", size), count);
+        size *= 2;
+    }
+}
+
+void parse_slabinfo(std::string_view text, double page_size, FactList& facts) {
+    struct Cache {
+        std::string_view name;
+        double objects;
+        double memory;
+    };
+    std::vector<Cache> caches;
+    each_line(text, [&](std::string_view line) {
+        // "dentry  5000 5200 192 21 1 : tunables 0 0 0 : slabdata 247 247 0"
+        const auto name = take_word(line);
+        const auto active = to_number(take_word(line));
+        take_word(line); // all objects, the size of one, and how many fit into a slab
+        take_word(line);
+        take_word(line);
+        const auto pages = to_number(take_word(line));
+        const auto data = line.find("slabdata");
+        if (!active || !pages || data == std::string_view::npos) {
+            return; // the two lines of the header
+        }
+        line.remove_prefix(data);
+        take_word(line);
+        take_word(line); // slabs in use
+        if (const auto slabs = to_number(take_word(line)); slabs.value_or(0) > 0) {
+            caches.push_back(
+                {.name = name, .objects = *active, .memory = *slabs * *pages * page_size});
+        }
+    });
+    constexpr std::size_t kMost = 10;
+    std::ranges::stable_sort(caches, std::ranges::greater{}, &Cache::memory);
+    for (const Cache& cache : caches | std::views::take(kMost)) {
+        facts.number(cache.name, "memory", cache.memory, proto::FactUnit::Bytes);
+        facts.number(cache.name, "objects", cache.objects);
+    }
+}
+
+void parse_schedstat(std::string_view text, FactList& facts) {
+    each_line(text, [&](std::string_view line) {
+        const auto name = take_word(line);
+        if (!name.starts_with("cpu")) {
+            return;
+        }
+        constexpr int kBefore = 7; // counts of calls, and the time that programs ran
+        for (int i = 0; i < kBefore; ++i) {
+            take_word(line);
+        }
+        if (const auto waited = to_number(take_word(line))) {
+            constexpr double kNanoseconds = 1e9;
+            facts.counter(name, "waited for it", *waited / kNanoseconds, proto::FactUnit::Seconds);
+        }
+    });
+}
+
+std::optional<double> parse_cache_size(std::string_view text) {
+    double factor = 1;
+    if (text.ends_with('K') || text.ends_with('M')) {
+        factor = text.ends_with('K') ? kBytesPerKib : kBytesPerKib * kBytesPerKib;
+        text.remove_suffix(1);
+    }
+    return to_number(text).transform([&](double size) { return size * factor; });
+}
+
 void parse_modules(std::string_view text, FactList& facts) {
     each_line(text, [&](std::string_view line) {
         const auto name = take_word(line);

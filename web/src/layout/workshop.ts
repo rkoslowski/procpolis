@@ -6,6 +6,7 @@ import { building, type Building, type Desk, type Quarter } from './quarter';
 // until all data is there (ADR 0023). Pure TypeScript, no DOM and no Three.js.
 
 const INPUT = 'input devices';
+const UPDATES = 'firmware updates';
 
 function pciDevices(desk: Desk): Building[] {
   const { store } = desk;
@@ -64,10 +65,27 @@ function inputDevices(desk: Desk): Building[] {
   );
 }
 
+function firmwareUpdates(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items(UPDATES).map((device) =>
+    building({
+      id: `${UPDATES}/${device}`,
+      name: device,
+      height: 0.3,
+      shade: 'weak',
+      summary: `${store.text(UPDATES, device, 'version') ?? '?'} → ${store.text(UPDATES, device, 'update') ?? '?'}`,
+      about:
+        'A newer firmware waits for this device. fwupd found it, the service that updates firmware; "fwupdmgr update" installs it. The city asks fwupd only while it runs, and never starts it.',
+      facts: desk.take(UPDATES, device),
+    }),
+  );
+}
+
 export function workshop(desk: Desk): Quarter {
   const pci = pciDevices(desk);
   const usb = usbDevices(desk);
   const input = inputDevices(desk);
+  const updates = firmwareUpdates(desk);
   const count = pci.length + usb.filter(({ id }) => !id.startsWith(`${USB}/usb`)).length;
   return {
     name: 'Workshop',
@@ -95,6 +113,9 @@ export function workshop(desk: Desk): Quarter {
         buildings: [...input, ...vanished(desk, INPUT)],
         weight: Math.max(input.length, 2),
       },
+      ...(updates.length === 0
+        ? []
+        : [{ name: 'Firmware updates', buildings: updates, weight: updates.length }]),
     ],
   };
 }

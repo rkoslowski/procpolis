@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 160 | Works end to end |
-| Open | 24 | In one of the tracks R4 to R7, before M6 |
+| Done | 169 | Works end to end |
+| Open | 15 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -34,8 +34,8 @@ extended attributes, SELinux denials and the audit log.
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
-| R4 | The workshop and the storage stack: devices, GPU, disks | 6 |
-| R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 11 |
+| R4 | The workshop and the storage stack: devices, GPU, disks | 1 |
+| R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 7 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
 
@@ -74,7 +74,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
 | Hidden files and dirs | Out |  |  | The name says it; the lens is gone (ADR 0028) |
 
-## Processes, threads and scheduling (done 20, open 4, out 2)
+## Processes, threads and scheduling (done 21, open 3, out 2)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -102,10 +102,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Signals | R6 | Detail |  | eBPF: the last signals a process got, and from whom; no masks |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail |  | With Run queue per CPU: time waited for a processor, from `/proc/PID/schedstat`; no taskstats, no root |
-| Run queue per CPU | R5 | Look |  | A queue in front of each processor in the power station (`/proc/schedstat`) |
+| Run queue per CPU | R5 | Look | yes | A queue in front of each processor in the power station: how many wait, on average (`/proc/schedstat`) |
 | Deleted executables | M3 ride | Place | yes | A square of their own in the guest house |
 
-## Memory (done 8, open 7, out 5)
+## Memory (done 10, open 5, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -118,9 +118,9 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | memfd and anonymous files | M3 ride | Detail | yes | Counted per process, from the links in `/proc/PID/fd` |
 | Virtual to physical mapping | Out |  |  | Root, large, abstract (ADR 0028) |
 | Physical page map | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
-| Buddy allocator | R5 | Detail |  | On the tank of free memory: free blocks by size |
+| Buddy allocator | R5 | Detail | yes | On the tank "Empty": free blocks by size, over all zones (`/proc/buddyinfo`) |
 | Zones and NUMA nodes | Out |  |  | One NUMA node on the target machine |
-| Slab caches | R5 | Detail |  | On the kernel-memory tank: the largest caches; `slabinfo` with `CAP_DAC_READ_SEARCH` |
+| Slab caches | R5 | Detail | yes | On the tank "Kernel": the ten largest caches (`/proc/slabinfo`, root only, read with `CAP_DAC_READ_SEARCH`) |
 | Huge pages and THP | M2 ride | Place | yes | Reservoir; the mode is at the keep |
 | KSM | Out |  |  | Normally inactive on Fedora desktops |
 | Paging activity | M2 ride | Place | yes | Reservoir, the pumps |
@@ -260,7 +260,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Futexes | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | PipeWire graph | Out |  |  | In the session of the user; who uses microphone and camera comes from Hardware (ADR 0028) |
 
-## Kernel internals (done 13, open 2, out 5)
+## Kernel internals (done 15, open 0, out 5)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -272,7 +272,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Softirqs | M2 ride | Place | yes | Bell tower |
 | Kernel threads | M3 | Place | yes | Citadel staff |
 | Workqueues | Out |  |  | eBPF, large, abstract (ADR 0028) |
-| Scheduler | R5 | Look |  | With Run queue per CPU |
+| Scheduler | R5 | Look | yes | With Run queue per CPU; the processors also tell whether a sched_ext program has taken over |
 | Timers | Out |  |  | Abstract, and a long list only root can read (ADR 0028) |
 | Kernel symbols | Out |  |  | Security-sensitive addresses, no visual |
 | Loaded eBPF programs and maps | R1 | Detail | yes | With Loaded eBPF programs; maps as a count per process |
@@ -283,19 +283,19 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
-| Loaded firmware | R4 | Detail |  | With the workshop: the firmware version of each device, a mark when fwupd has an update |
+| Loaded firmware | R4 | Detail | yes | Detail on the device: disks, USB devices, GPU; the mainboard's on the Secure Boot tower. A block in the workshop per update that fwupd found, asked only while fwupd runs (it is never started) |
 
-## Hardware and devices (done 12, open 5, out 4)
+## Hardware and devices (done 16, open 1, out 4)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | CPU topology | M2 ride | Place | yes | Power station: threads of one core stand side by side |
 | CPU frequency and idle states | M2 ride | Look | yes | Power station |
-| CPU caches | R4 | Detail |  | On the processors: sizes, and which cores share them |
+| CPU caches | R4 | Detail | yes | On the processors: sizes, and which others share them |
 | Hardware counters | Out |  |  | Needs `CAP_PERFMON` while running; abstract (ADR 0028) |
 | Temperatures and fans | M2 ride | Place | yes | Weather station. Haze and lighting come with the visual pass (M6) |
 | Power and battery | M2 ride | Place | yes | Weather station |
-| Energy use | R4 | Look |  | Watts the processor draws, in the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
+| Energy use | R4 | Look | yes | Watts of the whole chip and of its cores, in the control room of the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
 | GPU | R4 | Place | yes | A tower per GPU in the power station (`/sys/class/drm/cardN`): filled as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users stand on the tower when there is one GPU. Temperature and power are in the weather station (hwmon) |
 | PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
 | USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
@@ -308,8 +308,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
 | ACPI | Out |  |  | Root, abstract |
 | IOMMU groups | R4 | Detail | yes | On each PCI device: its IOMMU group, and the other devices in it, which could reach each other's memory; "kept apart" when it is alone |
-| Thunderbolt security | R4 | Look |  | A tower in the citadel wall, if the machine has Thunderbolt |
-| TPM | R4 | Detail |  | On the Secure Boot tower: present, and which version |
+| Thunderbolt security | R4 | Look | yes | A tower in the citadel wall, if the machine has Thunderbolt or USB4: whether new devices need approval, and whether the IOMMU shields memory |
+| TPM | R4 | Detail | yes | On the Secure Boot tower: present, and which version |
 
 ## Time, logging and observability (done 8, open 0, out 0)
 

@@ -24,4 +24,8 @@ void read_block_devices(const SystemRoot& root, FactList& facts);
 /// sleeps (runtime power management) says only that: reading the rest would wake it up.
 void read_gpus(const SystemRoot& root, FactList& facts);
 
+/// The version of the mainboard's firmware and of its embedded controller. Devices tell their own
+/// where they are described: disks, USB devices and GPUs.
+void read_firmware(const SystemRoot& root, FactList& facts);
+
 } // namespace procpolis::sources

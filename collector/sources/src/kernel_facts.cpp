@@ -75,6 +75,29 @@ std::string_view secure_boot(const SystemRoot& root) {
     return (*variable)[kValueAt] == 1 ? "on" : "off";
 }
 
+/// What Thunderbolt and USB4 ports let a new device do: it can reach memory like a PCI device. Of
+/// several controllers, the least careful one counts. Empty without any.
+std::string thunderbolt(const SystemRoot& root) {
+    std::string result;
+    for (const auto& domain : root.list("sys/bus/thunderbolt/devices")) {
+        if (!domain.starts_with("domain")) {
+            continue;
+        }
+        const auto path = std::format("sys/bus/thunderbolt/devices/{}/", domain);
+        const auto level = root.read_word(path + "security");
+        const bool shielded = root.read_word(path + "iommu_dma_protection") == "1";
+        auto words = level == "none" ? std::string{"any device is let in"}
+                     : level == "user" || level == "secure"
+                         ? std::string{"new devices need approval"}
+                         : "only " + level;
+        words += shielded ? ", memory is shielded" : "";
+        if (result.empty() || !shielded || level == "none") {
+            result = std::move(words);
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 void read_kernel(const SystemRoot& root, FactList& facts) {
@@ -110,6 +133,12 @@ void read_livepatches(const SystemRoot& root, FactList& facts) {
 
 void read_security(const SystemRoot& root, FactList& facts) {
     facts.text("Secure Boot", "value", secure_boot(root));
+    // A chip that measures the boot and keeps keys; Secure Boot itself doesn't need it.
+    if (const auto version = root.read_word("sys/class/tpm/tpm0/tpm_version_major");
+        !version.empty()) {
+        facts.text("Secure Boot", "security chip (TPM)", "version " + version);
+    }
+    facts.text("Thunderbolt", "value", thunderbolt(root));
     facts.text("lockdown", "value", chosen_word(root.read_word("sys/kernel/security/lockdown")));
     const auto enforcing = root.read_word("sys/fs/selinux/enforce");
     facts.text("SELinux", "value",

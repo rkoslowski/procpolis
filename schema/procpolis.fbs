@@ -272,6 +272,8 @@ enum FactUnit : ubyte {
   WattHours = 10,
   /// Seconds since the Unix epoch: a point in time.
   UnixTime = 11,
+  /// Energy. As a counter, its rate is a power in watts.
+  Joules = 12,
 }
 
 /// One thing that is true about the system, other than its files (ADR 0015).
