@@ -59,6 +59,8 @@ fi
 
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
+# One of them gets a signal, and one reads a file.
+(sleep 3 && cat /etc/passwd > /dev/null && { sleep 60 & kill $!; }) &
 # 8 seconds: in the VM, the first round of systemd's units (a call for each unit) takes some seconds.
 XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 8 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
@@ -109,6 +111,9 @@ case $1 in
     with-ebpf)
         ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
         city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
+        for kind in signals accesses; do
+            /files/procpolis-inspect /tmp/out/city.ppr | grep -qE "^$kind +[1-9]" || fail "no $kind were seen"
+        done
         city '^fact "audit" "" "watched" 0' > /dev/null || fail "it doesn't say that it can't read the audit log"
         # The sensor holds its own programs (BPF_PROG_TYPE_TRACING, 26), and sees that in its fdinfo.
         city '^held [0-9]+ inputs=[0-9,]* bpf=([0-9]+:[0-9]+,)*[0-9]+:26' > /dev/null ||

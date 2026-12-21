@@ -51,6 +51,13 @@ std::vector<Access> accesses_of(AccessWatch& watch, pid_t pid) {
     }
 }
 
+/// In a child, where Catch2 can't report anything: it ends with an error instead.
+void expect(ssize_t transferred) {
+    if (transferred <= 0) {
+        ::_exit(1);
+    }
+}
+
 /// Runs `work` in another process: what this one does is never told.
 pid_t in_child(auto work) {
     const pid_t pid = ::fork();
@@ -59,7 +66,9 @@ pid_t in_child(auto work) {
         work();
         ::_exit(0);
     }
-    REQUIRE(::waitpid(pid, nullptr, 0) == pid);
+    int status = 0;
+    REQUIRE(::waitpid(pid, &status, 0) == pid);
+    REQUIRE(status == 0);
     return pid;
 }
 
@@ -73,12 +82,12 @@ TEST_CASE("The kernel tells which file is written and read, once") {
         const int file = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
         std::array<char, 16> text{};
         for (int i = 0; i < 100; ++i) {
-            (void)::pwrite(file, text.data(), text.size(), 0);
-            (void)::pread(file, text.data(), text.size(), 0);
+            expect(::pwrite(file, text.data(), text.size(), 0));
+            expect(::pread(file, text.data(), text.size(), 0));
         }
         // None of these is a file with contents.
         const int numbers = ::open("/proc/self/stat", O_RDONLY);
-        (void)::read(numbers, text.data(), text.size());
+        expect(::read(numbers, text.data(), text.size()));
     });
     struct stat info{};
     REQUIRE(::stat(path.c_str(), &info) == 0);
@@ -98,7 +107,7 @@ TEST_CASE("The kernel tells which file is written and read, once") {
     const auto unseen = in_child([&] {
         const int file = ::open(path.c_str(), O_RDONLY);
         char byte{};
-        (void)::read(file, &byte, 1);
+        expect(::read(file, &byte, 1));
     });
     CHECK(accesses_of(watch, unseen).empty());
 }
@@ -113,17 +122,17 @@ TEST_CASE("What it costs to watch every read") {
         in_child([&] {
             const int file = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
             char byte{'x'};
-            (void)::pwrite(file, &byte, 1, 0);
+            expect(::pwrite(file, &byte, 1, 0));
             constexpr int kReads = 300'000;
             const auto start = std::chrono::steady_clock::now();
             for (int i = 0; i < kReads; ++i) {
-                (void)::pread(file, &byte, 1, 0);
+                expect(::pread(file, &byte, 1, 0));
             }
             const double each =
                 std::chrono::duration<double, std::nano>{std::chrono::steady_clock::now() - start}
                     .count() /
                 kReads;
-            (void)::write(pipe[1], &each, sizeof each);
+            expect(::write(pipe[1], &each, sizeof each));
         });
         double each = 0;
         REQUIRE(::read(pipe[0], &each, sizeof each) == sizeof each);
