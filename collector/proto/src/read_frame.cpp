@@ -181,6 +181,10 @@ std::optional<ProcessEntity> read_process(const Process& process) {
             return std::nullopt;
         }
     }
+    std::vector<std::uint32_t> libraries;
+    if (process.libraries() != nullptr) {
+        libraries.assign(process.libraries()->begin(), process.libraries()->end());
+    }
     return ProcessEntity{.id = process.id(),
                          .parent = process.parent(),
                          .program = process.program(),
@@ -197,8 +201,13 @@ std::optional<ProcessEntity> read_process(const Process& process) {
                                   .group = process.group(),
                                   .session = process.session(),
                                   .terminal = process.terminal(),
-                                  .processors = std::string{read_bytes(process.processors())}},
-                         .tracer = process.tracer()};
+                                  .processors = std::string{read_bytes(process.processors())},
+                                  .policy = process.policy(),
+                                  .nice = process.nice(),
+                                  .realtime_priority = process.realtime_priority()},
+                         .tracer = process.tracer(),
+                         .libraries = std::move(libraries),
+                         .writable_code = process.writable_code()};
 }
 
 std::optional<UsagePass> read_stats(const ProcessStats& stats) {
@@ -226,10 +235,28 @@ std::optional<UsagePass> read_stats(const ProcessStats& stats) {
 }
 
 std::optional<Happened> read_pulses(const Pulses& pulses) {
-    Happened happened{.starts = {}, .ends = {}, .lost = pulses.lost(), .denials = {}};
+    Happened happened;
+    happened.lost = pulses.lost();
     if (pulses.denials() != nullptr) {
         for (const AccessDenial* denial : *pulses.denials()) {
             happened.denials.push_back(read_denial(*denial));
+        }
+    }
+    if (pulses.signals() != nullptr) {
+        for (const SignalSent* table : *pulses.signals()) {
+            auto signal = read_signal(*table);
+            if (!signal) {
+                return std::nullopt;
+            }
+            happened.signals.push_back(std::move(*signal));
+        }
+    }
+    happened.lost_signals = pulses.lost_signals();
+    if (pulses.accesses() != nullptr) {
+        for (const FileAccess* access : *pulses.accesses()) {
+            happened.accesses.push_back({.file = access->file(),
+                                         .process = access->process(),
+                                         .written = access->written()});
         }
     }
     if (pulses.starts() != nullptr) {

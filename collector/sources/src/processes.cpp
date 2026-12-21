@@ -153,6 +153,8 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
     activity.open.resize(static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
     std::array<char, PATH_MAX> buffer; // NOLINT(*-member-init): 4 KiB of zeros for each file
     std::size_t looked_at = 0;
+    // One GPU client can be behind several descriptors, such as card1 and renderD128.
+    std::vector<std::pair<std::string, std::uint64_t>> gpu_clients;
     for (const std::string& name : *names) {
         auto kind = proto::OpenKind::Other;
         if (++looked_at <= kMaxOpen) {
@@ -169,14 +171,33 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
                         .push_back(*inode);
                 }
             }
-            if (const auto input = parse_input_device(target);
-                input && activity.inputs.size() < kMaxHeld) {
+            if (const auto camera = parse_camera(target);
+                camera && activity.cameras.size() < kMaxHeld) {
+                activity.cameras.push_back(*camera);
+            } else if (const auto microphone = parse_microphone(target);
+                       microphone && activity.microphones.size() < kMaxHeld) {
+                activity.microphones.push_back(*microphone);
+            } else if (const auto input = parse_input_device(target);
+                       input && activity.inputs.size() < kMaxHeld) {
                 activity.inputs.push_back(*input);
             } else if (is_bpf_map(target)) {
                 ++activity.bpf_maps;
             } else if (const auto part = parse_kvm_part(target); part != KvmPart::None) {
                 ++(part == KvmPart::Machine ? activity.virtual_machines
                                             : activity.virtual_processors);
+            } else if (is_gpu_device(target) && gpu_clients.size() < kMaxHeld) {
+                // amdgpu's fdinfo is about 1 KiB; the engines come last.
+                std::array<char, 4096> text{};
+                const UniqueFd fdinfo{
+                    ::openat(dir, std::format("fdinfo/{}", name).c_str(), O_RDONLY | O_CLOEXEC)};
+                if (auto client =
+                        fdinfo ? parse_gpu_client(read_start(fdinfo, text)) : std::nullopt;
+                    client &&
+                    !std::ranges::contains(gpu_clients, std::pair{client->device, client->id})) {
+                    gpu_clients.emplace_back(std::move(client->device), client->id);
+                    activity.gpu_time += client->busy;
+                    activity.gpu_memory += client->memory;
+                }
             } else if (is_bpf_program(target) && activity.bpf_programs.size() < kMaxHeld) {
                 const auto info = std::format("fdinfo/{}", name);
                 std::array<char, 1024> text{};
@@ -206,9 +227,11 @@ void read_open_files(int dir, proto::ProcessActivity& activity) {
         const auto [first, last] = std::ranges::unique(*inodes);
         inodes->erase(first, last);
     }
-    std::ranges::sort(activity.inputs);
-    const auto [first, last] = std::ranges::unique(activity.inputs);
-    activity.inputs.erase(first, last);
+    for (auto* devices : {&activity.inputs, &activity.cameras, &activity.microphones}) {
+        std::ranges::sort(*devices);
+        const auto [first, last] = std::ranges::unique(*devices);
+        devices->erase(first, last);
+    }
 }
 
 /// The names of all threads, with a NUL byte after each.
@@ -252,12 +275,53 @@ void ProcessSource::read_activity(Known& known, const ProcessStat& stat,
     activity.oom_score =
         common::parse_decimal<std::uint32_t>(trim(read_file(dir, "oom_score", buffer))).value_or(0);
     activity.processor = stat.processor;
+    activity.minor_faults = static_cast<double>(stat.minor_faults);
+    activity.major_faults = static_cast<double>(stat.major_faults);
+    activity.waited = parse_waited(read_file(dir, "schedstat", buffer)).value_or(0);
+    activity.own_memory = status.own_memory;
+    activity.file_memory = status.file_memory;
+    activity.shared_memory = status.shared_memory;
+    activity.stack = status.stack;
+    activity.code = status.code;
+    activity.library_code = status.library_code;
     read_open_files(dir, activity);
     if (known.named_threads != stat.threads || is_refresh) {
         known.named_threads = stat.threads;
         known.thread_names = stat.threads > 1 ? read_thread_names(dir) : "";
     }
     activity.thread_names = known.thread_names;
+}
+
+std::optional<model::LoadedCode>
+ProcessSource::read_code(const Known& known, const std::optional<model::FileKey>& program) {
+    const UniqueFd file{::openat(known.dir.get(), "maps", O_RDONLY | O_CLOEXEC)};
+    const auto text = file ? read_all(file.get()) : common::fail_errno();
+    if (!text) {
+        return std::nullopt; // it belongs to somebody else, or has ended
+    }
+    const auto maps = parse_process_maps(*text);
+    model::LoadedCode code{.libraries = {}, .writable = maps.writable_code};
+    constexpr std::size_t kMaxLibraries = 4096; // of one process, and four times that in all
+    if (libraries_.size() > 4 * kMaxLibraries) {
+        libraries_.clear();
+    }
+    for (const auto& [path, inode] : maps.code | std::views::take(kMaxLibraries)) {
+        std::string name{path};
+        auto library = libraries_.find(name);
+        if (library == libraries_.end() || library->second.inode != inode) {
+            const auto key = find_file(system_, name, inode);
+            if (!key) {
+                continue; // in a container, or replaced since
+            }
+            library =
+                libraries_.insert_or_assign(std::move(name), Library{.inode = inode, .key = *key})
+                    .first;
+        }
+        if (library->second.key != program) {
+            code.libraries.push_back(library->second.key);
+        }
+    }
+    return code;
 }
 
 Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t pid) {
@@ -303,7 +367,8 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
         .info = {},
         .program = {},
         .tracer_pid = {},
-        .activity = {}};
+        .activity = {},
+        .code = {}};
 
     if (is_new || sighting.usage != known.sighting.usage) {
         known.active = passes_;
@@ -321,6 +386,9 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
 
     auto& info = sighting.info.emplace();
     info.name = stat->name;
+    info.policy = stat->policy;
+    info.nice = stat->nice;
+    info.realtime_priority = stat->realtime_priority;
     if (stat->is_kernel_thread) {
         info.flags |= proto::ProcessFlags::KernelThread;
         return sighting;
@@ -336,6 +404,14 @@ Result<model::ProcessSighting> ProcessSource::read_one(int proc, std::uint32_t p
     info.group = stat->group;
     info.session = stat->session;
     info.terminal = stat->terminal;
+    if (is_new || is_renamed) {
+        known.code_settled = false;
+    }
+    // When it begins, once more some seconds later, and then every two minutes.
+    if (is_new || is_renamed || !known.code_settled || (passes_ + pid) % kRefreshPasses == 0) {
+        known.code_settled = !is_new && !is_renamed;
+        sighting.code = read_code(known, sighting.program);
+    }
     std::array<char, kMaxStatus> text{};
     if (const auto status = parse_process_status(read_file(known.dir.get(), "status", text))) {
         info.processors = status->processors;

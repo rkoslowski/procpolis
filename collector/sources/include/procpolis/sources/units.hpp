@@ -242,6 +242,20 @@ struct Firewall {
 /// and its own ports, as "22/tcp, 1025-65535/udp".
 void firewall_facts(const Firewall& firewall, FactList& facts);
 
+/// A device with a firmware that fwupd knows, and the version that waits for it.
+struct Firmware {
+    std::string id;
+    std::string name;
+    std::string vendor;
+    std::string version;
+    std::uint64_t flags = 0;
+    /// Empty if there is no newer one.
+    std::string update;
+};
+
+/// The facts about each device whose firmware has an update, with its name as the item.
+void firmware_facts(const std::vector<Firmware>& devices, FactList& facts);
+
 /// Services, scopes, sockets and timers that are there, and every unit that failed. Not the many
 /// targets, devices and mounts, nor what is stopped (ADR 0028).
 [[nodiscard]] bool is_shown(const UnitRow& row) noexcept;
@@ -288,6 +302,8 @@ public:
     [[nodiscard]] std::expected<std::vector<BusName>, std::error_code> bus_names() const;
     /// The settings of firewalld, if it runs. Asking doesn't start it.
     [[nodiscard]] std::expected<Firewall, std::error_code> firewall() const;
+    /// The devices whose firmware fwupd can update, if it runs. Asking doesn't start it.
+    [[nodiscard]] std::expected<std::vector<Firmware>, std::error_code> firmware() const;
     /// Drops what others sent while a call waited for its answer: anyone may send a signal to this
     /// connection, and sd-bus keeps such messages until they are processed.
     void drop_unasked() const;

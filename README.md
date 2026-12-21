@@ -36,7 +36,7 @@ A build becomes a storm: the building of each program that starts lights up, and
 red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
 that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the gates of the citadel show how many
-system calls go through them.
+system calls go through them, and with `just sensor-up files`, files light up while a process reads or writes them.
 
 The City gates show the network: every interface is a gate, as tall as its traffic, with its addresses and routes; the
 gate of the default route is the main gate and holds the routing rules. The neighbors wait outside. Doors are the sockets

@@ -65,6 +65,16 @@ struct Listing {
     bool operator==(const Listing&) const = default;
 };
 
+/// What /proc/PID/maps says about the code in a process.
+struct LoadedCode {
+    /// Files with code, without its program. Those that the city can't have are left out.
+    std::vector<FileKey> libraries;
+    /// Regions of memory that can be written and run.
+    std::uint32_t writable{};
+
+    bool operator==(const LoadedCode&) const = default;
+};
+
 /// One process, as a pass over /proc found it. PID and start time identify it.
 struct ProcessSighting {
     std::uint32_t pid{};
@@ -79,6 +89,9 @@ struct ProcessSighting {
     /// Without ID and time, which the model knows. Nothing if it wasn't read in this pass.
     // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
     std::optional<proto::ProcessActivity> activity{};
+    /// Nothing if it wasn't read in this pass, which is most of the time.
+    // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
+    std::optional<LoadedCode> code{};
 
     bool operator==(const ProcessSighting&) const = default;
 };
@@ -121,6 +134,15 @@ struct ProcessExit {
     bool operator==(const ProcessExit&) const = default;
 };
 
+/// A process read or wrote a file.
+struct FileAccess {
+    FileKey file;
+    std::uint32_t pid{};
+    bool written{};
+
+    bool operator==(const FileAccess&) const = default;
+};
+
 /// What happened, as opposed to what is (ADR 0003).
 struct Pulses {
     std::vector<ProgramStart> starts;
@@ -128,7 +150,13 @@ struct Pulses {
     /// How many more there were.
     std::uint32_t lost{};
     /// Each with its pid, not yet with the ID of its process.
-    std::vector<proto::Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::vector<proto::Denial> denials{};
+    /// The same goes for these.
+    std::vector<proto::Signal> signals{};
+    std::uint32_t lost_signals{};
+    std::vector<FileAccess> accesses{};
+    // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const Pulses&) const = default;
 };

@@ -84,6 +84,23 @@ void parse_softirqs(std::string_view text, FactList& facts);
 /// /proc/swaps.
 void parse_swaps(std::string_view text, FactList& facts);
 
+/// /proc/buddyinfo: how many free blocks there are of each size, over all zones. The kernel hands
+/// out memory in blocks of 1, 2, 4, … pages.
+void parse_buddyinfo(std::string_view text, double page_size, FactList& facts);
+
+/// /proc/slabinfo: the ten caches of kernel objects that take the most memory.
+void parse_slabinfo(std::string_view text, double page_size, FactList& facts);
+
+/// /proc/schedstat: how long programs that were ready to run have waited for each processor, summed
+/// over all of them. So how fast it grows is how many wait, on average.
+void parse_schedstat(std::string_view text, FactList& facts);
+
+/// /proc/asound/pcm: the devices that sound can be recorded from, as pcmCxDyc.
+void parse_microphones(std::string_view text, FactList& facts);
+
+/// The size of a processor's cache in bytes, from "1024K" or "32M".
+[[nodiscard]] std::optional<double> parse_cache_size(std::string_view text);
+
 /// /proc/modules.
 void parse_modules(std::string_view text, FactList& facts);
 
@@ -123,6 +140,36 @@ void parse_clock(int state, const ::timex& clock, FactList& facts);
 
 /// The jobs in a crontab: lines that are neither empty, nor comments, nor settings (NAME=value).
 [[nodiscard]] std::size_t count_cron_jobs(std::string_view crontab);
+
+/// A property in udev's database of a device (/run/udev/data), from its line "E:KEY=value". Empty
+/// if the device has none.
+[[nodiscard]] std::string_view udev_property(std::string_view udev, std::string_view key);
+
+/// What a USB class code means, from its two hex digits ("03" is input such as a keyboard). Empty
+/// for codes that say nothing by themselves (00: see the interfaces; ff: the vendor's own).
+[[nodiscard]] std::string_view usb_class_name(std::string_view code);
+
+/// What a block device is: "disk", "partition", "encrypted (LUKS2)", "logical volume", "RAID
+/// (raid1)", "compressed memory", "loop" or "mapped". From its kernel name, whether it has a
+/// partition number, the UUID that device mapper gave it (dm/uuid, which starts with the kind of
+/// target: "CRYPT-LUKS2-…", "LVM-…") and the level of a software RAID (md/level).
+[[nodiscard]] std::string block_kind(std::string_view name, bool partition,
+                                     std::string_view mapper_uuid, std::string_view raid_level);
+
+/// A mounted btrfs subvolume: the device it is mounted from, and the subvolume ("/home").
+struct Subvolume {
+    std::string source;
+    std::string name;
+    bool operator==(const Subvolume&) const = default;
+};
+
+/// The btrfs subvolumes in a mount table (/proc/PID/mountinfo), from the option subvol= of each
+/// btrfs mount. Each once, in the order of the table; a subvolume mounted twice counts once.
+[[nodiscard]] std::vector<Subvolume> mount_subvolumes(std::string_view mountinfo);
+
+/// The clock that a GPU runs at now, in Hz, from one of amdgpu's tables of levels (pp_dpm_sclk):
+/// "0: 800Mhz *\n1: 2700Mhz\n", where the star marks the current level.
+[[nodiscard]] std::optional<double> current_clock(std::string_view levels);
 
 /// Why the kernel saved its log, from the first line of a pstore record of it ("Panic#1 Part1"):
 /// "panic", "oops", "emergency", "shutdown" or "unknown". Empty unless it is the first part, so

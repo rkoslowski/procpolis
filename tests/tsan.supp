@@ -1,0 +1,5 @@
+# libsystemd fills one global with random bytes for its next hash table, without a lock
+# (get_hash_key() in systemd's src/basic/hashmap.c). Each table keeps its own copy, so a key that two
+# threads wrote at once is as good as any. We never use one of its objects from two threads, and it
+# never calls back into our code, so this hides no race of ours.
+race:libsystemd.so

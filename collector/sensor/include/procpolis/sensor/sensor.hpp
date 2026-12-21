@@ -2,10 +2,12 @@
 
 #include <procpolis/common/result.hpp>
 #include <procpolis/common/unique_fd.hpp>
+#include <procpolis/sources/accesses.hpp>
 #include <procpolis/sources/audit.hpp>
 #include <procpolis/sources/fs_source.hpp>
 #include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/mounts.hpp>
+#include <procpolis/sources/signals.hpp>
 #include <procpolis/sources/syscalls.hpp>
 
 #include <sys/types.h>
@@ -32,6 +34,8 @@ struct Reports {
     std::optional<sources::LifeWatch> lives;
     std::optional<sources::SyscallCounter> syscalls;
     std::optional<sources::AuditWatch> audit;
+    std::optional<sources::SignalWatch> signals;
+    std::optional<sources::AccessWatch> accesses;
 };
 
 /// Opens everything that was named on the command line. Returns a message for the user.

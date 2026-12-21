@@ -45,6 +45,14 @@ const SETTINGS = table<Rule>({
       'The firmware only starts a boot loader with a valid signature. Without it, somebody who gets hold of the disk can replace the boot loader or the kernel unnoticed.',
     judge: goodIf('on'),
   },
+  Thunderbolt: {
+    about:
+      'What a device at a Thunderbolt or USB4 port may do. Such a device can reach memory by itself, so a malicious one could read it, even while the screen is locked. New devices should need your approval, and the IOMMU should shield memory from them.',
+    judge: (value) => {
+      const asks = !String(value).startsWith('any device');
+      return String(value).includes('shielded') ? 'good' : asks ? 'info' : 'weak';
+    },
+  },
   lockdown: {
     about:
       'Keeps even root from changing the running kernel, for example with an unsigned module. Most distributions switch it on together with Secure Boot.',

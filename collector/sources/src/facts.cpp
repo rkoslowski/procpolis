@@ -1,12 +1,15 @@
 #include <procpolis/sources/facts.hpp>
 
 #include "container_facts.hpp"
+#include "device_facts.hpp"
 #include "group_facts.hpp"
 #include "kernel_facts.hpp"
 #include "lock_facts.hpp"
 #include "repeat.hpp"
 #include "time_facts.hpp"
 #include "user_facts.hpp"
+
+#include <procpolis/sources/network.hpp>
 
 #include <unistd.h>
 
@@ -111,6 +114,75 @@ void read_swap(const SystemRoot& root, FactList& facts) {
     }
 }
 
+void read_run_queues(const SystemRoot& root, FactList& facts) {
+    parse_schedstat(root.read("proc/schedstat").value_or(""), facts);
+}
+
+/// The energy that the processor used, from its own meters (RAPL, on Intel and AMD). Only root may
+/// read them since 2020: how it changes can give away keys that a program works with (Platypus).
+void read_energy(const SystemRoot& root, FactList& facts) {
+    const std::string base = "sys/class/powercap";
+    for (const auto& zone : root.list(base)) {
+        // "intel-rapl:0" is a processor, "intel-rapl:0:0" a part of it, such as its cores.
+        if (!zone.starts_with("intel-rapl:")) {
+            continue;
+        }
+        const auto path = std::format("{}/{}", base, zone);
+        auto item = root.read_word(path + "/name");
+        if (const auto last = zone.rfind(':'); last != zone.find(':')) {
+            item = std::format(
+                "{} {}", root.read_word(std::format("{}/{}/name", base, zone.substr(0, last))),
+                item);
+        }
+        const auto energy = root.read(path + "/energy_uj");
+        const auto text = energy.value_or("");
+        if (const auto used = parse_real(std::string_view{text}.substr(0, text.find('\n')))) {
+            facts.counter(item, "energy", *used / kMicro, FactUnit::Joules);
+        } else if (!energy && energy.error() == std::errc::permission_denied) {
+            facts.text(item, "energy", "readable only by root");
+        }
+    }
+}
+
+double page_size() {
+    static const auto size = static_cast<double>(::sysconf(_SC_PAGESIZE));
+    return size;
+}
+
+void read_free_blocks(const SystemRoot& root, FactList& facts) {
+    parse_buddyinfo(root.read("proc/buddyinfo").value_or(""), page_size(), facts);
+}
+
+void read_slab_caches(const SystemRoot& root, FactList& facts) {
+    const auto text = root.read("proc/slabinfo");
+    if (!text && text.error() == std::errc::permission_denied) {
+        facts.text("", "largest caches", "readable only by root");
+    }
+    parse_slabinfo(text.value_or(""), page_size(), facts);
+}
+
+/// The caches of a processor, and who shares those that not only its own core uses.
+void read_caches(const SystemRoot& root, const std::string& cpu, const std::string& path,
+                 FactList& facts) {
+    const auto core = root.read_word(path + "/topology/thread_siblings_list");
+    for (const auto& index : root.list(path + "/cache")) {
+        const auto cache = std::format("{}/cache/{}/", path, index);
+        const auto size = parse_cache_size(root.read_word(cache + "size"));
+        if (!size) {
+            continue; // "uevent"
+        }
+        const auto type = root.read_word(cache + "type");
+        const auto name = std::format("L{}{} cache", root.read_word(cache + "level"),
+                                      type == "Data"          ? " data"
+                                      : type == "Instruction" ? " instruction"
+                                                              : "");
+        facts.number(cpu, name, *size, FactUnit::Bytes);
+        if (const auto shared = root.read_word(cache + "shared_cpu_list"); shared != core) {
+            facts.text(cpu, name + " shared by", shared);
+        }
+    }
+}
+
 /// How the processors are built, and how they save power.
 void read_processors(const SystemRoot& root, FactList& facts) {
     const std::string base = "sys/devices/system/cpu/";
@@ -118,6 +190,12 @@ void read_processors(const SystemRoot& root, FactList& facts) {
     facts.text("", "frequency driver", root.read_word(base + "cpu0/cpufreq/scaling_driver"));
     facts.text("", "governor", root.read_word(base + "cpu0/cpufreq/scaling_governor"));
     facts.text("", "idle driver", root.read_word(base + "cpuidle/current_driver"));
+    // sched_ext: an eBPF program can take the place of the kernel's scheduler.
+    if (const auto state = root.read_word("sys/kernel/sched_ext/state"); !state.empty()) {
+        facts.text("", "scheduler",
+                   state == "enabled" ? "eBPF: " + root.read_word("sys/kernel/sched_ext/root/ops")
+                                      : "the kernel's own");
+    }
     for (const auto& cpu : processors(root)) {
         const auto path = base + cpu;
         const std::array numbers{
@@ -135,6 +213,7 @@ void read_processors(const SystemRoot& root, FactList& facts) {
         if (const auto most = read_number(root, path + "/cpufreq/cpuinfo_max_freq")) {
             facts.number(cpu, "highest frequency", *most * kHertzPerKilohertz, FactUnit::Hertz);
         }
+        read_caches(root, cpu, path, facts);
         for (const auto& state : root.list(path + "/cpuidle")) {
             const auto name = root.read_word(std::format("{}/cpuidle/{}/name", path, state));
             const auto time =
@@ -212,6 +291,18 @@ void read_input_devices(const SystemRoot& root, FactList& facts) {
     }
 }
 
+void read_cameras_and_microphones(const SystemRoot& root, FactList& facts) {
+    for (const auto& device : root.list("sys/class/video4linux")) {
+        const auto base = std::format("sys/class/video4linux/{}/", device);
+        // A camera has more than one device: the first gives pictures, the others tell about them.
+        if (device.starts_with("video") && root.read_word(base + "index") == "0") {
+            facts.text(device, "kind", "camera");
+            facts.text(device, "name", root.read_word(base + "name"));
+        }
+    }
+    parse_microphones(root.read("proc/asound/pcm").value_or(""), facts);
+}
+
 void read_power(const SystemRoot& root, FactList& facts) {
     struct Field {
         std::string_view name;
@@ -265,6 +356,9 @@ std::span<const FactReader> vital_facts() noexcept {
         FactReader{.group = "interrupts", .read = read_interrupts},
         FactReader{.group = "softirqs", .read = read_softirqs},
         FactReader{.group = "swap", .read = read_swap},
+        FactReader{.group = "gpus", .read = read_gpus},
+        FactReader{.group = "run queues", .read = read_run_queues},
+        FactReader{.group = "energy", .read = read_energy},
     };
     return kReaders;
 }
@@ -289,17 +383,31 @@ std::span<const FactReader> slow_facts() noexcept {
         FactReader{.group = "kernel crashes", .read = read_kernel_crashes},
         FactReader{.group = "processors", .read = read_processors},
         FactReader{.group = "power", .read = read_power},
+        FactReader{.group = "free blocks", .read = read_free_blocks},
+        FactReader{.group = "slab caches", .read = read_slab_caches},
+        FactReader{.group = "firmware", .read = read_firmware},
         FactReader{.group = "users", .read = read_users},
         FactReader{.group = "groups", .read = read_groups},
         FactReader{.group = "sudo", .read = read_sudo},
         FactReader{.group = "clock", .read = read_clock},
         FactReader{.group = "scheduled jobs", .read = read_scheduled_jobs},
         FactReader{.group = "file locks", .read = read_file_locks},
-        FactReader{.group = "input devices", .read = read_input_devices},
         FactReader{.group = "containers", .read = read_containers},
         FactReader{.group = "flatpak apps", .read = read_flatpak_apps},
+        FactReader{.group = "Wi-Fi", .read = read_wifi},
         FactReader{.group = "sensors",
                    .read = read_sensors}, // last, because some take seconds to answer
+    };
+    return kReaders;
+}
+
+std::span<const FactReader> device_facts() noexcept {
+    static constexpr std::array kReaders{
+        FactReader{.group = "input devices", .read = read_input_devices},
+        FactReader{.group = "cameras and microphones", .read = read_cameras_and_microphones},
+        FactReader{.group = "pci devices", .read = read_pci_devices},
+        FactReader{.group = "usb devices", .read = read_usb_devices},
+        FactReader{.group = "block devices", .read = read_block_devices},
     };
     return kReaders;
 }

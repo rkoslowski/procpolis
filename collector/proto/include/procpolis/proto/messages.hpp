@@ -200,6 +200,9 @@ struct ProcessInfo {
     std::uint32_t terminal{};
     std::string processors{};
     // NOLINTEND(readability-redundant-member-init)
+    std::uint8_t policy{};
+    std::int8_t nice{};
+    std::uint8_t realtime_priority{};
 
     bool operator==(const ProcessInfo&) const = default;
 };
@@ -213,6 +216,10 @@ struct ProcessEntity {
     double started{};
     ProcessInfo info;
     std::uint32_t tracer{};
+    /// IDs of files, each once, sorted.
+    // NOLINTNEXTLINE(readability-redundant-member-init): as in FsMeta
+    std::vector<std::uint32_t> libraries{};
+    std::uint32_t writable_code{};
 
     bool operator==(const ProcessEntity&) const = default;
 };
@@ -285,6 +292,21 @@ struct ProcessActivity {
     /// KVM virtual machines it runs, and their processors.
     std::uint32_t virtual_machines{};
     std::uint32_t virtual_processors{};
+    /// Seconds its work ran on GPUs, and bytes of memory its GPU buffers take up.
+    double gpu_time{};
+    double gpu_memory{};
+    double minor_faults{};
+    double major_faults{};
+    double waited{};
+    double own_memory{};
+    double file_memory{};
+    double shared_memory{};
+    double stack{};
+    double code{};
+    double library_code{};
+    /// N of /dev/videoN, and x * 256 + y of /dev/snd/pcmCxDyc. Each once, sorted.
+    std::vector<std::uint32_t> cameras{};
+    std::vector<std::uint32_t> microphones{};
     // NOLINTEND(readability-redundant-member-init)
 
     bool operator==(const ProcessActivity&) const = default;
@@ -355,16 +377,44 @@ struct Denial {
     bool operator==(const Denial&) const = default;
 };
 
+/// A process got a signal (schema: SignalSent). Texts are raw bytes.
+struct Signal {
+    /// These model IDs are 0 until the model has found them by the pids.
+    std::uint32_t process{};
+    std::uint32_t pid{};
+    std::string command{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    std::uint32_t program{};
+    std::uint32_t number{};
+    SignalCause cause{};
+    std::uint32_t sender{};
+    std::uint32_t sender_pid{};
+    std::string sender_command{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+
+    bool operator==(const Signal&) const = default;
+};
+
+/// A process read or wrote a file (schema: FileAccess).
+struct Access {
+    std::uint32_t file{};
+    std::uint32_t process{};
+    bool written{};
+
+    bool operator==(const Access&) const = default;
+};
+
 /// What happened, in contrast to everything else here, which is what is (schema: Pulses).
 struct Happened {
     std::vector<Start> starts;
     std::vector<End> ends;
     std::uint32_t lost{};
-    std::vector<Denial> denials{}; // NOLINT(readability-redundant-member-init): as in FsMeta
+    // NOLINTBEGIN(readability-redundant-member-init): as in FsMeta
+    std::vector<Denial> denials{};
+    std::vector<Signal> signals{};
+    std::uint32_t lost_signals{};
+    std::vector<Access> accesses{};
+    // NOLINTEND(readability-redundant-member-init)
 
-    [[nodiscard]] bool empty() const {
-        return starts.empty() && ends.empty() && lost == 0 && denials.empty();
-    }
+    [[nodiscard]] bool empty() const { return *this == Happened{}; }
     bool operator==(const Happened&) const = default;
 };
 

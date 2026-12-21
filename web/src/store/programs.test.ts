@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { exitCodeOf, ProgramStore, signalOf, type Pulses } from './programs';
+import { exitCodeOf, ProgramStore, signalOf } from './programs';
+import { pulses } from './testing';
 
 const CC = 7;
 const start = (program: number, path = '', parent = 0) => ({ program, path, parent });
@@ -10,13 +11,6 @@ const exit = (program: number, status: number, path = '') => ({
   process: 0,
   status,
   lasted: 1.5,
-});
-const pulses = (values: Partial<Pulses>): Pulses => ({
-  starts: [],
-  exits: [],
-  lost: 0,
-  denials: [],
-  ...values,
 });
 
 describe('ProgramStore', () => {

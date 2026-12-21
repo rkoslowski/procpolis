@@ -36,6 +36,7 @@ const KIND_NAMES: Readonly<Record<SocketKind, string>> = {
   [SocketKind.Tcp]: 'TCP',
   [SocketKind.Udp]: 'UDP',
   [SocketKind.Unix]: 'Unix',
+  [SocketKind.Netlink]: 'Netlink',
 };
 
 const fact = (
@@ -160,6 +161,9 @@ export function channelSections({ sockets, processes }: Channels, desk?: Desk): 
         listeners.set(socket.path, { socket, clients: new Set(), count: 0 });
       }
       continue;
+    }
+    if (socket.kind === SocketKind.Netlink) {
+      continue; // a line in the inspector of its process (ADR 0028)
     }
     const ids = holdersOf(socket.inode);
     const names = namesOf(processes, ids);

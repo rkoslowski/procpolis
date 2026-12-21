@@ -226,6 +226,17 @@ Result<std::string> read_all(int fd) {
     }
 }
 
+std::optional<model::FileKey> find_file(const SystemRoot& root, const std::string& path,
+                                        std::uint64_t inode) {
+    const auto file = root.open(path, O_PATH);
+    struct statx info{};
+    if (!file || ::statx(file->get(), "", AT_EMPTY_PATH, STATX_INO | STATX_BTIME, &info) != 0 ||
+        info.stx_ino != inode) {
+        return std::nullopt;
+    }
+    return key_of(info);
+}
+
 model::FileKey key_of(const struct statx& stx) {
     constexpr std::int64_t kNanosPerSecond = 1'000'000'000;
     return {.dev = ::gnu_dev_makedev(stx.stx_dev_major, stx.stx_dev_minor),

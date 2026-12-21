@@ -17,7 +17,7 @@ install -d -o 1000 /tmp/out
 install -D -m 0755 /files/procpolis-sensor /usr/local/libexec/procpolis/procpolis-sensor
 install -D -m 0644 /files/procpolis-sensor.service /run/systemd/system/procpolis-sensor.service
 mkdir /run/systemd/system/procpolis-sensor.service.d
-printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp --syscalls"\n' \
+printf '[Service]\nEnvironment="PROCPOLIS_USER=1000" "PROCPOLIS_FILES=--root /etc --root /tmp --syscalls --accesses"\n' \
     > /run/systemd/system/procpolis-sensor.service.d/settings.conf
 systemd-sysusers /files/procpolis-sensor.conf
 systemctl daemon-reload
@@ -51,8 +51,16 @@ if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
     sleep 1 # systemd-coredump writes to the journal after the program is gone
 fi
 
+# A device that comes and goes: a file as a disk. Not in the container, where udev doesn't run.
+if [[ $1 == with-ebpf ]]; then
+    truncate --size 8M /tmp/disk
+    (sleep 4 && losetup /dev/loop7 /tmp/disk && sleep 2 && losetup --detach /dev/loop7) &
+fi
+
 # Meanwhile, programs start that are much too short to be found by looking.
 (sleep 2 && for _ in $(seq 20); do /usr/bin/false || true; done) &
+# One of them gets a signal, and one reads a file.
+(sleep 3 && cat /etc/passwd > /dev/null && { sleep 60 & kill $!; }) &
 # 8 seconds: in the VM, the first round of systemd's units (a call for each unit) takes some seconds.
 XDG_RUNTIME_DIR=/tmp/out setpriv --reuid 1000 --regid 1000 --clear-groups timeout --signal INT 8 /files/procpolis-server --port 0 \
     --sensor /run/procpolis/sensor.sock --record /tmp/out/city.ppr > /dev/null || true
@@ -89,6 +97,13 @@ city '^fact "journal" "[^"]+" "last message" "a warning for the test"' > /dev/nu
 if [[ $1 == with-ebpf && -S /run/systemd/coredump ]]; then
     city '^fact "crashes" "/usr/bin/bash" "signal" "SIGSEGV"' > /dev/null || fail "it didn't see the crash"
 fi
+# udev's announcement made it look at once: it looks every 10 seconds, and the disk was there for 2.
+if [[ $1 == with-ebpf ]]; then
+    city '^fact "hotplug" "block devices/loop7" "vanished at" ' > /dev/null || {
+        city '^fact "(hotplug|block devices)"' >&2 || true
+        fail "it didn't notice a disk that came and went"
+    }
+fi
 # adjtimex() only asks, and the unit allows it (ProtectClock=no): the sensor knows the clock's state.
 city '^fact "clock" "system clock" "synchronized" ' > /dev/null || fail "it can't ask about the clock"
 started=$(/files/procpolis-inspect /tmp/out/city.ppr | sed -nE 's/^processes +([0-9]+) programs started.*/\1/p')
@@ -96,6 +111,9 @@ case $1 in
     with-ebpf)
         ((${started:-0} >= 20)) || fail "only ${started:-no} programs were seen to start"
         city '^fact "system calls" "data" "read" ' > /dev/null || fail "no system calls were counted"
+        for kind in signals accesses; do
+            /files/procpolis-inspect /tmp/out/city.ppr | grep -qE "^$kind +[1-9]" || fail "no $kind were seen"
+        done
         city '^fact "audit" "" "watched" 0' > /dev/null || fail "it doesn't say that it can't read the audit log"
         # The sensor holds its own programs (BPF_PROG_TYPE_TRACING, 26), and sees that in its fdinfo.
         city '^held [0-9]+ inputs=[0-9,]* bpf=([0-9]+:[0-9]+,)*[0-9]+:26' > /dev/null ||

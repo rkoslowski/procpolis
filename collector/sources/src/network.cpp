@@ -4,11 +4,13 @@
 
 #include <arpa/inet.h>
 #include <linux/fib_rules.h>
+#include <linux/genetlink.h>
 #include <linux/if_addr.h>
 #include <linux/if_arp.h>
 #include <linux/if_link.h>
 #include <linux/neighbour.h>
 #include <linux/netlink.h>
+#include <linux/nl80211.h>
 #include <linux/rtnetlink.h>
 #include <sys/socket.h>
 
@@ -250,6 +252,20 @@ void parse_links(std::span<const std::byte> links, const HardwareOf& hardware, F
         if (const auto master = find(attributes, IFLA_MASTER).and_then(number_of<std::uint32_t>)) {
             facts.text(name, "part of", name_of(names, static_cast<int>(*master)));
         }
+        if (const auto xdp = find(attributes, IFLA_XDP)) {
+            const auto inner = split_attributes(*xdp);
+            const auto mode =
+                find(inner, IFLA_XDP_ATTACHED).and_then(number_of<std::uint8_t>).value_or(0);
+            const auto program = find(inner, IFLA_XDP_PROG_ID).and_then(number_of<std::uint32_t>);
+            if (mode != XDP_ATTACHED_NONE) {
+                facts.text(name, "eBPF packet filter (XDP)",
+                           std::format("{}{}", program ? std::format("program {}, ", *program) : "",
+                                       mode == XDP_ATTACHED_HW    ? "in the network card"
+                                       : mode == XDP_ATTACHED_SKB ? "in the kernel"
+                                       : mode == XDP_ATTACHED_DRV ? "in the driver"
+                                                                  : "in several places"));
+            }
+        }
         if (const auto stats = find(attributes, IFLA_STATS64).and_then(number_of<LinkStats>)) {
             facts.counter(name, "received", static_cast<double>(stats->rx_bytes), FactUnit::Bytes);
             facts.counter(name, "sent", static_cast<double>(stats->tx_bytes), FactUnit::Bytes);
@@ -424,6 +440,117 @@ void parse_neighbors(std::span<const std::byte> neighbors, const InterfaceNames&
         }
         if ((info->ndm_flags & NTF_ROUTER) != 0) {
             facts.text(*address, "router", "yes");
+        }
+    }
+}
+
+std::vector<WiFiInterface> parse_wifi_interfaces(std::span<const std::byte> answer) {
+    std::vector<WiFiInterface> interfaces;
+    for (const auto& message : split_messages(answer)) {
+        const auto attributes = attributes_after<genlmsghdr>(message.payload);
+        const auto index =
+            find(attributes, NL80211_ATTR_IFINDEX).and_then(number_of<std::uint32_t>);
+        const auto name = find(attributes, NL80211_ATTR_IFNAME);
+        if (!index || !name) {
+            continue;
+        }
+        interfaces.push_back(
+            {.index = *index,
+             .name = std::string{text_of(*name)},
+             .network = {},
+             .frequency =
+                 find(attributes, NL80211_ATTR_WIPHY_FREQ).and_then(number_of<std::uint32_t>)});
+        if (const auto network = find(attributes, NL80211_ATTR_SSID)) {
+            // Up to 32 bytes of anything, without a NUL at the end.
+            interfaces.back().network.assign(
+                reinterpret_cast<const char*>(network->data()), // NOLINT(*-reinterpret-cast)
+                network->size());
+        }
+    }
+    return interfaces;
+}
+
+WiFiLink parse_wifi_stations(std::span<const std::byte> answer) {
+    WiFiLink link;
+    for (const auto& message : split_messages(answer)) {
+        const auto info =
+            find(attributes_after<genlmsghdr>(message.payload), NL80211_ATTR_STA_INFO);
+        if (!info) {
+            continue;
+        }
+        const auto station = split_attributes(*info);
+        link.signal = find(station, NL80211_STA_INFO_SIGNAL).and_then(number_of<std::int8_t>);
+        if (const auto rate = find(station, NL80211_STA_INFO_TX_BITRATE)) {
+            constexpr double kPerSecond = 10; // in steps of 100 kbit/s
+            link.speed = find(split_attributes(*rate), NL80211_RATE_INFO_BITRATE32)
+                             .and_then(number_of<std::uint32_t>)
+                             .transform([](std::uint32_t steps) { return steps / kPerSecond; });
+        }
+    }
+    return link;
+}
+
+std::optional<std::uint16_t> parse_family(std::span<const std::byte> answer) {
+    for (const auto& message : split_messages(answer)) {
+        if (const auto id = find(attributes_after<genlmsghdr>(message.payload), CTRL_ATTR_FAMILY_ID)
+                                .and_then(number_of<std::uint16_t>)) {
+            return id;
+        }
+    }
+    return std::nullopt;
+}
+
+void read_wifi(const SystemRoot& root, FactList& facts) {
+    // Without a radio, nobody asks: the question alone could make the kernel load a module.
+    if (std::ranges::none_of(root.list("sys/class/net"), [&](const auto& name) {
+            return std::ranges::contains(root.list("sys/class/net/" + name), "wireless");
+        })) {
+        return;
+    }
+    auto socket = Netlink::open(NETLINK_GENERIC);
+    if (!socket) {
+        return;
+    }
+    // Generic netlink: many parts of the kernel share one protocol, and each has a number that is
+    // only known while it runs. So the first question is for the number of nl80211, by name.
+    struct FamilyQuestion {
+        genlmsghdr header{.cmd = CTRL_CMD_GETFAMILY, .version = 1, .reserved = 0};
+        nlattr attribute{.nla_len = sizeof(nlattr) + sizeof("nl80211"),
+                         .nla_type = CTRL_ATTR_FAMILY_NAME};
+        std::array<char, sizeof("nl80211")> name{"nl80211"};
+    };
+    const auto family = socket->ask(GENL_ID_CTRL, bytes_of(FamilyQuestion{}))
+                            .transform([](const auto& answer) { return parse_family(answer); })
+                            .value_or(std::nullopt);
+    if (!family) {
+        return;
+    }
+    const auto interfaces = socket->dump(
+        *family,
+        bytes_of(genlmsghdr{.cmd = NL80211_CMD_GET_INTERFACE, .version = 0, .reserved = 0}));
+    if (!interfaces) {
+        return;
+    }
+    for (const auto& interface : parse_wifi_interfaces(*interfaces)) {
+        struct StationQuestion {
+            genlmsghdr header{.cmd = NL80211_CMD_GET_STATION, .version = 0, .reserved = 0};
+            nlattr attribute{.nla_len = sizeof(nlattr) + sizeof(std::uint32_t),
+                             .nla_type = NL80211_ATTR_IFINDEX};
+            std::uint32_t index{};
+        };
+        StationQuestion question;
+        question.index = interface.index;
+        const auto stations = socket->dump(*family, bytes_of(question));
+        const auto link = stations ? parse_wifi_stations(*stations) : WiFiLink{};
+        facts.text(interface.name, "network", interface.network);
+        if (interface.frequency) {
+            facts.number(interface.name, "frequency", *interface.frequency * 1e6, FactUnit::Hertz);
+        }
+        if (link.signal) {
+            facts.number(interface.name, "signal in dBm", *link.signal);
+        }
+        if (link.speed) {
+            facts.number(interface.name, "speed in Mbit/s", *link.speed);
         }
     }
 }

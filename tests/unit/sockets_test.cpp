@@ -168,7 +168,7 @@ TEST_CASE("The kernel lists the sockets of this test, with their states and peer
     const common::UniqueFd one{pair[0]};
     const common::UniqueFd other{pair[1]};
 
-    const auto sockets = sources::read_sockets();
+    const auto sockets = sources::read_sockets(sources::SystemRoot{});
     const auto find = [&](std::uint64_t inode) -> std::optional<proto::SocketInfo> {
         const auto found = std::ranges::find(sockets, inode, &proto::SocketInfo::inode);
         return found == sockets.end() ? std::nullopt : std::optional{*found};
@@ -190,4 +190,23 @@ TEST_CASE("The kernel lists the sockets of this test, with their states and peer
         CHECK(udp->kind == SocketKind::Udp);
         CHECK(udp->local.size() == 16);
     }
+}
+
+TEST_CASE("Netlink sockets say what they talk to the kernel about") {
+    std::vector<proto::SocketInfo> sockets;
+    sources::parse_netlink_sockets(
+        "sk               Eth Pid        Groups   Rmem     Wmem     Dump  Locks    Drops    Inode\n"
+        "0000000007107f41 0   6214       00000440 0        0        0     2        0        43901  "
+        " \n"
+        "0000000007107f42 9   0          00000000 0        0        0     2        0        5\n"
+        "0000000007107f43 9   4294967295 00000000 0        0        0     2        0        6\n"
+        "0000000007107f44 77  12         00000000 0        0        0     2        0        7\n"
+        "cut 0 1\n",
+        sockets);
+    REQUIRE(sockets.size() == 3); // not the header, and not the kernel's own end
+    CHECK(sockets[0].inode == 43901);
+    CHECK(sockets[0].kind == SocketKind::Netlink);
+    CHECK(sockets[0].path == "route");
+    CHECK(sockets[1].path == "audit");
+    CHECK(sockets[2].path == "protocol 77");
 }

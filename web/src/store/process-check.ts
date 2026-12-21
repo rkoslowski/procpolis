@@ -129,6 +129,11 @@ export function checkProcess(
       'It shows its windows through X11 (XWayland), which keeps no program apart from another: every X11 program can read what is typed into the others and see their windows.',
     );
   }
+  if (process.writableCode > 0) {
+    notes.push(
+      'It has memory that it can both write and run. Programs that compile while they run, such as those with JavaScript, Lua or .NET, do that; in others, it helps an attacker to bring in code.',
+    );
+  }
   if (lock !== null) {
     notes.push(describeLock(lock));
   }

@@ -133,6 +133,58 @@ TEST_CASE("parse_swaps undoes escapes and accepts negative priorities") {
                                           number("/my swap\\", "priority", -2)});
 }
 
+TEST_CASE("parse_buddyinfo sums the free blocks of all zones") {
+    CHECK(parse(parse_buddyinfo,
+                "Node 0, zone      DMA      1      2\n"
+                "Node 0, zone   Normal     10     20     30\n"
+                "zone without a node 5\nNode 0, zone Movable x 3\n",
+                4096.0) == Facts{number("", "free blocks of 4 KiB", 11),
+                                 number("", "free blocks of 8 KiB", 22),
+                                 number("", "free blocks of 16 KiB", 30)});
+    CHECK(parse(parse_buddyinfo, "", 4096.0).empty());
+}
+
+TEST_CASE("parse_slabinfo keeps the caches that take the most memory") {
+    CHECK(parse(parse_slabinfo,
+                "slabinfo - version: 2.1\n"
+                "# name <active_objs> <num_objs> <objsize> <objperslab> <pagesperslab>\n"
+                "small 1 2 8 512 1 : tunables 0 0 0 : slabdata 1 1 0\n"
+                "dentry 50 63 192 21 2 : tunables 0 0 0 : slabdata 3 3 0\n"
+                "unused 0 0 192 21 1 : tunables 0 0 0 : slabdata 0 0 0\n"
+                "cut 5 5 192 21 1 : slabdata\n",
+                4096.0) ==
+          Facts{number("dentry", "memory", 24576, FactUnit::Bytes), number("dentry", "objects", 50),
+                number("small", "memory", 4096, FactUnit::Bytes), number("small", "objects", 1)});
+    std::string many;
+    for (int i = 0; i < 50; ++i) {
+        many += std::format("cache{} 1 1 8 1 1 : tunables 0 0 0 : slabdata 1 {} 0\n", i, i + 1);
+    }
+    CHECK(parse(parse_slabinfo, many, 4096.0).size() == 20);
+}
+
+TEST_CASE("parse_schedstat takes the time waited for each processor") {
+    CHECK(parse(parse_schedstat, "version 17\ntimestamp 5\n"
+                                 "cpu0 0 0 0 0 0 0 9000000000 2500000000 77\n"
+                                 "domain0 MC 03 0 0 0 0 0 0 0 0\ncpu1 0 0 0\n") ==
+          Facts{counter("cpu0", "waited for it", 2.5, FactUnit::Seconds)});
+}
+
+TEST_CASE("parse_microphones takes only what can record") {
+    CHECK(parse(parse_microphones, "00-03: HDMI 0 : HDMI 0 : playback 1\n"
+                                   "01-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1\n"
+                                   "03-00: DMIC hifi-0 :  : capture 1\n"
+                                   "x-1: a : b : capture 1\n") ==
+          Facts{text("pcmC1D0c", "kind", "microphone"), text("pcmC1D0c", "name", "ALC257 Analog"),
+                text("pcmC3D0c", "kind", "microphone"), text("pcmC3D0c", "name", "DMIC hifi-0")});
+}
+
+TEST_CASE("parse_cache_size knows the two units of the kernel") {
+    CHECK(parse_cache_size("32K") == 32768);
+    CHECK(parse_cache_size("16M") == 16777216);
+    CHECK_FALSE(parse_cache_size("K").has_value());
+    CHECK_FALSE(parse_cache_size("").has_value());
+}
+
 TEST_CASE("parse_modules reads users and taint") {
     CHECK(parse(parse_modules, "uas 40960 0 - Live 0x0000000000000000\n"
                                "drm 800 2 evdi,amdgpu, Loading 0x0 (OE)\n"
@@ -196,6 +248,71 @@ TEST_CASE("The clock is synchronized until the kernel says it isn't") {
     CHECK(parse(parse_clock, TIME_OK, clock)[1].number == -1.5e-6);
     clock.status = STA_UNSYNC;
     CHECK(parse(parse_clock, TIME_ERROR, clock)[0].text == "no");
+}
+
+TEST_CASE("udev's database gives a device's properties by their names") {
+    const std::string_view data = "I:123\nE:ID_MODEL=Hub\nE:ID_MODEL_FROM_DATABASE=USB Hub 2.0  \n"
+                                  "E:ID_VENDOR_FROM_DATABASE=\nG:seat\n";
+    CHECK(udev_property(data, "ID_MODEL") ==
+          "Hub"); // not ID_MODEL_FROM_DATABASE, which only begins so
+    CHECK(udev_property(data, "ID_MODEL_FROM_DATABASE") == "USB Hub 2.0");
+    CHECK(udev_property(data, "ID_VENDOR_FROM_DATABASE").empty());
+    CHECK(udev_property(data, "seat").empty()); // a tag, not a property
+    CHECK(udev_property("", "ID_MODEL").empty());
+    CHECK(udev_property("E:ID_MODEL", "ID_MODEL").empty()); // no "="
+}
+
+TEST_CASE("USB class codes have names, except those that say nothing by themselves") {
+    CHECK(usb_class_name("03") == "input");
+    CHECK(usb_class_name("0E") == "video");
+    CHECK(usb_class_name("e0\n") == "wireless");
+    CHECK(usb_class_name("00").empty());
+    CHECK(usb_class_name("ff").empty());
+    CHECK(usb_class_name("3").empty());
+    CHECK(usb_class_name("").empty());
+}
+
+TEST_CASE("A block device's kind follows from its name, its partition and its mapper UUID") {
+    CHECK(block_kind("nvme0n1", false, "", "") == "disk");
+    CHECK(block_kind("nvme0n1p3", true, "", "") == "partition");
+    CHECK(block_kind("dm-0", false, "CRYPT-LUKS2-0123abcd-luks-0123abcd", "") ==
+          "encrypted (LUKS2)");
+    CHECK(block_kind("dm-1", false, "CRYPT-PLAIN-swap", "") == "encrypted");
+    CHECK(block_kind("dm-2", false, "LVM-abcdef", "") == "logical volume");
+    CHECK(block_kind("dm-3", false, "", "") == "mapped");
+    CHECK(block_kind("md127", false, "", "raid1") == "RAID (raid1)");
+    CHECK(block_kind("zram0", false, "", "") == "compressed memory");
+    CHECK(block_kind("loop4", false, "", "") == "loop");
+    CHECK(block_kind("dm-4", false, "CRYPT-", "") == "encrypted");
+    CHECK(block_kind("", false, "", "") == "disk");
+}
+
+TEST_CASE("A GPU's clock is the level with the star") {
+    CHECK(current_clock("0: 800Mhz *\n1: 1100Mhz \n2: 2700Mhz \n") == 800e6);
+    CHECK(current_clock("0: 1000Mhz \n2: 1600MHz *\n") == 1600e6);
+    CHECK_FALSE(current_clock("0: 800Mhz\n1: 1100Mhz\n"));
+    CHECK_FALSE(current_clock("0: 2.5GT/s, x8 *\n")); // the PCIe table has other units
+    CHECK_FALSE(current_clock("0: Mhz *\n"));
+    CHECK_FALSE(current_clock("*"));
+    CHECK_FALSE(current_clock(""));
+}
+
+TEST_CASE("Mounted btrfs subvolumes come from the option subvol=, each once") {
+    const std::string table =
+        "60 1 0:36 /root /sysroot ro shared:1 - btrfs /dev/vda3 rw,ssd,subvolid=256,subvol=/root\n"
+        "61 60 0:36 /root/etc /etc rw shared:2 - btrfs /dev/vda3 rw,subvol=/root\n"
+        "62 60 0:36 /home /var/home rw - btrfs /dev/mapper/luks-x subvol=/home,ssd\n"
+        "63 60 0:37 / /boot rw - ext4 /dev/vda2 rw,subvol=/not-btrfs\n"
+        "64 60 0:38 / /space rw - btrfs /dev/vda4 rw,subvol=/with\\040space\n"
+        "65 60 0:39 / /none rw - btrfs /dev/vda5 rw,ssd\n"
+        "66 60 0:40 / /x rw btrfs /dev/vda6 subvol=/no-dash\n";
+    CHECK(mount_subvolumes(table) ==
+          std::vector<Subvolume>{{.source = "/dev/vda3", .name = "/root"},
+                                 {.source = "/dev/mapper/luks-x", .name = "/home"},
+                                 {.source = "/dev/vda4", .name = "/with space"}});
+    CHECK(mount_subvolumes("").empty());
+    CHECK(mount_subvolumes(" - btrfs").empty());
+    CHECK(mount_subvolumes(" - btrfs  subvol=").empty());
 }
 
 TEST_CASE("A pstore record says why the kernel saved its log, once per crash") {

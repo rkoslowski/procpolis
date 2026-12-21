@@ -51,6 +51,8 @@ constexpr std::string_view kStatus = "Name:\ta\\nUid:\t0\n"
                                      "Gid:\t10\t20\t30\t40\n"
                                      "Groups:\t10 1000 \n"
                                      "VmRSS:\t    8772 kB\n"
+                                     "RssAnon:\t       8 kB\n"
+                                     "VmLib:\t    2048 kB\n"
                                      "CapInh:\t0000000000000001\n"
                                      "CapPrm:\t0000000000000003\n"
                                      "CapEff:\t0000000000000002\n"
@@ -110,6 +112,51 @@ private:
 
 } // namespace
 
+TEST_CASE("parse_process_stat reads how the scheduler treats it") {
+    const auto line = [](std::string_view nice, std::string_view policy) {
+        return std::format("5 (a) S 7 41 40 0 -1 0 1 2 3 4 250 150 99 98 20 {} 12 0 1 1000 25 "
+                           "18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 6 {} 0 0 0\n",
+                           nice, policy);
+    };
+    CHECK(parse(line("-20", "0 0")).nice == -20);
+    CHECK(parse(line("19", "0 3")).nice == 19);
+    CHECK(parse(line("19", "0 3")).policy == 3);
+    CHECK(parse(line("0", "99 1")).realtime_priority == 99);
+    CHECK(parse(line("200", "0 0")).nice == 0); // not a nice value
+    CHECK(parse(line("-", "0 0")).nice == 0);
+}
+
+TEST_CASE("parse_process_maps finds files with code, and memory that is writable and runs") {
+    const auto maps = sources::parse_process_maps(
+        "55d0-55d1 r--p 00000000 00:29 10                         /usr/bin/a\n"
+        "55d1-55d2 r-xp 00001000 00:29 10                         /usr/bin/a\n"
+        "7f10-7f11 r-xp 00001000 00:29 11                         /usr/lib/with blank.so\n"
+        "7f11-7f12 r-xp 00002000 00:29 11                         /usr/lib/with blank.so\n"
+        "7f12-7f13 rw-p 00001000 00:29 12                         /usr/lib/data.so\n"
+        "7f13-7f14 r-xp 00001000 00:29 13                         /usr/lib/old.so (deleted)\n"
+        "7f14-7f15 rwxp 00000000 00:00 0 \n"
+        "7f15-7f16 rwxs 00000000 00:05 14                         /memfd:jit (deleted)\n"
+        "7ffd-7ffe r-xp 00000000 00:00 0                          [vdso]\n"
+        "7ffe-7fff r-xp\nbroken\n");
+    CHECK(maps.writable_code == 2);
+    CHECK(maps.code ==
+          std::vector<sources::ProcessMaps::File>{{.path = "/usr/bin/a", .inode = 10},
+                                                  {.path = "/usr/lib/with blank.so", .inode = 11}});
+    CHECK(sources::parse_process_maps("").code.empty());
+}
+
+TEST_CASE("Cameras and microphones are told by their device files") {
+    CHECK(sources::parse_camera("/dev/video2") == 2);
+    CHECK_FALSE(sources::parse_camera("/dev/video").has_value());
+    CHECK_FALSE(sources::parse_camera("/dev/media0").has_value());
+    CHECK(sources::parse_microphone("/dev/snd/pcmC1D2c") == 258);
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC1D0p").has_value()); // plays
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC1c").has_value());
+    CHECK_FALSE(sources::parse_microphone("/dev/snd/pcmC999D0c").has_value());
+    CHECK(sources::parse_waited("5 2500000000 7\n") == 2.5);
+    CHECK_FALSE(sources::parse_waited("5\n").has_value());
+}
+
 TEST_CASE("parse_process_stat reads the fields that are used") {
     const auto text = stat_line(42, "bash", 1234, 'R');
     const auto stat = parse(text);
@@ -126,6 +173,10 @@ TEST_CASE("parse_process_stat reads the fields that are used") {
     CHECK(stat.session == 40);
     CHECK(stat.terminal == 34816);
     CHECK(stat.processor == 6);
+    CHECK(stat.minor_faults == 1);
+    CHECK(stat.major_faults == 3);
+    CHECK(stat.nice == 0);
+    CHECK(stat.policy == 0);
     CHECK(parse(stat_line(2, "kthreadd", 1, 'S', kKernelThread)).is_kernel_thread);
 }
 
@@ -276,6 +327,36 @@ TEST_CASE("parse_bpf_program reads kind and ID from fdinfo, or nothing") {
     }
 }
 
+TEST_CASE("parse_gpu_client sums a GPU client's engines and memory") {
+    const auto client = must(sources::parse_gpu_client(
+        "drm-driver:\tamdgpu\ndrm-client-id:\t32\ndrm-pdev:\t0000:c4:00.0\n"
+        "drm-total-vram:\t900 KiB\ndrm-resident-gtt:\t2 KiB\ndrm-resident-vram:\t1 MiB\n"
+        "drm-memory-vram:\t1 MiB\ndrm-engine-gfx:\t1500000000 ns\n"
+        "drm-engine-compute:\t500000000 ns\ndrm-engine-capacity-gfx:\t4\n"
+        "drm-cycles-gfx:\t99\n"));
+    CHECK(client.device == "0000:c4:00.0");
+    CHECK(client.id == 32);
+    CHECK(client.busy == 2.0);
+    CHECK(client.memory == 2048 + 1024 * 1024); // resident only; drm-memory-* is the same again
+    // An older kernel: drm-memory-* only, in bytes without a unit.
+    const auto older =
+        must(sources::parse_gpu_client("drm-client-id:\t1\ndrm-memory-vram:\t4096\n"));
+    CHECK(older.memory == 4096);
+    CHECK(older.busy == 0);
+    for (const std::string_view other :
+         {"", "drm-pdev:\t0000:c4:00.0\n", "drm-client-id:\tx\n", "drm-client-id:\t-1\n"}) {
+        CAPTURE(other);
+        CHECK_FALSE(sources::parse_gpu_client(other));
+    }
+    const auto odd = must(sources::parse_gpu_client(
+        "drm-client-id:\t1\ndrm-engine-gfx:\t5 ms\ndrm-resident-vram:\t3 GiB\n"
+        "drm-engine-x:\t18446744073709551615 ns\n"));
+    CHECK(odd.memory == 0); // an unknown unit counts nothing rather than something wrong
+    CHECK(odd.busy > 1e10);
+    CHECK(sources::is_gpu_device("/dev/dri/renderD128"));
+    CHECK_FALSE(sources::is_gpu_device("/dev/drix"));
+}
+
 TEST_CASE("ProcessSource reads what a process has done and has open, until it stops") {
     const test::FakeSystem system;
     system.write("proc/42/stat", stat_line(42, "worker"));
@@ -297,6 +378,16 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     system.write("proc/42/fdinfo/9", "pos:\t0\nprog_type:\t8\nprog_id:\t17\n");
     system.link("proc/42/fd/10", "anon_inode:bpf-prog"); // gone before its fdinfo was read
     system.link("proc/42/fd/11", "anon_inode:bpf-map");
+    const std::string client = "drm-pdev:\t0000:c4:00.0\ndrm-client-id:\t5\n"
+                               "drm-resident-vram:\t1024 KiB\ndrm-engine-gfx:\t2500000000 ns\n";
+    system.link("proc/42/fd/12", "/dev/dri/card1");
+    system.write("proc/42/fdinfo/12", client);
+    system.link("proc/42/fd/13", "/dev/dri/renderD128"); // the same client, through the other door
+    system.write("proc/42/fdinfo/13", client);
+    system.link("proc/42/fd/14", "/dev/dri/renderD128");
+    system.write("proc/42/fdinfo/14",
+                 "drm-pdev:\t0000:c4:00.0\ndrm-client-id:\t6\n"
+                 "drm-resident-gtt:\t1 MiB\ndrm-engine-compute:\t500000000 ns\n");
     const auto root = system.root();
     sources::ProcessSource source{root};
 
@@ -311,7 +402,7 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     const auto count = [&](proto::OpenKind kind) {
         return activity.open.at(static_cast<std::size_t>(kind));
     };
-    CHECK(count(proto::OpenKind::Device) == 4);
+    CHECK(count(proto::OpenKind::Device) == 7);
     CHECK(count(proto::OpenKind::Socket) == 2);
     CHECK(count(proto::OpenKind::Pipe) == 2);
     CHECK(count(proto::OpenKind::File) == 0);
@@ -320,6 +411,8 @@ TEST_CASE("ProcessSource reads what a process has done and has open, until it st
     CHECK(activity.inputs == std::vector<std::uint32_t>{1, 3});
     CHECK(activity.bpf_programs == std::vector<proto::HeldProgram>{{.id = 17, .kind = 8}});
     CHECK(activity.bpf_maps == 1);
+    CHECK(activity.gpu_time == 3.0);
+    CHECK(activity.gpu_memory == 2 * 1024 * 1024);
 
     // It does nothing more. One more look says so, and then there is nothing new to say.
     int looks = 0;
@@ -595,6 +688,14 @@ TEST_CASE("ProcessSource finds real processes and the files they run") {
     CHECK_FALSE(info.processors.empty());
     CHECK(must(nap.activity).open.size() == static_cast<std::size_t>(proto::OpenKind::MAX) + 1);
     CHECK(must(nap.activity).read.has_value());
+    CHECK(must(nap.activity).minor_faults > 0);
+    CHECK(must(nap.activity).own_memory > 0);
+    CHECK(must(nap.activity).library_code > 0);
+    // At least the C library, which is a file like any other here. Not the program itself.
+    const auto code = must(nap.code);
+    CHECK_FALSE(code.libraries.empty());
+    CHECK_FALSE(std::ranges::contains(code.libraries, file->key));
+    CHECK(code.writable == 0);
 
     std::filesystem::remove(dir / "nap");
     sources::ProcessSource fresh{root};

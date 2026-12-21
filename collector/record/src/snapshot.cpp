@@ -138,6 +138,14 @@ std::string line(const proto::ProcessEntity& process) {
                        "session {} group={} session={} terminal={} processors={}\n", process.id,
                        info.group, info.session, info.terminal, quote(info.processors));
     }
+    if (info.policy != 0 || info.nice != 0 || info.realtime_priority != 0) {
+        std::format_to(std::back_inserter(result), "schedule {} policy={} nice={} realtime={}\n",
+                       process.id, info.policy, info.nice, info.realtime_priority);
+    }
+    if (!process.libraries.empty() || process.writable_code != 0) {
+        std::format_to(std::back_inserter(result), "code {} libraries={} writable={}\n", process.id,
+                       numbers(process.libraries), process.writable_code);
+    }
     if (process.tracer != 0) {
         std::format_to(std::back_inserter(result), "tracer {} of={}\n", process.tracer, process.id);
     }
@@ -180,6 +188,23 @@ std::string line(const proto::ProcessActivity& activity) {
     if (activity.virtual_machines > 0 || activity.virtual_processors > 0) {
         std::format_to(std::back_inserter(result), "machines {} vms={} vcpus={}\n", activity.id,
                        activity.virtual_machines, activity.virtual_processors);
+    }
+    if (activity.gpu_time > 0 || activity.gpu_memory > 0) {
+        std::format_to(std::back_inserter(result), "gpu {} time={} memory={}\n", activity.id,
+                       activity.gpu_time, activity.gpu_memory);
+    }
+    if (activity.minor_faults > 0 || activity.waited > 0 || activity.own_memory > 0) {
+        std::format_to(std::back_inserter(result),
+                       "use {} faults={}/{} waited={} own={} files={} shared={} stack={} code={} "
+                       "libraries={}\n",
+                       activity.id, whole(activity.minor_faults), whole(activity.major_faults),
+                       decimal(activity.waited), whole(activity.own_memory),
+                       whole(activity.file_memory), whole(activity.shared_memory),
+                       whole(activity.stack), whole(activity.code), whole(activity.library_code));
+    }
+    if (!activity.cameras.empty() || !activity.microphones.empty()) {
+        std::format_to(std::back_inserter(result), "watching {} cameras={} microphones={}\n",
+                       activity.id, numbers(activity.cameras), numbers(activity.microphones));
     }
     return result;
 }

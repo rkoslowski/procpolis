@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type FactGroup } from '../store/facts';
 import { ProcessStore } from '../store/processes';
-import { activity, facts, process } from '../store/testing';
+import { activity, facts, mount, process } from '../store/testing';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
 import { BLOCKS, type Crowd, type Home } from './people';
@@ -48,6 +48,15 @@ const times = (user: number, idle: number) => ({
 /** A small system with something for every quarter. */
 const SYSTEM: readonly FactGroup[] = [
   facts('cpu', { '': { ...times(1, 1), interrupts: 5 }, cpu0: times(1, 1), cpu1: times(1, 1) }),
+  facts('interfaces', { wlan0: { kind: 'Wi-Fi', state: 'up', received: 1, sent: 1 } }),
+  facts('Wi-Fi', { wlan0: { network: 'Home', 'signal in dBm': -55 } }),
+  facts('cameras and microphones', { video1: { kind: 'camera', name: 'Cam' } }),
+  facts('firmware updates', { 'Some SSD': { version: '1', update: '2' } }),
+  facts('run queues', { cpu0: { 'waited for it': 5 }, cpu1: { 'waited for it': 6 } }),
+  facts('energy', { 'package-0': { energy: 5 }, 'package-0 core': { energy: 3 } }),
+  facts('free blocks', { '': { 'free blocks of 4 KiB': 7 } }),
+  facts('slab caches', { dentry: { memory: 4096, objects: 20 } }),
+  facts('firmware', { 'System firmware': { version: '1.2' } }),
   facts('load', { '': { 'load 1 min': 3, uptime: 100 } }),
   facts('processors', { '': { online: '0-1' }, cpu0: { core: 1 }, cpu1: { core: 0 } }),
   facts('pressure', { cpu: { 'some avg10': 25 }, 'new kind': { 'some avg10': 0 } }),
@@ -63,7 +72,11 @@ const SYSTEM: readonly FactGroup[] = [
   }),
   facts('paging', { '': { pgpgin: 1, pgmajfault: 2, 'new counter': 3 } }),
   facts('swap', { '/dev/zram0': { size: 100, used: 10 } }),
-  facts('security', { lockdown: { value: 'none' }, 'kernel.new': { value: 1 } }),
+  facts('security', {
+    'Secure Boot': { value: 'on' },
+    lockdown: { value: 'none' },
+    'kernel.new': { value: 1 },
+  }),
   facts('security modules', { selinux: { position: 3 } }),
   facts('vulnerabilities', { meltdown: { state: 'Not affected' } }),
   facts('kernel config', { CFI: { value: 'y' }, RUST: { value: 'y' } }),
@@ -109,6 +122,29 @@ const SYSTEM: readonly FactGroup[] = [
     'a-program': { errors: 0, warnings: 4 },
   }),
   facts('crashes', { '/usr/bin/editor': { times: 2, signal: 'SIGSEGV' } }),
+  facts('pci devices', { '0000:c4:00.0': { kind: 'VGA compatible controller', driver: 'amdgpu' } }),
+  facts('usb devices', { usb1: { kind: 'hub' }, '1-3': { model: 'Hub', behind: 'usb1' } }),
+  facts('input devices', { event3: { name: 'A keyboard', kind: 'keyboard' } }),
+  facts('gpus', {
+    card0: { driver: 'evdi', displays: 'DVI-I-1' },
+    card1: {
+      driver: 'amdgpu',
+      device: '0000:c4:00.0',
+      power: 'active',
+      busy: 25,
+      clock: 2.7e9,
+      memory: 2 ** 30,
+      'memory used': 2 ** 29,
+      displays: 'eDP-1',
+    },
+    card2: { driver: 'nvidia', device: '0000:01:00.0', power: 'suspended' },
+  }),
+  facts('block devices', {
+    vda: { kind: 'disk', size: 2e9, model: 'Example SSD' },
+    vda1: { kind: 'partition', size: 1e9, on: 'vda', filesystem: 'ext4' },
+    vda2: { kind: 'partition', size: 1e9, on: 'vda' },
+    zram0: { kind: 'compressed memory', size: 1e9, filesystem: 'swap' },
+  }),
   facts('kernel crashes', { '': { crashes: 1, 'last reason': 'panic', 'last at': 1_700_000_000 } }),
   facts('firewall', { public: { default: 'yes', target: 'default', 'lets in': '22/tcp' } }),
   facts('a new group', { thing: { key: 'value', other: 1 } }),
@@ -135,6 +171,18 @@ describe('planQuarters', () => {
       'paging',
       'sensors: broken',
     ]);
+  });
+
+  it('lights up a camera while a process has it open', () => {
+    const store = storeWith(...SYSTEM);
+    const processes = new ProcessStore();
+    const camera = (): Building | undefined =>
+      buildingsOf(planQuarters(store, new Map(), processes)).find(
+        ({ id }) => id === 'cameras and microphones/video1',
+      );
+    expect(camera()).toMatchObject({ shade: 'plain', summary: 'camera, nobody has it open' });
+    processes.apply([process(4)], null, null, [activity(4, { cameras: [1] })]);
+    expect(camera()).toMatchObject({ shade: 1, summary: 'camera, open in p4', people: [4] });
   });
 
   it('gives every building an id of its own and a size between 0 and 1', () => {
@@ -218,6 +266,88 @@ describe('planQuarters', () => {
     const crash = find(store, 'crashes//usr/bin/editor');
     expect(crash.name).toBe('editor');
     expect(crash.summary).toBe('SIGSEGV, 2 times');
+  });
+
+  it('keeps a device that was removed for a while, and says since when a new one is there', () => {
+    const store = new FactStore();
+    store.apply([
+      facts('usb devices', { '1-1': { model: 'A stick' }, '1-3': { model: 'Back again' } }),
+      facts('block devices', {}),
+      facts('hotplug', {
+        'usb devices/1-1': { 'appeared at': 1000 },
+        'usb devices/1-2': { 'vanished at': 1001, name: 'A keyboard', kind: 'keyboard' },
+        'usb devices/1-3': { 'vanished at': 1002, name: 'Back again' }, // read again since
+        'block devices/sda': { 'vanished at': 1001, name: 'A disk' },
+      }),
+    ]);
+    expect(find(store, 'usb devices/1-1').facts.map(({ key }) => key)).toContain('appeared at');
+    const gone = find(store, 'usb devices/1-2');
+    expect(gone).toMatchObject({ name: 'A keyboard', shade: 'quiet', summary: 'removed' });
+    expect(find(store, 'usb devices/1-3').summary).not.toBe('removed');
+    expect(find(store, 'block devices/sda').name).toBe('A disk');
+    expect(planQuarters(store).some(({ name }) => name === 'Unsorted')).toBe(false);
+  });
+
+  it('puts every device into the workshop', () => {
+    const store = storeWith(...SYSTEM);
+    const workshop = planQuarters(store).find(({ name }) => name === 'Workshop');
+    expect(workshop?.summary).toBe('2 devices'); // not the root hub
+    expect(find(store, 'pci devices/0000:c4:00.0').summary).toBe(
+      'VGA compatible controller, amdgpu',
+    );
+    expect(find(store, 'usb devices/usb1').name).toBe('USB bus 1');
+    expect(find(store, 'input devices/event3').name).toBe('A keyboard');
+  });
+
+  it('puts a tower for each GPU into the power station, with the programs that use it', () => {
+    const store = storeWith(...SYSTEM);
+    const processes = new ProcessStore();
+    processes.apply([process(7), process(8)], null, null, [activity(7, { gpuMemory: 1e6 })]);
+    const gpu = find(store, 'gpus/card1');
+    expect(gpu.summary).toBe('25% busy, 2.7 GHz, 512.0 MiB of 1.0 GiB, drives eDP-1');
+    expect(gpu.level).toBe(0.25);
+    expect(find(store, 'gpus/card2').summary).toBe('asleep');
+    expect(find(store, 'gpus/card0').name).toBe('card0 (evdi)');
+    expect(find(store, 'gpus/card0').shade).toBe('quiet');
+    // Two real GPUs: whose memory is where is not known, so nobody is shown.
+    const power = planQuarters(store, undefined, processes).find(
+      ({ name }) => name === 'Power station',
+    );
+    const towers = power?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    expect(towers.map(({ people }) => people)).toEqual([[], [], []]);
+    const single = storeWith(
+      ...SYSTEM.filter(({ name }) => name !== 'gpus'),
+      facts('gpus', { card1: { device: '0000:c4:00.0' } }),
+    );
+    const [tower] =
+      planQuarters(single, undefined, processes)
+        .find(({ name }) => name === 'Power station')
+        ?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    expect(tower?.people).toEqual([7]);
+    expect(tower?.name).toBe('VGA compatible controller');
+  });
+
+  it('stacks partitions on their disk in the storage quarter', () => {
+    const store = storeWith(...SYSTEM);
+    const quarter = planQuarters(
+      store,
+      undefined,
+      undefined,
+      [],
+      undefined,
+      [],
+      [{ ...mount(4, 2, '/boot', 'ext4'), source: '/dev/vda1' }],
+    ).find(({ name }) => name === 'Storage');
+    expect(quarter?.summary).toBe('1 disk, 1.9 GiB');
+    const [disks, others] = quarter?.sections ?? [];
+    const [disk] = disks?.buildings ?? [];
+    expect(disk?.name).toBe('Example SSD');
+    expect(disk?.inside?.map(({ summary }) => summary)).toEqual([
+      'partition, 953.7 MiB, ext4, at /boot',
+      'partition, 953.7 MiB',
+    ]);
+    expect(disk?.inside?.map(({ shade }) => shade)).toEqual(['plain', 'quiet']);
+    expect(others?.buildings.map(({ id }) => id)).toEqual(['block devices/zram0']);
   });
 
   it('says when the system was updated last', () => {

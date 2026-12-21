@@ -6,8 +6,8 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Part of the inventory | Where it is | What you see | From |
 | --- | --- | --- | --- |
 | Folders and files | The files: folders are districts, files are buildings | Height is size; a building flashes when it changes | M1 |
-| File types, rights, filesystems, SELinux labels | The files | Five lenses: what a file is (program, library, script, text, …), "more rights or anyone may change it", filesystem, SELinux labels, running programs | M1, T1 |
-| Mounts, disks | A mount starts a district on its own ground; the storage stack under the city: disk, partition, LUKS, btrfs | How full the ground is | M1, R4 |
+| File types, rights, filesystems, SELinux labels | The files | Five lenses: what a file is (program, library, script, text, …), "more rights or anyone may change it", filesystem, SELinux labels, running programs and the libraries they use | M1, T1, R5 |
+| Mounts, disks | A mount starts a district on its own ground; the quarter Storage in the east: each disk a plate, its partitions on it, LUKS or LVM on those | How full the ground is; a device that holds nothing mounted is gray | M1, R4 |
 | Page cache | The files | Lit windows: files that are in memory | R5 |
 | Processors, load, GPU, energy | Power station | One tower per processor and one for the GPU, filled as far as they are busy; a queue in front of each processor | M2, R4, R5 |
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
@@ -23,13 +23,15 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | SELinux denials | Citadel, the refusals | One building per broken rule: red when refused, blue when only noted | T1 |
 | System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back. The running one tells how long this boot took, phase by phase | M2, R3 |
 | Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
-| Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, a mark for a crash or an OOM kill; a glow while it reads or writes files | M4, R3, R6 |
+| Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, purple if the kernel ended it because memory ran out; crashes and OOM kills also have a building in the town hall. A process says which signals it got, and from whom | M4, R3, R6 |
+| Files that are read or written now | The building of the file | A faint blue-green glow for reading, orange for writing. Only with `just sensor-up files` | R6 |
 | Processes whose program isn't in the city | Guest house | Blocks for those hidden from us, for deleted programs, and for programs in folders the city doesn't show; those of compounds live there | M3, R2 |
 | Containers, toolboxes, Flatpak apps, VMs, other sandboxes | Compounds, east of the City gates | One compound each, with its processes; red when it has a way out to the host. Beside them, processes that share namespaces without being a known container | R2 |
 | Control groups and systemd units, users | Town hall | Plates inside plates like the real hierarchy, with what systemd says about each unit; units without processes in a section of their own, failed ones red; frozen groups blue; how well a service is locked in, as a way to group the inhabitants | M3, R3 |
 | Timers and the clock | Town hall, the timetable | One building per timer, with what it starts and when; the clock green when synchronized; cron and at only where they exist | R3 |
 | Which programs start, and how often | Town hall, the registry | One building per program of the last minute: height is starts, red means failures | M4 |
 | Warnings, errors and crashes | Town hall, on the unit; sections Journal and Crashes | A unit is red while it wrote errors to the journal in the last hour; what has no building gets one in Journal; each program that crashed since the boot is a red building in Crashes | R3 |
+| Devices: PCI, USB, input | Workshop, in the east | One building per device, by how it is connected, with its driver, module and IOMMU group; gray without a driver; the root of each USB bus low. A new device lights up, a removed one stays for ten minutes, flat and gray | R4 |
 | Interfaces, neighbors | City gates | One gate per interface, as tall as its traffic; the main gate has the default route; devices of the local network wait outside | M5 |
 | Sockets | City gates: doors, connections, local sockets | A door is red when it listens to every network and the firewall lets it through; the firewall's zones stand next to the gates. Connections are as tall as what they carried. Local sockets (display, message bus) with their clients. A socket that systemd made says which unit it starts | M5, R3 |
 | Devices | Workshop | One building per device (PCI, USB, input, camera, microphone), appearing and vanishing live; camera and microphone light up while in use | R4 |

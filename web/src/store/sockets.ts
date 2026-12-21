@@ -1,5 +1,5 @@
 import { SocketKind } from '../protocol/generated/procpolis/proto/socket-kind.js';
-import type { ProcessStore } from './processes';
+import type { Activity, ProcessStore } from './processes';
 
 // The sockets of the system (ADR 0025), and who holds them and the pipes. Free of DOM and Three.js,
 // like the other stores.
@@ -52,22 +52,95 @@ export const STATES: Readonly<Record<number, string>> = {
   11: 'closing, both at once',
 };
 
+/** Bytes per second. */
+export interface Traffic {
+  readonly sent: number;
+  readonly received: number;
+}
+
+/** How often the sensor looks at the sockets, in seconds. */
+const LOOK_SECONDS = 2;
+
 /** All of them, by ID. */
 export class SocketStore {
   readonly byId = new Map<number, Socket>();
+  /** How fast each TCP connection was when it last changed, and when that was. */
+  private readonly speeds = new Map<number, Traffic & { readonly at: number }>();
 
   clear(): void {
     this.byId.clear();
+    this.speeds.clear();
   }
 
-  apply(sockets: readonly Socket[], ends: Uint32Array | null): void {
+  /** `now` is in seconds, from any starting point. */
+  apply(sockets: readonly Socket[], ends: Uint32Array | null, now = 0): void {
     for (const socket of sockets) {
+      const before = this.byId.get(socket.id);
+      if (before !== undefined && socket.kind === SocketKind.Tcp) {
+        // Only sockets that changed are sent. So if it was silent for a while, all of this has
+        // come since the last look, and not since it was sent last.
+        const since = now - (this.speeds.get(socket.id)?.at ?? -Infinity);
+        const seconds = since > 0 && since < 2 * LOOK_SECONDS ? since : LOOK_SECONDS;
+        this.speeds.set(socket.id, {
+          sent: Math.max(0, socket.sent - before.sent) / seconds,
+          received: Math.max(0, socket.received - before.received) / seconds,
+          at: now,
+        });
+      }
       this.byId.set(socket.id, socket);
     }
     for (const id of ends ?? []) {
       this.byId.delete(id);
+      this.speeds.delete(id);
     }
   }
+
+  /** The traffic of each TCP socket that isn't silent, by inode. */
+  traffic(now: number): Map<bigint, Traffic> {
+    const result = new Map<bigint, Traffic>();
+    for (const [id, { sent, received, at }] of this.speeds) {
+      const socket = this.byId.get(id);
+      if (socket !== undefined && now - at < 2 * LOOK_SECONDS && sent + received > 0) {
+        result.set(socket.inode, { sent, received });
+      }
+    }
+    return result;
+  }
+}
+
+/** What a process sends and receives over TCP, summed over its connections. Null without any. */
+export function trafficOf(
+  activity: Activity | undefined,
+  sockets: SocketStore,
+  now: number,
+): (Traffic & { readonly sentInAll: number; readonly receivedInAll: number }) | null {
+  const mine = new Set(activity?.sockets ?? []);
+  const speeds = sockets.traffic(now);
+  const sum = { sent: 0, received: 0, sentInAll: 0, receivedInAll: 0 };
+  let any = false;
+  for (const socket of mine.size === 0 ? [] : sockets.byId.values()) {
+    if (socket.kind === SocketKind.Tcp && !isDoor(socket) && mine.has(socket.inode)) {
+      const speed = speeds.get(socket.inode);
+      any = true;
+      sum.sent += speed?.sent ?? 0;
+      sum.received += speed?.received ?? 0;
+      sum.sentInAll += socket.sent;
+      sum.receivedInAll += socket.received;
+    }
+  }
+  return any ? sum : null;
+}
+
+/** What a process talks to the kernel about over netlink, such as "route". */
+export function netlinkTopics(activity: Activity | undefined, sockets: SocketStore): string[] {
+  const mine = new Set(activity?.sockets ?? []);
+  const topics = new Set<string>();
+  for (const { kind, inode, path } of mine.size === 0 ? [] : sockets.byId.values()) {
+    if (kind === SocketKind.Netlink && mine.has(inode)) {
+      topics.add(path);
+    }
+  }
+  return [...topics].sort();
 }
 
 /** Whether a socket waits for others to come: a listening TCP or Unix socket, or UDP that isn't connected. */

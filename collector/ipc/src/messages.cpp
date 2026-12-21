@@ -107,15 +107,27 @@ Offset<wire::ProcessSighting> create_process(FlatBufferBuilder& fbb,
             text(process.info->exe), text(process.info->cwd), text(process.info->root),
             proto::create_rights(fbb, process.info->rights), text(process.info->cgroup),
             process.info->group, process.info->session, process.info->terminal,
-            text(process.info->processors));
+            text(process.info->processors), process.info->policy, process.info->nice,
+            process.info->realtime_priority);
     }
     const auto activity = process.activity ? proto::create_activity(fbb, *process.activity) : 0;
+    Offset<wire::LoadedCode> code;
+    if (process.code) {
+        std::vector<wire::FileKey> libraries;
+        libraries.reserve(process.code->libraries.size());
+        for (const model::FileKey& library : process.code->libraries) {
+            libraries.push_back(to_wire(library));
+        }
+        code = wire::CreateLoadedCode(fbb,
+                                      libraries.empty() ? 0 : fbb.CreateVectorOfStructs(libraries),
+                                      process.code->writable);
+    }
     const auto program = to_wire(process.program.value_or(model::FileKey{}));
     const proto::Usage& usage = process.usage;
     return wire::CreateProcessSighting(
         fbb, process.pid, process.started, process.parent_pid, usage.user, usage.system,
         usage.memory, usage.threads, static_cast<std::uint8_t>(usage.state), info,
-        process.program ? &program : nullptr, process.tracer_pid, activity);
+        process.program ? &program : nullptr, process.tracer_pid, activity, code);
 }
 
 Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& pulses) {
@@ -134,7 +146,14 @@ Offset<wire::Pulses> create_pulses(FlatBufferBuilder& fbb, const model::Pulses& 
                                            exit.pid, exit.status, exit.lasted);
         });
     const auto denials = create_tables(fbb, pulses.denials, proto::create_denial);
-    return wire::CreatePulses(fbb, starts, exits, pulses.lost, denials);
+    const auto signals = create_tables(fbb, pulses.signals, proto::create_signal);
+    const auto accesses =
+        create_tables(fbb, pulses.accesses, [](auto& builder, const model::FileAccess& access) {
+            const auto file = to_wire(access.file);
+            return wire::CreateFileAccess(builder, &file, access.pid, access.written);
+        });
+    return wire::CreatePulses(fbb, starts, exits, pulses.lost, denials, signals,
+                              pulses.lost_signals, accesses);
 }
 
 proto::Bytes finish(FlatBufferBuilder& fbb, wire::Body type, Offset<void> body) {
@@ -263,7 +282,10 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
                         .group = info->group(),
                         .session = info->session(),
                         .terminal = info->terminal(),
-                        .processors = std::string{proto::read_bytes(info->processors())}};
+                        .processors = std::string{proto::read_bytes(info->processors())},
+                        .policy = info->policy(),
+                        .nice = info->nice(),
+                        .realtime_priority = info->realtime_priority()};
         if (info->rights() != nullptr) {
             process.info->rights = proto::read_rights(*info->rights());
             if (!process.info->rights) {
@@ -280,6 +302,15 @@ std::optional<model::ProcessSighting> read_process(const wire::ProcessSighting& 
             return std::nullopt;
         }
     }
+    if (const wire::LoadedCode* code = table.code()) {
+        auto& loaded =
+            process.code.emplace(model::LoadedCode{.libraries = {}, .writable = code->writable()});
+        if (code->libraries() != nullptr) {
+            for (const wire::FileKey* library : *code->libraries()) {
+                loaded.libraries.push_back(from_wire(library));
+            }
+        }
+    }
     return process;
 }
 
@@ -289,6 +320,26 @@ std::optional<model::FileKey> read_program(const wire::FileKey* key) {
 
 bool read_pulses(const wire::Pulses& table, model::Pulses& pulses) {
     pulses.lost = table.lost();
+    pulses.lost_signals = table.lost_signals();
+    const auto read_signal = [](const proto::SignalSent& sent) {
+        auto signal = proto::read_signal(sent);
+        if (signal) { // only the model may say which process it is
+            signal->process = signal->program = signal->sender = 0;
+        }
+        return signal;
+    };
+    const auto read_access =
+        [](const wire::FileAccess& access) -> std::optional<model::FileAccess> {
+        if (access.file() == nullptr) {
+            return std::nullopt;
+        }
+        return model::FileAccess{
+            .file = from_wire(access.file()), .pid = access.pid(), .written = access.written()};
+    };
+    if (!read_tables(table.signals(), pulses.signals, read_signal) ||
+        !read_tables(table.accesses(), pulses.accesses, read_access)) {
+        return false;
+    }
     if (table.denials() != nullptr) {
         for (const proto::AccessDenial* denial : *table.denials()) {
             pulses.denials.push_back(proto::read_denial(*denial));

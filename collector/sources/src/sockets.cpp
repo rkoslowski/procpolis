@@ -3,6 +3,9 @@
 #include <procpolis/sources/netlink.hpp>
 
 #include "repeat.hpp"
+#include "text.hpp"
+
+#include <procpolis/common/parse.hpp>
 
 #include <arpa/inet.h>
 #include <linux/inet_diag.h>
@@ -15,9 +18,12 @@
 #include <sys/un.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace procpolis::sources {
@@ -112,8 +118,36 @@ void parse_unix_sockets(std::span<const std::byte> answer,
     }
 }
 
-std::vector<proto::SocketInfo> read_sockets() {
+void parse_netlink_sockets(std::string_view text, std::vector<proto::SocketInfo>& sockets) {
+    // include/uapi/linux/netlink.h
+    static constexpr auto kProtocols = std::to_array<std::string_view>(
+        {"route",   "",      "user", "",          "sock_diag", "netfilter log", "ipsec",  "selinux",
+         "iscsi",   "audit", "fib",  "connector", "netfilter", "ip6 firewall",  "decnet", "uevent",
+         "generic", "",      "scsi", "ecryptfs",  "rdma",      "crypto",        "smc"});
+    each_line(text, [&](std::string_view line) {
+        // "sk Eth Pid Groups Rmem Wmem Dump Locks Drops Inode"; "Eth" is the protocol, "Pid" a
+        // port.
+        take_word(line);
+        const auto protocol = common::parse_decimal<std::uint32_t>(take_word(line));
+        const auto port = common::parse_decimal<std::uint32_t>(take_word(line));
+        for (int i = 0; i < 6; ++i) {
+            take_word(line);
+        }
+        const auto inode = common::parse_decimal<std::uint64_t>(take_word(line));
+        if (!protocol || !port || !inode || *port == 0 || *inode == 0) {
+            return; // the header, and the kernel's own ends, which have port 0
+        }
+        const auto name = *protocol < kProtocols.size() ? kProtocols.at(*protocol) : "";
+        sockets.push_back(
+            {.inode = *inode,
+             .kind = proto::SocketKind::Netlink,
+             .path = name.empty() ? std::format("protocol {}", *protocol) : std::string{name}});
+    });
+}
+
+std::vector<proto::SocketInfo> read_sockets(const SystemRoot& root) {
     std::vector<proto::SocketInfo> sockets;
+    parse_netlink_sockets(root.read("proc/net/netlink").value_or(""), sockets);
     auto diag = Netlink::open(NETLINK_SOCK_DIAG);
     if (!diag) {
         return sockets;
@@ -143,11 +177,11 @@ std::vector<proto::SocketInfo> read_sockets() {
     return sockets;
 }
 
-void follow_sockets(std::chrono::milliseconds interval,
+void follow_sockets(const SystemRoot& root, std::chrono::milliseconds interval,
                     const std::function<void(model::Batch)>& sink, const std::stop_token& stop) {
     repeat(interval, stop, [&] {
         model::Batch batch;
-        batch.sockets = read_sockets();
+        batch.sockets = read_sockets(root);
         sink(std::move(batch));
     });
 }

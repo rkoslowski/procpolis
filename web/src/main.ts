@@ -1,7 +1,10 @@
 import './style.css';
 
 import { planQuarters } from './layout/civic';
+import { AccessStore } from './store/accesses';
 import { DenialStore } from './store/denials';
+import { SignalCause, SignalStore } from './store/signals';
+import { describeVictims, inspectFilesInUse, inspectSignals, inspectUsers } from './ui/events';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { programOf, type Registered } from './layout/registry';
@@ -23,6 +26,7 @@ import { LENS_COLORS } from './scene/heat';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
+import { hotplugs } from './store/hotplug';
 import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
@@ -41,7 +45,7 @@ import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
 import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
-import { busiest, inspectProcess, processName, relatives } from './ui/process';
+import { busiest, inspectProcess, libraryUsers, processName, relatives } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
 
@@ -103,9 +107,15 @@ function run(token: string, status: StatusLine): void {
   const sockets = new SocketStore();
   const programs = new ProgramStore();
   const denials = new DenialStore();
+  const signals = new SignalStore();
+  const accesses = new AccessStore();
   /** What happened since the last picture: which programs were started, and how others ended. */
   const begun = new Set<ProgramKey>();
-  const ended = new Map<ProgramKey, 'endedWell' | 'failed'>();
+  const ended = new Map<ProgramKey, 'endedWell' | 'failed' | 'outOfMemory'>();
+  /** The files that were read, and those that were written. */
+  const used = { read: new Set<number>(), written: new Set<number>() };
+  /** When the latest device came or went that the city has shown. Null: nothing is news yet. */
+  let hotplugShown: number | null = null;
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
   let plan: CivicPlan = { places: [], walls: [] };
@@ -120,6 +130,7 @@ function run(token: string, status: StatusLine): void {
     element('inspector-title', HTMLElement),
     element('inspector-facts', HTMLElement),
   );
+  const seconds = (): number => performance.now() / 1000;
   /** What the inspector says about something, or null if it is gone. */
   const study = (
     id: Spot | null,
@@ -128,7 +139,11 @@ function run(token: string, status: StatusLine): void {
     if (process !== undefined) {
       return {
         title: processName(process),
-        facts: inspectProcess(process, processes, facts, sockets),
+        facts: [
+          ...inspectProcess(process, processes, facts, sockets, seconds()),
+          ...inspectFilesInUse(accesses.ofProcess(process.id, seconds()), store),
+          ...inspectSignals(signals.of(process.id), seconds()),
+        ],
         nearby: () => relatives(process, processes, store, facts),
       };
     }
@@ -153,17 +168,28 @@ function run(token: string, status: StatusLine): void {
     }
     const row = typeof id === 'number' ? rowOf(id) : null;
     const program = typeof id === 'number' ? programs.get(id) : undefined;
+    const victims = typeof id === 'number' ? signals.victimsOf(id) : [];
     return row === null
       ? null
       : {
           title: displayName(store.names[row] ?? '', 120),
           facts: [
             ...inspect(store, layout, mounts, facts, row),
+            ...inspectUsers(accesses.ofFile(store.ids[row] ?? 0, seconds()), processes),
+            ...(victims.length === 0
+              ? []
+              : [
+                  ['Ended for lack of memory', describeVictims(victims, seconds())] as [
+                    string,
+                    string,
+                  ],
+                ]),
             ...(program === undefined ? [] : inspectProgram(program)),
           ],
           nearby: () => [
             ...(program === undefined ? [] : startedBy(program, processes)),
             ...busiest(crowd.get(row) ?? [], processes, MAX_MATCHES),
+            ...libraryUsers(store.ids[row] ?? 0, processes, MAX_MATCHES),
           ],
         };
   };
@@ -304,22 +330,30 @@ function run(token: string, status: StatusLine): void {
 
   /** Who was started in the last minute, with their names. */
   const register = (): Registered[] =>
-    programs
-      .busiest(performance.now() / 1000, MAX_PROGRAMS)
-      .map(({ program: { key }, starts, failures }) => {
-        const row = typeof key === 'number' ? rowOf(key) : null;
-        const path = typeof key === 'string' ? key : row === null ? '' : store.pathOf(row);
-        return { key, path, starts, failures };
-      });
+    programs.busiest(seconds(), MAX_PROGRAMS).map(({ program: { key }, starts, failures }) => {
+      const row = typeof key === 'number' ? rowOf(key) : null;
+      const path = typeof key === 'string' ? key : row === null ? '' : store.pathOf(row);
+      return { key, path, starts, failures };
+    });
 
-  const note = ({ starts, exits }: Pulses): void => {
+  const note = ({ starts, exits, signals: sent, accesses: uses }: Pulses): void => {
+    for (const { program, cause } of sent) {
+      if (cause === SignalCause.OutOfMemory && program !== 0) {
+        ended.set(program, 'outOfMemory');
+      }
+    }
+    for (const { file, written } of uses) {
+      used[written ? 'written' : 'read'].add(file);
+    }
     for (const start of starts) {
       begun.add(programKey(start));
     }
     for (const exit of exits) {
       const key = programKey(exit);
       // If some went well and one failed, the failure is what matters.
-      if (ended.get(key) !== 'failed') {
+      if (signals.isVictim(exit.process)) {
+        ended.set(key, 'outOfMemory');
+      } else if (!ended.has(key) || ended.get(key) === 'endedWell') {
         ended.set(key, isFailure(exit) ? 'failed' : 'endedWell');
       }
     }
@@ -328,8 +362,13 @@ function run(token: string, status: StatusLine): void {
   const showLives = (now: number): void => {
     const rowsOf = (keys: Iterable<ProgramKey>): number[] =>
       [...keys].flatMap((key) => (typeof key === 'number' ? (rowOf(key) ?? []) : []));
+    // First, so that whatever else happened to the same building is what one sees.
+    for (const glow of ['read', 'written'] as const) {
+      city.highlight(rowsOf(used[glow]), now, glow);
+      used[glow].clear();
+    }
     city.highlight(rowsOf(begun), now, 'started');
-    for (const glow of ['endedWell', 'failed'] as const) {
+    for (const glow of ['endedWell', 'failed', 'outOfMemory'] as const) {
       const keys = [...ended].filter(([, how]) => how === glow).map(([key]) => key);
       city.highlight(rowsOf(keys), now, glow);
     }
@@ -337,11 +376,30 @@ function run(token: string, status: StatusLine): void {
     ended.clear();
   };
 
+  /** Lights up the devices that came or went since the last time. */
+  const showHotplugs = (now: number): void => {
+    const all = hotplugs(facts);
+    const news = all.filter(({ at }) => at > (hotplugShown ?? Infinity));
+    for (const { id, vanished } of news) {
+      city.highlightPlace(id, now, vanished ? 'changed' : 'started');
+    }
+    hotplugShown = Math.max(hotplugShown ?? 0, ...all.map(({ at }) => at));
+  };
+
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
     plan = placeQuarters(
-      planQuarters(facts, crowd, processes, register(), sockets, denials.list()),
+      planQuarters(
+        facts,
+        crowd,
+        processes,
+        register(),
+        sockets,
+        denials.list(),
+        mounts,
+        signals.victims,
+      ),
     );
     city.showPlaces(plan);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
@@ -394,10 +452,11 @@ function run(token: string, status: StatusLine): void {
     // In a build, somebody comes or goes in every frame.
     if (placesChanged && now >= placesDue) {
       updatePlaces();
+      showHotplugs(now);
       askPeople();
       placesChanged = false;
     }
-    if (begun.size + ended.size > 0) {
+    if (begun.size + ended.size + used.read.size + used.written.size > 0) {
       showLives(now);
     }
     if (connected && now >= panelsDue) {
@@ -465,6 +524,7 @@ function run(token: string, status: StatusLine): void {
           inKeyframe = true;
           store.clear();
           facts.clear();
+          hotplugShown = null;
           processes.clear();
           sockets.clear();
           layout = new CityLayout();
@@ -477,16 +537,19 @@ function run(token: string, status: StatusLine): void {
           placesChanged = true;
         }
         if (message.pulses !== null) {
-          programs.apply(message.pulses, performance.now() / 1000);
+          programs.apply(message.pulses, seconds());
+          signals.apply(message.pulses.signals, seconds());
+          accesses.apply(message.pulses.accesses, seconds());
           note(message.pulses);
           if (message.pulses.denials.length > 0) {
             denials.apply(message.pulses.denials);
             placesChanged = true;
           }
         }
+        signals.forget(message.processEnds);
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (message.sockets.length > 0 || message.socketEnds !== null) {
-          sockets.apply(message.sockets, message.socketEnds);
+          sockets.apply(message.sockets, message.socketEnds, seconds());
           placesChanged = true;
         }
         if (inKeyframe || coverage.scanning) {

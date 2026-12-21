@@ -23,7 +23,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const InterfaceNames names{{1, "lo"}};
     FactList facts;
     std::vector<procpolis::proto::SocketInfo> sockets;
-    switch (data[0] % 7) {
+    switch (data[0] % 11) {
     case 0:
         parse_links(bytes, [](std::string_view) { return std::string{"wired"}; }, facts);
         break;
@@ -41,6 +41,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         break;
     case 5:
         parse_unix_sockets(bytes, sockets);
+        break;
+    case 6:
+        (void)parse_wifi_interfaces(bytes);
+        break;
+    case 7:
+        (void)parse_wifi_stations(bytes);
+        break;
+    case 8:
+        (void)parse_family(bytes);
+        break;
+    case 9:
+        // NOLINTNEXTLINE(*-reinterpret-cast)
+        parse_netlink_sockets({reinterpret_cast<const char*>(bytes.data()), bytes.size()}, sockets);
         break;
     default:
         parse_neighbors(bytes, names, facts);

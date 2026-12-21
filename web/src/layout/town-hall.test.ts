@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { FactStore } from '../store/facts';
 import { ProcessStore, type Process } from '../store/processes';
-import { facts, process, rights, rootRights } from '../store/testing';
+import { SignalCause } from '../store/signals';
+import { facts, process, rights, rootRights, signal } from '../store/testing';
 import { Desk, type Building } from './quarter';
 import { townHall } from './town-hall';
 
@@ -258,4 +259,13 @@ describe('logins and frozen groups', () => {
     expect(app.summary.startsWith('frozen')).toBe(true);
     expect(app.about).toContain('frozen');
   });
+});
+
+it('shows whom the kernel ended because memory ran out', () => {
+  const victim = { ...signal({ command: 'browser', cause: SignalCause.OutOfMemory }), at: 1 };
+  const hall = townHall(new Desk(new FactStore()), new ProcessStore(), [], [victim, victim]);
+  const crashes = hall.sections.find(({ name }) => name === 'Crashes');
+  expect(crashes?.buildings).toMatchObject([
+    { name: 'browser', summary: 'ended for lack of memory, 2 times', shade: 'weak' },
+  ]);
 });

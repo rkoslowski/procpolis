@@ -51,6 +51,10 @@ create_acl_entries(flatbuffers::FlatBufferBuilder& fbb, const std::vector<Acl::E
 /// Returns nothing if an address has a length that no address has.
 [[nodiscard]] std::optional<SocketInfo> read_socket(const Socket& socket);
 [[nodiscard]] proto::Denial read_denial(const AccessDenial& denial);
+[[nodiscard]] flatbuffers::Offset<SignalSent> create_signal(flatbuffers::FlatBufferBuilder& fbb,
+                                                            const proto::Signal& signal);
+/// Nothing if its cause is none that this schema knows.
+[[nodiscard]] std::optional<proto::Signal> read_signal(const SignalSent& signal);
 /// Returns nothing if an entry has a tag that no ACL has, or permissions beyond rwx.
 [[nodiscard]] std::optional<std::vector<Acl::Entry>> read_acl_entries(const AclEntries* entries);
 

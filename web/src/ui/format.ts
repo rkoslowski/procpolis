@@ -100,7 +100,10 @@ export function formatFact(fact: Fact, rate: number | null): string {
     return quantity;
   }
   if (rate === null) {
-    return `${quantity} in total`;
+    return unit === FactUnit.Joules ? '…' : `${quantity} in total`;
+  }
+  if (unit === FactUnit.Joules) {
+    return `${decimals(rate, 1)} W`; // the meter starts again after an hour or so: no total
   }
   // Seconds per second are a share of the time.
   const speed =

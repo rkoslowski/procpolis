@@ -31,6 +31,14 @@ export interface Process {
   readonly terminal: number;
   /** Those it may run on, like "0-3,8". */
   readonly processors: string;
+  /** How the scheduler treats it, as sched(7) numbers it: see describeSchedule() in ui/process.ts. */
+  readonly policy: number;
+  readonly nice: number;
+  readonly realtimePriority: number;
+  /** IDs of the files whose code it has loaded, without its program. */
+  readonly libraries: readonly number[];
+  /** Regions of its memory that it can write and run. */
+  readonly writableCode: number;
 }
 
 /** What a process uses. The times are sums since it started, in seconds. */
@@ -83,6 +91,25 @@ export interface Activity {
   /** KVM virtual machines it runs, and their processors. */
   readonly virtualMachines: number;
   readonly virtualProcessors: number;
+  /** Seconds its work ran on GPUs in all, and bytes its GPU buffers take up. */
+  readonly gpuTime: number;
+  readonly gpuMemory: number;
+  /** Memory it touched that wasn't there yet: had to be entered in its map, or read from a disk. */
+  readonly minorFaults: number;
+  readonly majorFaults: number;
+  /** Seconds its first thread was ready to run but had to wait for a processor. */
+  readonly waited: number;
+  /** Bytes in RAM: its own, from files, and shared with others. */
+  readonly ownMemory: number;
+  readonly fileMemory: number;
+  readonly sharedMemory: number;
+  /** Bytes mapped, whether in RAM or not. */
+  readonly stack: number;
+  readonly code: number;
+  readonly libraryCode: number;
+  /** The N of each /dev/videoN it has open, and x * 256 + y of each /dev/snd/pcmCxDyc. */
+  readonly cameras: readonly number[];
+  readonly microphones: readonly number[];
 }
 
 /** How fast something went between the last two looks at it, per second. */
@@ -91,6 +118,12 @@ export interface Pace {
   readonly written: number;
   readonly yielded: number;
   readonly preempted: number;
+  /** Seconds of GPU work per second: 0.5 kept a GPU engine busy half of the time. */
+  readonly gpu: number;
+  readonly minorFaults: number;
+  readonly majorFaults: number;
+  /** Seconds per second: 0.5 waited half of the time. */
+  readonly waited: number;
 }
 
 const NANOS_PER_SECOND = 1e9;
@@ -105,8 +138,9 @@ export class ProcessStore {
   private readonly loads = new Map<number, number>();
   private readonly activities = new Map<number, Activity>();
   private readonly paces = new Map<number, Pace>();
-  /** How many processes run each file. */
+  /** How many processes run each file, and how many have loaded it as a library. */
   private readonly running = new Map<number, number>();
+  private readonly loading = new Map<number, number>();
   private touched = new Set<number>();
   /** When the last pass was made, or null before the first one. */
   readNs: bigint | null = null;
@@ -119,6 +153,7 @@ export class ProcessStore {
     this.activities.clear();
     this.paces.clear();
     this.running.clear();
+    this.loading.clear();
     this.touched.clear();
     this.readNs = null;
   }
@@ -130,8 +165,17 @@ export class ProcessStore {
     activities: readonly Activity[] = [],
   ): void {
     for (const process of processes) {
-      this.count(this.byId.get(process.id)?.program, -1);
-      this.count(process.program, 1);
+      const before = this.byId.get(process.id);
+      this.count(this.running, before?.program, -1);
+      this.count(this.running, process.program, 1);
+      if (before?.libraries.join() !== process.libraries.join()) {
+        before?.libraries.forEach((file) => {
+          this.count(this.loading, file, -1);
+        });
+        process.libraries.forEach((file) => {
+          this.count(this.loading, file, 1);
+        });
+      }
       this.byId.set(process.id, process);
       this.idByPid.set(process.pid, process.id);
     }
@@ -143,7 +187,10 @@ export class ProcessStore {
     }
     for (const id of ends ?? []) {
       const process = this.byId.get(id);
-      this.count(process?.program, -1);
+      this.count(this.running, process?.program, -1);
+      process?.libraries.forEach((file) => {
+        this.count(this.loading, file, -1);
+      });
       // The kernel may have given the number to another one already.
       if (process !== undefined && this.idByPid.get(process.pid) === id) {
         this.idByPid.delete(process.pid);
@@ -191,22 +238,36 @@ export class ProcessStore {
     return this.running.has(file);
   }
 
-  /** IDs of the files for which isRunning() may have changed since the last call. */
+  /** Whether any process has loaded this file as a library. */
+  isLoaded(file: number): boolean {
+    return this.loading.has(file);
+  }
+
+  /** IDs of those that have loaded this file as a library. */
+  usersOf(library: number): number[] {
+    return this.isLoaded(library)
+      ? [...this.byId.values()].flatMap(({ id, libraries }) =>
+          libraries.includes(library) ? id : [],
+        )
+      : [];
+  }
+
+  /** IDs of the files for which isRunning() or isLoaded() may have changed since the last call. */
   takeTouchedPrograms(): number[] {
     const files = [...this.touched];
     this.touched = new Set();
     return files;
   }
 
-  private count(file: number | undefined, change: number): void {
+  private count(counts: Map<number, number>, file: number | undefined, change: number): void {
     if (file === undefined || file === 0) {
       return;
     }
-    const count = (this.running.get(file) ?? 0) + change;
+    const count = (counts.get(file) ?? 0) + change;
     if (count > 0) {
-      this.running.set(file, count);
+      counts.set(file, count);
     } else {
-      this.running.delete(file);
+      counts.delete(file);
     }
     this.touched.add(file);
   }
@@ -223,6 +284,10 @@ export class ProcessStore {
         written: perSecond(activity.written, before.written),
         yielded: perSecond(activity.yielded, before.yielded),
         preempted: perSecond(activity.preempted, before.preempted),
+        gpu: perSecond(activity.gpuTime, before.gpuTime),
+        minorFaults: perSecond(activity.minorFaults, before.minorFaults),
+        majorFaults: perSecond(activity.majorFaults, before.majorFaults),
+        waited: perSecond(activity.waited, before.waited),
       });
     }
     this.activities.set(activity.id, activity);

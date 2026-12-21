@@ -1,5 +1,6 @@
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import type { Refusal } from '../store/denials';
+import type { Received } from '../store/signals';
 import type { FactStore } from '../store/facts';
 import { bpfHolders, bpfKind } from '../store/held';
 import {
@@ -21,6 +22,7 @@ import {
   type Check,
   type Mark,
 } from '../store/security';
+import { deviceName, PCI } from '../store/devices';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { auditOffice } from './audit';
 import { cityGates } from './city-gates';
@@ -41,6 +43,9 @@ import {
 } from './quarter';
 import type { Registered } from './registry';
 import { townHall } from './town-hall';
+import type { Mount } from '../store/mounts';
+import { storage } from './storage';
+import { workshop } from './workshop';
 
 // Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
 // also have a square for processes without a building of their own (ADR 0017). What no quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
@@ -96,6 +101,71 @@ const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: 
   ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
 ]);
 
+/** What a processor draws when it works hard. */
+const LARGE_WATTS = 65;
+
+const GPUS = 'gpus';
+
+/** The GPUs: one tower each, filled as far as it is busy, where the driver tells (amdgpu). */
+function gpuTowers(desk: Desk, processes: ProcessStore): Building[] {
+  const { store } = desk;
+  const cards = store.items(GPUS);
+  // shortcut: a process's GPU use is summed over all GPUs, so users are shown only when there is
+  // one real GPU; keep the use per GPU (drm-pdev) once a machine with two needs it.
+  const real = cards.filter((card) => store.text(GPUS, card, 'device') !== null);
+  const users =
+    real.length === 1
+      ? [...processes.byId.keys()].filter((id) => (processes.activity(id)?.gpuMemory ?? 0) > 0)
+      : [];
+  return cards.map((card) => {
+    const device = store.text(GPUS, card, 'device');
+    const driver = store.text(GPUS, card, 'driver') ?? '';
+    const asleep = store.text(GPUS, card, 'power') === 'suspended';
+    const busy = store.number(GPUS, card, 'busy');
+    const share = busy === null ? null : clamp(busy / 100);
+    const clock = store.number(GPUS, card, 'clock');
+    const memory = store.number(GPUS, card, 'memory');
+    const used = store.number(GPUS, card, 'memory used');
+    const displays = store.text(GPUS, card, 'displays');
+    const summary = asleep
+      ? 'asleep'
+      : [
+          share === null ? '' : `${percent(share)} busy`,
+          clock === null ? '' : `${(clock / 1e9).toFixed(1)} GHz`,
+          memory === null || used === null ? '' : `${formatSize(used)} of ${formatSize(memory)}`,
+          displays === null ? '' : `drives ${displays}`,
+        ]
+          .filter((part) => part !== '')
+          .join(', ');
+    return building({
+      id: `${GPUS}/${card}`,
+      name: device === null ? `${card} (${driver})` : deviceName(store, PCI, device),
+      height: 0.6,
+      level: share,
+      shade: asleep || share === null ? 'quiet' : share,
+      summary,
+      about: [
+        device === null
+          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB.`
+          : 'A GPU: it draws the screen and runs work that programs hand it. Its PCI device is in the workshop.',
+        asleep
+          ? 'It sleeps to save power, and wakes when a program needs it. The collector does not wake it to ask.'
+          : share === null
+            ? ''
+            : 'Filled as far as it is busy.',
+        memory === null
+          ? ''
+          : 'Its memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
+        users.length > 0 && device !== null ? 'The programs below hold memory on it.' : '',
+      ]
+        .filter((part) => part !== '')
+        .join(' '),
+      facts: desk.take(GPUS, card),
+      people: device === null ? [] : users,
+    });
+  });
+}
+
 function powerStation(desk: Desk, processes: ProcessStore): Quarter {
   const { store } = desk;
   const all = busyShare(store, '');
@@ -135,6 +205,34 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
       people: lastOn.get(item) ?? [],
     });
   });
+  const queues = store.items('run queues').map((item) => {
+    // Little's law: seconds waited per second, summed over all who wait, is how many wait.
+    const waiting = store.rate('run queues', item, 'waited for it');
+    return building({
+      id: `run queues/${item}`,
+      name: `Queue for ${item}`,
+      height: 0.03 + 0.97 * logarithmic(waiting ?? 0, 32),
+      shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
+      summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
+      about:
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
+      facts: desk.take('run queues', item),
+    });
+  });
+  const meters = store.items('energy').map((item) => {
+    const watts = store.rate('energy', item, 'energy');
+    const isHidden = store.text('energy', item, 'energy') !== null;
+    return building({
+      id: `energy/${item}`,
+      name: item.startsWith('package') && !item.includes(' ') ? `Processor (${item})` : item,
+      height: 0.05 + 0.95 * clamp((watts ?? 0) / LARGE_WATTS),
+      shade: watts === null ? 'quiet' : clamp(watts / LARGE_WATTS),
+      summary: isHidden ? 'readable only by root' : watts === null ? '…' : `${watts.toFixed(1)} W`,
+      about:
+        'How much power the processor draws, from its own meter (RAPL). A package is the whole chip, core the part that runs programs. Only root may read it: how it changes can give away secret keys that a program works with.',
+      facts: desk.take('energy', item),
+    });
+  });
   const load = desk.number('load', '', 'load 1 min');
   const loadFacts = [
     ...desk.take('load', ''),
@@ -153,6 +251,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
   });
   const control = [
     ...(loadFacts.length > 0 ? [loadTower] : []),
+    ...meters,
     ...store.items('pressure').map((item) => {
       // While an interrupt is handled, nothing else runs, so for them there is only "full".
       const waited =
@@ -177,6 +276,8 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     summary: all === null ? `${String(threads.length)} processors` : `${percent(all)} busy`,
     sections: [
       { name: 'Processors', buildings: processors },
+      { name: 'Queues', buildings: queues },
+      { name: 'GPU', buildings: gpuTowers(desk, processes), weight: 2 },
       { name: 'Control room', buildings: control, weight: 5 },
     ],
   };
@@ -254,7 +355,13 @@ function reservoir(desk: Desk): Quarter {
   const memory = (key: string): number => desk.number('memory', '', key);
   const total = Math.max(1, memory('MemTotal'));
   const used = clamp(1 - memory('MemAvailable') / total);
-  const tank = (name: string, keys: readonly string[], size: number, about: string): Building =>
+  const tank = (
+    name: string,
+    keys: readonly string[],
+    size: number,
+    about: string,
+    more: readonly GroupedFact[] = [],
+  ): Building =>
     building({
       id: `memory/${name}`,
       name,
@@ -263,7 +370,7 @@ function reservoir(desk: Desk): Quarter {
       shade: 'info',
       summary: formatSize(size),
       about,
-      facts: desk.take('memory', '', keys),
+      facts: [...desk.take('memory', '', keys), ...more],
     });
   const sum = (keys: readonly string[]): number => keys.reduce((all, key) => all + memory(key), 0);
   const tanks: Building[] = [];
@@ -294,7 +401,15 @@ function reservoir(desk: Desk): Quarter {
         'Kernel',
         [...kernel, 'KernelStack', 'KReclaimable', 'SReclaimable', 'SUnreclaim'],
         sum(kernel),
-        'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread.',
+        'What the kernel needs for itself: its objects (slab), the maps of memory (page tables) and a stack for every thread. Objects of one kind share a cache; the largest are listed. dentry holds names of files, and the caches with inode in their name what is known about them.',
+        // The caches are items of their own, so their name has to be in the line.
+        store
+          .items('slab caches')
+          .flatMap((item) =>
+            desk
+              .take('slab caches', item)
+              .map((fact) => ({ ...fact, key: `${item} ${fact.key}`.trim() })),
+          ),
       ),
       tank(
         'Huge pages',
@@ -315,7 +430,8 @@ function reservoir(desk: Desk): Quarter {
         'Empty',
         ['MemFree'],
         memory('MemFree'),
-        'Not used for anything. A healthy system keeps little of it: empty memory is wasted memory.',
+        'Not used for anything. A healthy system keeps little of it: empty memory is wasted memory. The kernel hands it out in blocks of 1, 2, 4, … pages (the buddy allocator). If only small blocks are left, memory is fragmented, and huge pages are hard to get.',
+        desk.take('free blocks', ''),
       ),
     ];
     tanks.push(
@@ -519,13 +635,11 @@ function citadel(
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
   const wall = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
-    return protection(
-      'security',
-      item,
-      checkSetting(item, value),
-      String(value),
-      desk.take('security', item),
-    );
+    return protection('security', item, checkSetting(item, value), String(value), [
+      ...desk.take('security', item),
+      // The firmware is who checks the first signature.
+      ...(item === 'Secure Boot' ? desk.take('firmware', 'System firmware') : []),
+    ]);
   });
   const guards = store
     .items('security modules')
@@ -838,6 +952,8 @@ export function planQuarters(
   programs: readonly Registered[] = [],
   sockets = new SocketStore(),
   refusals: readonly Refusal[] = [],
+  mounts: readonly Mount[] = [],
+  victims: readonly Received[] = [],
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
@@ -851,7 +967,9 @@ export function planQuarters(
     guestHouse,
     (d: Desk) => cityGates(d, { sockets, processes }),
     (d: Desk) => compoundsQuarter(d, processes),
-    (d: Desk) => townHall(d, processes, programs),
+    (d: Desk) => workshop(d, processes),
+    (d: Desk) => storage(d, mounts),
+    (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]
     .map((plan) => plan(desk, crowd))

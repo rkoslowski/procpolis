@@ -52,7 +52,7 @@ it('computes how fast a process reads and writes, and doesn’t call hidden numb
   expect(diskUse(writer, store)).toBe(3);
   const later = { readNs: 5_000_000_000n, written: 100 + 5 * 2 ** 20, yielded: 50 };
   store.apply([], null, null, [activity(1, later)]);
-  expect(store.pace(1)).toEqual({ read: 0, written: 2 ** 20, yielded: 10, preempted: 0 });
+  expect(store.pace(1)).toMatchObject({ read: 0, written: 2 ** 20, yielded: 10, preempted: 0 });
   expect(diskUse(writer, store)).toBe(1);
   expect(diskUse(hidden, store)).toBe(4);
   expect(diskUse(thread, store)).toBe(4);

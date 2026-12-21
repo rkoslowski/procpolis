@@ -1,0 +1,17 @@
+coverage scanning=0 unwatched=0
+1 parent=0 kind=1 mode=40755 attrs=0 uid=1000 gid=1000 links=2 size=40 allocated=0 mtime=1765800000.000000000 inode=1 "/usr"
+2 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=100 allocated=100 mtime=1765800000.000000000 inode=10 "player"
+4 parent=1 kind=2 mode=100644 attrs=0 uid=1000 gid=1000 links=1 size=5000 allocated=5000 mtime=1765800000.000000000 inode=12 "song"
+process 5 parent=0 program=2 pid=40 started=1.000000000 flags=0 "player" command="" exe="" cwd="" root=""
+schedule 5 policy=2 nice=-5 realtime=20
+code 5 libraries= writable=1
+process 6 parent=0 program=0 pid=41 started=1.000000000 flags=0 "shell" command="" exe="" cwd="" root=""
+usage read=2000
+usage 5 user=0.000000000 system=0.000000000 memory=0 threads=2 state="S"
+usage 6 user=0.000000000 system=0.000000000 memory=0 threads=1 state="S"
+activity 5 time=2000 read=? written=? yielded=0 preempted=0 oom=0 processor=0 open= threads=""
+channels 5 sockets=500 pipes=
+gpu 5 time=1.5 memory=4096
+use 5 faults=100/2 waited=0.250000000 own=8192 files=4096 shared=1024 stack=2048 code=512 libraries=256
+watching 5 cameras=0 microphones=
+socket 7 inode=500 kind=3 state=0 local=:0 remote=:0 path="route" peer=0 user=0 queues=0/0 rtt=0 retransmits=0 sent=0 received=0

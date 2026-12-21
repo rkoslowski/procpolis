@@ -1,6 +1,7 @@
 #include <procpolis/proto/tables.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -101,7 +102,12 @@ flatbuffers::Offset<Activity> create_activity(flatbuffers::FlatBufferBuilder& fb
         activity.pipes.empty() ? 0 : fbb.CreateVector(activity.pipes),
         activity.inputs.empty() ? 0 : fbb.CreateVector(activity.inputs),
         programs.empty() ? 0 : fbb.CreateVectorOfStructs(programs), activity.bpf_maps,
-        activity.virtual_machines, activity.virtual_processors);
+        activity.virtual_machines, activity.virtual_processors, activity.gpu_time,
+        activity.gpu_memory, activity.minor_faults, activity.major_faults, activity.waited,
+        activity.own_memory, activity.file_memory, activity.shared_memory, activity.stack,
+        activity.code, activity.library_code,
+        activity.cameras.empty() ? 0 : fbb.CreateVector(activity.cameras),
+        activity.microphones.empty() ? 0 : fbb.CreateVector(activity.microphones));
 }
 
 flatbuffers::Offset<Socket> create_socket(flatbuffers::FlatBufferBuilder& fbb,
@@ -236,6 +242,30 @@ std::optional<ProcessActivity> read_activity(const Activity& table) {
     activity.bpf_maps = table.bpf_maps();
     activity.virtual_machines = table.virtual_machines();
     activity.virtual_processors = table.virtual_processors();
+    activity.gpu_time = table.gpu_time();
+    activity.gpu_memory = table.gpu_memory();
+    activity.minor_faults = table.minor_faults();
+    activity.major_faults = table.major_faults();
+    activity.waited = table.waited();
+    activity.own_memory = table.own_memory();
+    activity.file_memory = table.file_memory();
+    activity.shared_memory = table.shared_memory();
+    activity.stack = table.stack();
+    activity.code = table.code();
+    activity.library_code = table.library_code();
+    if (const std::array numbers{activity.gpu_time, activity.gpu_memory, activity.minor_faults,
+                                 activity.major_faults, activity.waited, activity.own_memory,
+                                 activity.file_memory, activity.shared_memory, activity.stack,
+                                 activity.code, activity.library_code};
+        !std::ranges::all_of(numbers, [](double number) { return std::isfinite(number); })) {
+        return std::nullopt;
+    }
+    if (table.cameras() != nullptr) {
+        activity.cameras.assign(table.cameras()->begin(), table.cameras()->end());
+    }
+    if (table.microphones() != nullptr) {
+        activity.microphones.assign(table.microphones()->begin(), table.microphones()->end());
+    }
     if (table.memory() != nullptr) {
         for (const SharedMemory* file : *table.memory()) {
             if (!std::isfinite(file->size())) {
@@ -329,6 +359,30 @@ proto::Denial read_denial(const AccessDenial& denial) {
             .name = text(denial.name()),
             .permissive = denial.permissive(),
             .from_program = denial.from_program()};
+}
+
+flatbuffers::Offset<SignalSent> create_signal(flatbuffers::FlatBufferBuilder& fbb,
+                                              const proto::Signal& signal) {
+    const auto command = create_optional_bytes(fbb, signal.command);
+    const auto sender = create_optional_bytes(fbb, signal.sender_command);
+    return CreateSignalSent(fbb, signal.process, signal.pid, command, signal.program,
+                            static_cast<std::uint8_t>(signal.number), signal.cause, signal.sender,
+                            signal.sender_pid, sender);
+}
+
+std::optional<proto::Signal> read_signal(const SignalSent& signal) {
+    if (signal.cause() > SignalCause::MAX) {
+        return std::nullopt;
+    }
+    return proto::Signal{.process = signal.process(),
+                         .pid = signal.pid(),
+                         .command = std::string{read_bytes(signal.command())},
+                         .program = signal.program(),
+                         .number = signal.number(),
+                         .cause = signal.cause(),
+                         .sender = signal.sender(),
+                         .sender_pid = signal.sender_pid(),
+                         .sender_command = std::string{read_bytes(signal.sender_command())}};
 }
 
 } // namespace procpolis::proto

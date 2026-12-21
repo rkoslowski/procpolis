@@ -272,6 +272,8 @@ enum FactUnit : ubyte {
   WattHours = 10,
   /// Seconds since the Unix epoch: a point in time.
   UnixTime = 11,
+  /// Energy. As a counter, its rate is a power in watts.
+  Joules = 12,
 }
 
 /// One thing that is true about the system, other than its files (ADR 0015).
@@ -388,6 +390,19 @@ table Process {
   terminal: uint;
   /// The processors it may run on, such as "0-3,8".
   processors: [ubyte];
+  /// How the scheduler treats it, as sched(7) numbers it: 0 normal, 1 and 2 real-time (FIFO, round
+  /// robin), 3 batch, 5 idle, 6 deadline, 7 sched_ext.
+  policy: ubyte;
+  /// From -20 (goes first) to 19 (lets others go first). Only counts for policies that aren't real-time.
+  nice: byte;
+  /// From 1 to 99, for real-time policies. 0 for the others.
+  realtime_priority: ubyte;
+  /// IDs of the files whose code it has loaded, next to its program: shared libraries. Each once,
+  /// sorted. Those in containers are left out, because the city has no building for them.
+  libraries: [uint];
+  /// How many regions of its memory it can write and run. Normal programs have none; interpreters
+  /// that compile while they run can have some.
+  writable_code: uint;
 }
 
 /// What changes all the time, as columns of the same length: one pass over all processes. It has
@@ -481,6 +496,29 @@ table Activity {
   /// (anon_inode:kvm-vcpu:N). Holding /dev/kvm alone runs nothing: tools open it to ask.
   virtual_machines: uint;
   virtual_processors: uint;
+  /// Seconds its work has run on GPUs in all, summed over their engines, and bytes of memory its GPU
+  /// buffers take up, from /proc/PID/fdinfo of /dev/dri/* (drm-usage-stats). Buffers shared with
+  /// another process, such as a window and the compositor, count for both.
+  gpu_time: double;
+  gpu_memory: double;
+  /// Page faults so far: memory it touched that wasn't there yet. Minor ones only needed an entry in
+  /// its map of memory, major ones had to wait for a disk.
+  minor_faults: double;
+  major_faults: double;
+  /// Seconds its first thread was ready to run but had to wait for a processor.
+  waited: double;
+  /// What its memory is, in bytes. In RAM: its own (heap and stack), from files, and shared. As mapped,
+  /// whether in RAM or not: its stack, the code of its program, and that of its libraries.
+  own_memory: double;
+  file_memory: double;
+  shared_memory: double;
+  stack: double;
+  code: double;
+  library_code: double;
+  /// The N of each /dev/videoN it has open: cameras, and other sources and sinks of pictures.
+  cameras: [uint];
+  /// The capture devices for sound it has open, /dev/snd/pcmCxDyc, each as x * 256 + y.
+  microphones: [uint];
 }
 
 /// An eBPF program that a process holds.
@@ -497,6 +535,8 @@ enum SocketKind : ubyte {
   Udp,
   /// Between programs of this computer, through the kernel (AF_UNIX).
   Unix,
+  /// To the kernel itself (AF_NETLINK). `path` says what about: "route", "audit", ...
+  Netlink,
 }
 
 /// One end of a connection, or a door that waits for them (ADR 0025). One that the client knows is
@@ -581,6 +621,42 @@ table AccessDenial {
   from_program: bool;
 }
 
+/// Who sent a signal.
+enum SignalCause : ubyte {
+  Process,
+  /// The kernel itself: a key such as Ctrl+C, a mistake of the program, or a group that is ended.
+  Kernel,
+  /// The kernel, because memory ran out. It picks one process and ends it.
+  OutOfMemory,
+}
+
+/// A process got a signal from somebody else (ADR 0032). Not SIGCHLD, and nothing that a process
+/// sends to itself. Texts are raw bytes.
+table SignalSent {
+  /// ID of the process that got it. 0 if it is not in the city.
+  process: uint;
+  pid: uint;
+  /// Its name, as the kernel knows it (comm).
+  command: [ubyte];
+  /// ID of the file that it runs, or 0.
+  program: uint;
+  number: ubyte;
+  cause: SignalCause;
+  /// The same about who sent it. 0 and absent if that was the kernel.
+  sender: uint;
+  sender_pid: uint;
+  sender_command: [ubyte];
+}
+
+/// A process read or wrote a file. Said once per second for as long as it goes on, and only if
+/// somebody asked for it (ADR 0032).
+struct FileAccess {
+  file: uint;
+  /// 0 if it is not in the city.
+  process: uint;
+  written: bool;
+}
+
 /// What happened since the last frame, as the kernel reported it (ADR 0021). This is not state: it is
 /// said once, and a keyframe never has any. Processes that live too short to be found by looking for
 /// them are only here.
@@ -592,6 +668,12 @@ table Pulses {
   /// How many more there were. There is a limit for each frame.
   lost: uint;
   denials: [AccessDenial];
+  signals: [SignalSent];
+  /// How many more signals there were. They have a limit of their own, so that nobody can hide the
+  /// start of a program behind a flood of them.
+  lost_signals: uint;
+  /// Also limited, but what is missing isn't counted: it will be said again a second later.
+  accesses: [FileAccess];
 }
 
 table Frame {

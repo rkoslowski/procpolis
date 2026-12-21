@@ -1,12 +1,15 @@
 add_library(procpolis_sources
+    src/accesses.cpp
     src/bpf_errors.cpp
     src/audit.cpp
     src/capabilities.cpp
     src/fact_parsers.cpp
+    src/device_facts.cpp
     src/facts.cpp
     src/fs_ops.cpp
     src/fs_source.cpp
     src/group_facts.cpp
+    src/hotplug.cpp
     src/inotify.cpp
     src/kernel_facts.cpp
     src/life_book.cpp
@@ -15,6 +18,7 @@ add_library(procpolis_sources
     src/mounts.cpp
     src/netlink.cpp
     src/network.cpp
+    src/signals.cpp
     src/sockets.cpp
     src/sudoers.cpp
     src/process_parsers.cpp

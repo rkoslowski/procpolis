@@ -77,6 +77,8 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
   rights, without sudo.
 - `just sensor-up syscalls` also counts the system calls of all programs, for the gates of the citadel. Each call then
   takes about 50 nanoseconds longer ([ADR 0022](adr/0022-system-calls.md)).
+- `just sensor-up files` also shows which files are read and written at this moment: they light up. Each read and write of the
+  system then takes a fraction of a microsecond longer ([ADR 0032](adr/0032-signals-and-file-use.md)). `just sensor-up all` does both.
 - After a change of the sensor or the schema, run `just sensor-up` again.
 - `just sensor-down` stops and removes it and its user; `journalctl -u procpolis-sensor` shows its log.
 

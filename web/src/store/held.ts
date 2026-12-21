@@ -60,6 +60,32 @@ export function inputsOf(activity: Activity | undefined, facts: FactStore): Inpu
   });
 }
 
+/** The facts about cameras and capture devices for sound. */
+export const WATCHERS = 'cameras and microphones';
+
+/** The items of WATCHERS that a process has open. */
+const watchersOf = (activity: Activity | undefined): string[] => [
+  ...(activity?.cameras ?? []).map((number) => `video${String(number)}`),
+  ...(activity?.microphones ?? []).map(
+    (number) => `pcmC${String(number >> 8)}D${String(number & 255)}c`,
+  ),
+];
+
+/** The names of the cameras and microphones that a process has open. */
+export const watchedBy = (activity: Activity | undefined, facts: FactStore): string[] =>
+  watchersOf(activity).map((item) => facts.text(WATCHERS, item, 'name') ?? item);
+
+/** Which processes have each camera and microphone open, by its item among the facts. */
+export function watcherHolders(processes: ProcessStore): Map<string, number[]> {
+  const result = new Map<string, number[]>();
+  for (const id of processes.byId.keys()) {
+    for (const item of watchersOf(processes.activity(id))) {
+      result.set(item, [...(result.get(item) ?? []), id]);
+    }
+  }
+  return result;
+}
+
 /**
  * Programs that read every keyboard because they are the desktop: the compositor hands keys to the
  * window in front, logind hands the devices to the session. Only from below /usr, where users can't

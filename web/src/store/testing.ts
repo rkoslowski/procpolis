@@ -1,3 +1,5 @@
+import type { Pulses } from './programs';
+import { SignalCause, type Signal } from './signals';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
@@ -145,6 +147,11 @@ export const process = (id: number, values: Partial<Process> = {}): Process => (
   session: 1000 + id,
   terminal: 0,
   processors: '',
+  policy: 0,
+  nice: 0,
+  realtimePriority: 0,
+  libraries: [],
+  writableCode: 0,
   ...values,
 });
 
@@ -167,6 +174,19 @@ export const activity = (id: number, values: Partial<Activity> = {}): Activity =
   bpfMaps: 0,
   virtualMachines: 0,
   virtualProcessors: 0,
+  gpuTime: 0,
+  gpuMemory: 0,
+  minorFaults: 0,
+  majorFaults: 0,
+  waited: 0,
+  ownMemory: 0,
+  fileMemory: 0,
+  sharedMemory: 0,
+  stack: 0,
+  code: 0,
+  libraryCode: 0,
+  cameras: [],
+  microphones: [],
   ...values,
 });
 
@@ -250,5 +270,30 @@ export const socket = (id: number, values: Partial<Socket> = {}): Socket => ({
   retransmits: 0,
   sent: 0,
   received: 0,
+  ...values,
+});
+
+export const signal = (values: Partial<Signal> = {}): Signal => ({
+  process: 1,
+  pid: 10,
+  command: 'program',
+  program: 0,
+  number: 15,
+  cause: SignalCause.Process,
+  sender: 0,
+  senderPid: 20,
+  senderCommand: 'kill',
+  ...values,
+});
+
+/** Nothing happened, except for this. */
+export const pulses = (values: Partial<Pulses> = {}): Pulses => ({
+  starts: [],
+  exits: [],
+  lost: 0,
+  denials: [],
+  signals: [],
+  lostSignals: 0,
+  accesses: [],
   ...values,
 });

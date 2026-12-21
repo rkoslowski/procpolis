@@ -31,6 +31,12 @@ struct ProcessStat {
     std::uint32_t terminal{};
     /// Where it ran last.
     std::uint32_t processor{};
+    std::uint64_t minor_faults{};
+    std::uint64_t major_faults{};
+    /// How the scheduler treats it: see `policy` in the schema.
+    std::uint8_t policy{};
+    std::int8_t nice{};
+    std::uint8_t realtime_priority{};
 };
 
 /// The name points into `text`.
@@ -50,10 +56,37 @@ struct ProcessStatus {
     /// it.
     std::uint64_t yielded{};
     std::uint64_t preempted{};
+    /// Bytes. In RAM: its own, from files, and shared. As mapped: stack, its code, its libraries'.
+    double own_memory{};
+    double file_memory{};
+    double shared_memory{};
+    double stack{};
+    double code{};
+    double library_code{};
 };
 
 /// Nothing if the IDs or the capabilities are missing: 0 would mean root.
 [[nodiscard]] std::optional<ProcessStatus> parse_process_status(std::string_view text);
+
+/// The second number of /proc/PID/schedstat, in seconds: how long the thread was ready to run but
+/// had to wait for a processor.
+[[nodiscard]] std::optional<double> parse_waited(std::string_view text);
+
+/// What /proc/PID/maps says about code.
+struct ProcessMaps {
+    /// A file with code in it. The path is as the process sees it, and points into the text.
+    struct File {
+        std::string_view path;
+        std::uint64_t inode{};
+
+        bool operator==(const File&) const = default;
+    };
+    /// Each once, in the order of the text.
+    std::vector<File> code;
+    /// Regions that can be written and run.
+    std::uint32_t writable_code{};
+};
+[[nodiscard]] ProcessMaps parse_process_maps(std::string_view text);
 
 /// The path in /proc/PID/cgroup. Empty if there is none. Points into `text`.
 [[nodiscard]] std::string_view parse_cgroup(std::string_view text);
@@ -88,6 +121,13 @@ struct ProcessTraffic {
 /// The 12 in "/dev/input/event12", an input device. Nothing for anything else.
 [[nodiscard]] std::optional<std::uint32_t> parse_input_device(std::string_view target);
 
+/// The 2 in "/dev/video2". Nothing for anything else.
+[[nodiscard]] std::optional<std::uint32_t> parse_camera(std::string_view target);
+
+/// "/dev/snd/pcmC1D0c" as 1 * 256 + 0: a device that sound is recorded from. Nothing for anything
+/// else, also not for one that sound is played on ("pcmC1D0p").
+[[nodiscard]] std::optional<std::uint32_t> parse_microphone(std::string_view target);
+
 /// Whether the target of /proc/PID/fd/* is an eBPF program or map ("anon_inode:bpf-prog").
 [[nodiscard]] bool is_bpf_program(std::string_view target);
 [[nodiscard]] bool is_bpf_map(std::string_view target);
@@ -99,5 +139,24 @@ enum class KvmPart : std::uint8_t { None, Machine, Processor };
 
 /// /proc/PID/fdinfo/N of an eBPF program: its ID and kind. Nothing if one of them is missing.
 [[nodiscard]] std::optional<proto::HeldProgram> parse_bpf_program(std::string_view text);
+
+/// Whether the target of /proc/PID/fd/* is a GPU's device file ("/dev/dri/card1", "renderD128").
+[[nodiscard]] bool is_gpu_device(std::string_view target);
+
+/// What a process has used of a GPU through one client, from /proc/PID/fdinfo/N of a GPU device
+/// (Documentation/gpu/drm-usage-stats.rst). One client can be behind several descriptors.
+struct GpuClient {
+    /// The GPU: its PCI address (drm-pdev), and the client's number there (drm-client-id).
+    std::string device;
+    std::uint64_t id{};
+    /// Seconds its work ran on any of the GPU's engines (drm-engine-<name>), summed.
+    double busy{};
+    /// Bytes of memory its buffers take up in all regions: the GPU's own (vram), and RAM that is
+    /// mapped for the GPU (gtt, system). Buffers that it shares with others count for each.
+    double memory{};
+};
+
+/// Nothing if the text has no drm-client-id.
+[[nodiscard]] std::optional<GpuClient> parse_gpu_client(std::string_view text);
 
 } // namespace procpolis::sources

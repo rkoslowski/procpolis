@@ -362,8 +362,13 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                           .group = pick(9),
                           .session = pick(9),
                           .terminal = pick(9),
-                          .processors = random_text()},
-                 .tracer = pick(9)});
+                          .processors = random_text(),
+                          .policy = static_cast<std::uint8_t>(pick(8)),
+                          .nice = static_cast<std::int8_t>(static_cast<int>(pick(40)) - 20),
+                          .realtime_priority = static_cast<std::uint8_t>(pick(100))},
+                 .tracer = pick(9),
+                 .libraries = {pick(9), pick(99)},
+                 .writable_code = pick(3)});
         }
         for (std::uint32_t i = pick(4); i > 0; --i) {
             proto::ProcessActivity activity{.id = i,
@@ -385,6 +390,19 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                 activity.bpf_maps = pick(9);
                 activity.virtual_machines = pick(3);
                 activity.virtual_processors = pick(17);
+                activity.gpu_time = pick(1000) / 8.0;
+                activity.gpu_memory = pick(1U << 30U);
+                activity.minor_faults = pick(1000);
+                activity.major_faults = pick(10);
+                activity.waited = pick(1000) / 8.0;
+                activity.own_memory = pick(1U << 30U);
+                activity.file_memory = pick(1U << 30U);
+                activity.shared_memory = pick(1U << 30U);
+                activity.stack = pick(1U << 20U);
+                activity.code = pick(1U << 20U);
+                activity.library_code = pick(1U << 20U);
+                activity.cameras = {pick(8)};
+                activity.microphones = {pick(1024)};
             }
             delta.activities.push_back(std::move(activity));
         }
@@ -424,11 +442,25 @@ TEST_CASE("read_frame returns what encode_delta was given") {
                                               .permissive = pick(2) == 0,
                                               .from_program = pick(2) == 0});
         }
+        delta.happened.lost_signals = pick(3);
+        for (std::uint32_t i = pick(3); i > 0; --i) {
+            delta.happened.signals.push_back({.process = pick(9),
+                                              .pid = pick(100000),
+                                              .command = random_text(),
+                                              .program = pick(9),
+                                              .number = pick(65),
+                                              .cause = static_cast<proto::SignalCause>(pick(3)),
+                                              .sender = pick(9),
+                                              .sender_pid = pick(100000),
+                                              .sender_command = random_text()});
+            delta.happened.accesses.push_back(
+                {.file = pick(9), .process = pick(9), .written = pick(2) == 0});
+        }
         for (std::uint32_t i = pick(4); i > 0; --i) {
             const std::size_t length = std::array<std::size_t, 3>{0, 4, 16}.at(pick(3));
             delta.sockets.push_back({.id = pick(1U << 31U),
                                      .inode = rng(),
-                                     .kind = static_cast<proto::SocketKind>(pick(3)),
+                                     .kind = static_cast<proto::SocketKind>(pick(4)),
                                      .state = static_cast<std::uint8_t>(pick(12)),
                                      .local = std::string(length, '\x7f'),
                                      .local_port = static_cast<std::uint16_t>(pick(65536)),

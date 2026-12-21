@@ -3,6 +3,7 @@
 #include <procpolis/common/log.hpp>
 #include <procpolis/ipc/messages.hpp>
 #include <procpolis/sources/facts.hpp>
+#include <procpolis/sources/hotplug.hpp>
 #include <procpolis/sources/journal.hpp>
 #include <procpolis/sources/mounts.hpp>
 #include <procpolis/sources/network.hpp>
@@ -213,9 +214,12 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(facts(sources::group_facts(), kGroupInterval));
         threads.push_back(facts(sources::slow_facts(), kSlowInterval));
         threads.push_back(facts(sources::network_facts(), kVitalInterval));
-        threads.push_back(thread([&] { sources::follow_sockets(kSocketInterval, sink, stop); }));
+        threads.push_back(
+            thread([&] { sources::follow_sockets(system, kSocketInterval, sink, stop); }));
         threads.push_back(thread([&] { sources::follow_system_bus(kSlowInterval, sink, stop); }));
         threads.push_back(thread([&] { sources::follow_journal(sink, stop); }));
+        threads.push_back(
+            thread([&] { sources::follow_devices(system, kSlowInterval, sink, stop); }));
         threads.push_back(thread([&, lives] {
             sources::follow_processes(system, kProcessInterval, lives, sink, stop);
         }));
@@ -223,6 +227,14 @@ void observe(int server, Files files, Reports& reports) {
             threads.push_back(thread([&] { sources::follow_audit(*reports.audit, sink, stop); }));
         } else {
             sink(sources::audit_unwatched());
+        }
+        if (reports.signals) {
+            threads.push_back(
+                thread([&] { sources::follow_signals(*reports.signals, sink, stop); }));
+        }
+        if (reports.accesses) {
+            threads.push_back(
+                thread([&] { sources::follow_accesses(*reports.accesses, system, sink, stop); }));
         }
         if (reports.syscalls) {
             threads.push_back(thread(

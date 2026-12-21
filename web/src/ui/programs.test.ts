@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { ProcessStore } from '../store/processes';
 import { ProgramStore, type ProcessExit } from '../store/programs';
-import { process } from '../store/testing';
+import { process, pulses } from '../store/testing';
 import { describeStarts, formatExit, inspectProgram, startedBy } from './programs';
 
 const exit = (status: number, lasted = 0.25): ProcessExit => ({
@@ -24,7 +24,7 @@ it('says how a process ended', () => {
 it('tells what happened to a program, and who started it', () => {
   const programs = new ProgramStore();
   const start = { program: 7, path: '', parent: 1 };
-  programs.apply({ starts: [start, start], exits: [exit(0), exit(256)], lost: 0, denials: [] }, 1);
+  programs.apply(pulses({ starts: [start, start], exits: [exit(0), exit(256)] }), 1);
   const program = programs.get(7);
   if (program === undefined) {
     throw new Error('no program');
@@ -42,10 +42,7 @@ it('tells what happened to a program, and who started it', () => {
 
 it('says what the list of inhabitants misses', () => {
   const programs = new ProgramStore();
-  programs.apply(
-    { starts: [{ program: 7, path: '', parent: 0 }], exits: [], lost: 4, denials: [] },
-    1,
-  );
+  programs.apply(pulses({ starts: [{ program: 7, path: '', parent: 0 }], lost: 4 }), 1);
   expect(describeStarts(programs, 1)).toBe(
     'Programs started since you opened the city: 1, 4 more not shown',
   );

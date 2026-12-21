@@ -60,8 +60,9 @@ TEST_CASE("the sensor's parse_options") {
     const auto parse = [](std::vector<std::string_view> args) {
         return procpolis::sensor::parse_options(args);
     };
-    const auto options = parse({"--root", "/a", "--root", "/b", "--exclude", "/a/x", "--socket",
-                                "/tmp/s", "--user", "1000", "--view-of", "1", "--syscalls"});
+    const auto options =
+        parse({"--root", "/a", "--root", "/b", "--exclude", "/a/x", "--socket", "/tmp/s", "--user",
+               "1000", "--view-of", "1", "--syscalls", "--accesses"});
     REQUIRE(options.has_value());
     CHECK(options->roots == std::vector<std::filesystem::path>{"/a", "/b"});
     CHECK(options->excludes == std::vector<std::filesystem::path>{"/a/x"});
@@ -69,6 +70,8 @@ TEST_CASE("the sensor's parse_options") {
     CHECK(options->user == 1000);
     CHECK(options->view_of == 1);
     CHECK(options->syscalls);
+    CHECK(options->accesses);
+    CHECK_FALSE(parse({"--root", "/a"})->accesses);
     CHECK_FALSE(parse({"--root", "/a"})->syscalls); // they cost all programs something
 
     CHECK(parse({"--root", "/a"})->socket == "/run/procpolis/sensor.sock");

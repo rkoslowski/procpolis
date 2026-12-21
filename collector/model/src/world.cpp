@@ -109,6 +109,25 @@ void World::apply(Pulses pulses) {
             happened_.denials.push_back(std::move(denial));
         }
     }
+    happened_.lost_signals += pulses.lost_signals;
+    for (proto::Signal& signal : pulses.signals) {
+        if (happened_.signals.size() >= kMaxSignals) {
+            ++happened_.lost_signals;
+            continue;
+        }
+        signal.process = id_of_process(signal.pid);
+        signal.sender = id_of_process(signal.sender_pid);
+        const auto process = process_by_pid_.find(signal.pid);
+        signal.program = process == process_by_pid_.end() ? 0 : id_of_file(process->second.program);
+        happened_.signals.push_back(std::move(signal));
+    }
+    for (const FileAccess& access : pulses.accesses) {
+        const auto file = id_of_file(access.file);
+        if (file != 0 && happened_.accesses.size() < kMaxAccesses) {
+            happened_.accesses.push_back(
+                {.file = file, .process = id_of_process(access.pid), .written = access.written});
+        }
+    }
 }
 
 void World::end(const Process& process) {
@@ -153,6 +172,16 @@ void World::apply(ProcessPass pass) {
                 process.entity.info = std::move(*sighting.info);
                 process.dirty = true;
             }
+        }
+        if (sighting.code) {
+            if (process.libraries != sighting.code->libraries) {
+                process.libraries = std::move(sighting.code->libraries);
+                library_keys_.insert(process.libraries.begin(), process.libraries.end());
+                process.entity.libraries = libraries_of(process);
+                process.dirty = true;
+            }
+            process.dirty |= process.entity.writable_code != sighting.code->writable;
+            process.entity.writable_code = sighting.code->writable;
         }
         if (sighting.activity) {
             process.activity = std::move(*sighting.activity);
@@ -231,6 +260,20 @@ World::Links World::links_of(const Process& process) const {
         }
     }
     return links;
+}
+
+std::vector<std::uint32_t> World::libraries_of(const Process& process) const {
+    std::vector<std::uint32_t> result;
+    result.reserve(process.libraries.size());
+    for (const FileKey& library : process.libraries) {
+        if (const auto file = row_by_key_.find(library); file != row_by_key_.end()) {
+            result.push_back(entities_[file->second].id);
+        }
+    }
+    std::ranges::sort(result);
+    const auto [first, last] = std::ranges::unique(result);
+    result.erase(first, last);
+    return result;
 }
 
 void World::apply(Listing listing) {
@@ -318,6 +361,7 @@ World::Row World::find_or_add(const FileKey& key, const proto::FsMeta& meta) {
     Entity& entity = entities_[row];
     entity.id = id;
     entity.key = key;
+    notice(key);
     entity.meta = meta;
     if (meta.kind == proto::EntityKind::Dir) {
         entity.children = std::make_unique<Children>();
@@ -390,6 +434,7 @@ void World::delete_orphans() {
             deleted_.push_back(entity.id);
         }
         row_by_key_.erase(entity.key);
+        notice(entity.key);
         entity = Entity{};
         free_rows_.push_back(row);
     }
@@ -433,6 +478,9 @@ proto::Snapshot World::snapshot() const {
             entity.parent = links.parent;
             entity.program = links.program;
             entity.tracer = links.tracer;
+            if (libraries_stale_) {
+                entity.libraries = libraries_of(process);
+            }
             if (process.usage) {
                 usage.entries.push_back({.id = entity.id, .usage = *process.usage});
             }
@@ -491,8 +539,18 @@ void World::take_processes(proto::Delta& delta) {
     if (std::exchange(usage_changed_, false)) {
         delta.usage.emplace(proto::UsagePass{.read_ns = usage_ns_.value_or(0), .entries = {}});
     }
+    const bool libraries_stale = std::exchange(libraries_stale_, false);
+    if (libraries_stale) {
+        library_keys_.clear(); // those of processes that have ended go
+    }
     for (auto& [pid, process] : process_by_pid_) {
         proto::ProcessEntity& entity = process.entity;
+        if (libraries_stale) {
+            library_keys_.insert(process.libraries.begin(), process.libraries.end());
+            auto libraries = libraries_of(process);
+            process.dirty |= libraries != entity.libraries;
+            entity.libraries = std::move(libraries);
+        }
         // The links can change although the process didn't, because a file or its parent did.
         const Links links = links_of(process);
         if (process.dirty || links.parent != entity.parent || links.program != entity.program ||
