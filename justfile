@@ -87,7 +87,7 @@ sensor-up extra="": _on-host (build "release" "procpolis-sensor")
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p recordings
-    files="{{ roots }} --exclude '{{ justfile_directory() }}/recordings' {{ if extra =~ "syscalls|all" { "--syscalls" } else { "" } }} {{ if extra =~ "files|all" { "--accesses" } else { "" } }}"
+    files="{{ roots }} --exclude '{{ justfile_directory() }}/recordings' {{ if extra =~ "^(syscalls|all)$" { "--syscalls" } else { "" } }} {{ if extra =~ "^(files|all)$" { "--accesses" } else { "" } }}"
     settings=$(mktemp)
     trap 'rm "$settings"' EXIT
     # systemd replaces %-signs in there.

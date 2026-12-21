@@ -123,6 +123,12 @@ TEST_CASE("The kernel tells whom it ends because memory ran out") {
     if (!std::filesystem::create_directory(group, error)) {
         SKIP("no control groups here");
     }
+    if (!std::filesystem::exists(group / "memory.max")) {
+        // In a container, where this process is in the group at the top, the line above does
+        // nothing.
+        std::filesystem::remove(group, error);
+        SKIP("no limits for memory here");
+    }
     std::ofstream{group / "memory.max"} << "20M" << std::flush;
     std::ofstream{group / "memory.swap.max"} << "0" << std::flush;
     const auto child = start([&] {

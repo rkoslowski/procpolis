@@ -6,7 +6,7 @@
 
 ## Context
 
-Three questions about a process have no answer in `/proc`: who told it to end, whether the kernel ended it because memory ran
+Three questions about a process have no answer in `/proc`: who sends it signals, whether the kernel ended it because memory ran
 out, and which file it reads at this moment. `/proc/PID/status` shows signals that are waiting, never who sent them. An OOM
 kill looks like any other SIGKILL. `/proc/PID/fd` shows what is open, and `/proc/PID/io` how much is read, but not from what.
 
@@ -45,6 +45,8 @@ differently than `stat()`. A path in a container leads to another inode or nowhe
 
 ## Consequences
 
+- The city shows the last signals of processes that are there. When one ends, they are forgotten, so who ended it is seen only
+  for a moment.
 - Recordings then also contain who read which file, second by second. The redaction tool of M6 must know that.
 - Memory-mapped files, such as libraries, are read without a call. They don't light up; the inspector lists them for each process.
 - `security_file_permission` is a function inside the kernel and no promise. If a kernel doesn't have it, the sensor says so and
