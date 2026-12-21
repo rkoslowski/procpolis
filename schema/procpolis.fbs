@@ -535,6 +535,8 @@ enum SocketKind : ubyte {
   Udp,
   /// Between programs of this computer, through the kernel (AF_UNIX).
   Unix,
+  /// To the kernel itself (AF_NETLINK). `path` says what about: "route", "audit", ...
+  Netlink,
 }
 
 /// One end of a connection, or a door that waits for them (ADR 0025). One that the client knows is

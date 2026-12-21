@@ -131,7 +131,7 @@ function run(token: string, status: StatusLine): void {
     if (process !== undefined) {
       return {
         title: processName(process),
-        facts: inspectProcess(process, processes, facts, sockets),
+        facts: inspectProcess(process, processes, facts, sockets, performance.now() / 1000),
         nearby: () => relatives(process, processes, store, facts),
       };
     }
@@ -502,7 +502,7 @@ function run(token: string, status: StatusLine): void {
         }
         processes.apply(message.processes, message.usage, message.processEnds, message.activities);
         if (message.sockets.length > 0 || message.socketEnds !== null) {
-          sockets.apply(message.sockets, message.socketEnds);
+          sockets.apply(message.sockets, message.socketEnds, performance.now() / 1000);
           placesChanged = true;
         }
         if (inKeyframe || coverage.scanning) {

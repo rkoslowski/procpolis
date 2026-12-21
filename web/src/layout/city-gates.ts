@@ -93,6 +93,30 @@ function gateFacts(desk: Desk): { byGate: Map<string, GroupedFact[]>; main: stri
   return { byGate, main };
 }
 
+const WIFI = 'Wi-Fi';
+/** From here on, a radio signal is good, usable, or likely to break off. In dBm. */
+const STRONG = -60;
+const FAINT = -80;
+
+const isFaint = (desk: Desk, item: string): boolean =>
+  (desk.store.number(WIFI, item, 'signal in dBm') ?? 0) < FAINT;
+
+/** The radio network behind a gate, if it has one. */
+function describeWifi(desk: Desk, item: string): { summary: string; about: string } {
+  const network = desk.store.text(WIFI, item, 'network');
+  const signal = desk.store.number(WIFI, item, 'signal in dBm');
+  if (network === null) {
+    return { summary: '', about: '' };
+  }
+  const strength =
+    signal === null ? '' : signal >= STRONG ? 'strong' : signal >= FAINT ? 'fair' : 'faint';
+  return {
+    summary: strength === '' ? `“${network}”` : `“${network}”, ${strength} signal`,
+    about:
+      ' The signal is in dBm: 0 would be a thousandth of a watt, and every 10 less is a tenth of it. -50 is strong, below -80 the connection breaks off.',
+  };
+}
+
 function interfaces(desk: Desk): { gates: Building[]; total: number } {
   const { store } = desk;
   const { byGate, main } = gateFacts(desk);
@@ -107,8 +131,10 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
     total += kind === 'loopback' ? 0 : both;
     // "unknown": the driver doesn't say, as for the loopback and VPNs. A switched-off one is "down".
     const isUp = state === 'up' || state === 'unknown';
-    const shade: Shade = errors > 0 ? 'weak' : isUp ? 'good' : 'quiet';
+    const shade: Shade = errors > 0 || isFaint(desk, item) ? 'weak' : isUp ? 'good' : 'quiet';
     const isMain = item === main;
+    const wifi = describeWifi(desk, item);
+    const isFiltered = store.text('interfaces', item, 'eBPF packet filter (XDP)') !== null;
     return building({
       id: `interfaces/${item}`,
       name: item,
@@ -116,6 +142,7 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
       shade,
       summary: [
         isMain ? 'main gate' : '',
+        wifi.summary,
         isUp ? traffic(received, sent) : state,
         errors > 0 ? 'errors' : '',
       ]
@@ -125,8 +152,16 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
         `${ABOUT_KIND[kind] ?? `An interface of the kind “${kind}”.`} The taller, the more traffic.` +
         (isMain
           ? ' The main gate: packets for everywhere else leave here (the default route).'
-          : ''),
-      facts: [...desk.take('interfaces', item), ...(byGate.get(item) ?? [])],
+          : '') +
+        (isFiltered
+          ? ' An eBPF program looks at every packet here before the rest of the kernel does (XDP), and can drop it or send it elsewhere.'
+          : '') +
+        wifi.about,
+      facts: [
+        ...desk.take('interfaces', item),
+        ...desk.take(WIFI, item),
+        ...(byGate.get(item) ?? []),
+      ],
     });
   });
   return { gates, total };

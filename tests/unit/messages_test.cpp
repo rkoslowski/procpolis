@@ -446,7 +446,7 @@ TEST_CASE("read_frame returns what encode_delta was given") {
             const std::size_t length = std::array<std::size_t, 3>{0, 4, 16}.at(pick(3));
             delta.sockets.push_back({.id = pick(1U << 31U),
                                      .inode = rng(),
-                                     .kind = static_cast<proto::SocketKind>(pick(3)),
+                                     .kind = static_cast<proto::SocketKind>(pick(4)),
                                      .state = static_cast<std::uint8_t>(pick(12)),
                                      .local = std::string(length, '\x7f'),
                                      .local_port = static_cast<std::uint16_t>(pick(65536)),

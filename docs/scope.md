@@ -5,8 +5,8 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Group | Rows | Meaning |
 | --- | --- | --- |
-| Done | 176 | Works end to end |
-| Open | 8 | In one of the tracks R4 to R7, before M6 |
+| Done | 180 | Works end to end |
+| Open | 4 | In one of the tracks R4 to R7, before M6 |
 | Out | 46 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
@@ -37,7 +37,7 @@ extended attributes, SELinux denials and the audit log.
 | R4 | The workshop and the storage stack: devices, GPU, disks | 0 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues, lit windows | 1 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 3 |
-| R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 4 |
+| R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 0 |
 
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
 `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
@@ -215,7 +215,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Secret service | Out |  |  | Privacy, little value |
 | Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and one building per kind in the citadel with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
 
-## Networking (done 9, open 4, out 8)
+## Networking (done 13, open 0, out 8)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -228,18 +228,18 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Exposure | M5 | Look | yes | Any address, the loopback, or one address |
 | Connection health | M5 ride | Detail | yes | `tcp_info`: round trip, packets sent again, bytes, in the inspector |
 | Interface traffic | M5 ride | Look | yes | The height of a gate; errors make it red |
-| Per-process traffic live | R7 | Look |  | The bytes of each TCP connection (`tcp_info`), summed per process; no eBPF, UDP not counted |
+| Per-process traffic live | R7 | Look | yes | Detail: bytes per second over TCP, summed over the connections of a process (`tcp_info`, no eBPF). UDP isn't counted |
 | Packet flow | Out |  |  | Root or eBPF, heavy; moving roads in M6 come from the traffic per connection (ADR 0028) |
 | DNS lookups | Out |  |  | Root, and it is a browsing history in every recording (ADR 0028) |
 | GeoIP | Out |  |  | A licensed database, and not about this system (ADR 0028) |
 | Reverse DNS / ASN | Out |  |  | Asks outside services about every address (ADR 0028) |
 | Connection tracking | Out |  |  | Needs `CAP_NET_ADMIN` (ADR 0028) |
 | Firewall hits | Out |  |  | Needs `CAP_NET_ADMIN`; the settings of the firewall come from firewalld (Security) (ADR 0028) |
-| Wi-Fi and Bluetooth | R7 | Look |  | Wi-Fi only: name and signal on its gate (nl80211); Bluetooth stays out (ADR 0028) |
+| Wi-Fi and Bluetooth | R7 | Look | yes | Detail on the Wi-Fi gate: network name, frequency, signal and speed (nl80211, only if there is a radio); weak when the signal is faint. No Bluetooth |
 | VPN tunnels | Out |  |  | Peers need `CAP_NET_ADMIN`; the tunnel is already a gate (ADR 0028) |
 | Traffic control | Out |  |  | Default `fq_codel` everywhere; nothing to see |
-| XDP and TC programs | R7 | Detail |  | On the gate: an eBPF program filters packets here (attributes of the interface) |
-| Netlink sockets | R7 | Detail |  | On the process: it talks to the kernel over netlink |
+| XDP and TC programs | R7 | Detail | yes | Detail on the gate: an XDP program filters packets here, and where it runs (rtnetlink). TC programs need `CAP_NET_ADMIN` |
+| Netlink sockets | R7 | Detail | yes | Detail on the process: what it talks to the kernel about (`/proc/net/netlink`, matched by the inodes of its sockets) |
 
 ## Inter-process communication (done 7, open 0, out 7)
 

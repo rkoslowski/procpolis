@@ -65,12 +65,22 @@ common::Result<Netlink> Netlink::open(int protocol) {
 }
 
 common::Result<std::vector<std::byte>> Netlink::dump(std::uint16_t type,
-                                                     std::span<const std::byte> request_header) {
+                                                     std::span<const std::byte> header) {
+    return request(type, NLM_F_DUMP, header);
+}
+
+common::Result<std::vector<std::byte>> Netlink::ask(std::uint16_t type,
+                                                    std::span<const std::byte> header) {
+    return request(type, NLM_F_ACK, header); // the ACK says that nothing more will come
+}
+
+common::Result<std::vector<std::byte>> Netlink::request(std::uint16_t type, std::uint16_t flags,
+                                                        std::span<const std::byte> request_header) {
     const std::uint32_t sequence = ++sequence_;
     std::vector<std::byte> request(sizeof(nlmsghdr) + aligned(request_header.size()));
     const nlmsghdr head{.nlmsg_len = static_cast<std::uint32_t>(request.size()),
                         .nlmsg_type = type,
-                        .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP,
+                        .nlmsg_flags = static_cast<std::uint16_t>(NLM_F_REQUEST | flags),
                         .nlmsg_seq = sequence,
                         .nlmsg_pid = 0};
     std::ranges::copy(bytes_of(head), request.begin());
@@ -109,6 +119,9 @@ common::Result<std::vector<std::byte>> Netlink::dump(std::uint16_t type,
             }
             if (header->nlmsg_type == NLMSG_ERROR) {
                 const auto error = read_struct<nlmsgerr>(message.subspan(sizeof(nlmsghdr)));
+                if (error && error->error == 0 && flags == NLM_F_ACK) {
+                    return answer;
+                }
                 return std::unexpected{
                     std::error_code{error ? -error->error : EBADMSG, std::system_category()}};
             }

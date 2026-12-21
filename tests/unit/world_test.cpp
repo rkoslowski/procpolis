@@ -865,7 +865,7 @@ TEST_CASE("World knows which sockets are open, from the start and from a keyfram
             const std::uint64_t inode = 1 + pick(10);
             if (truth.erase(inode) == 0 || pick(3) == 0) {
                 truth[inode] = {.inode = inode,
-                                .kind = static_cast<proto::SocketKind>(pick(3)),
+                                .kind = static_cast<proto::SocketKind>(pick(4)),
                                 .state = static_cast<std::uint8_t>(pick(12)),
                                 .sent = pick(3)};
             }

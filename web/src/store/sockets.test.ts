@@ -6,10 +6,12 @@ import {
   displaysOf,
   holders,
   isDoor,
+  netlinkTopics,
   pipePartners,
   reachOf,
   SocketKind,
   SocketStore,
+  trafficOf,
 } from './sockets';
 import { activity, process, socket } from './testing';
 
@@ -44,6 +46,35 @@ describe('sockets', () => {
     store.apply([socket(2, { state: 7 })], Uint32Array.of(1));
     expect([...store.byId.keys()]).toEqual([2]);
     expect(store.byId.get(2)?.state).toBe(7);
+  });
+
+  it('knows how fast a process sends and receives', () => {
+    const store = new SocketStore();
+    const mine = activity(1, { sockets: [1n, 2n, 3n] });
+    const tcp = (id: number, sent: number, received: number) =>
+      socket(id, { inode: BigInt(id), state: 1, sent, received });
+    // The first sight says nothing about speed: the bytes may be hours old.
+    store.apply([tcp(1, 1000, 0), tcp(2, 0, 0), tcp(4, 0, 0)], null, 10);
+    expect(trafficOf(mine, store, 10)).toMatchObject({ sent: 0, received: 0, sentInAll: 1000 });
+    // 1 changed after a long silence: since the last look, 2 seconds ago. 4 isn't ours.
+    store.apply([tcp(1, 3000, 400), tcp(4, 9000, 9000)], null, 60);
+    expect(trafficOf(mine, store, 60)).toMatchObject({ sent: 1000, received: 200 });
+    store.apply([tcp(1, 4000, 400), tcp(2, 500, 0)], null, 61);
+    expect(trafficOf(mine, store, 61)).toMatchObject({ sent: 1250, received: 0 });
+    // Silent again, and closed.
+    expect(trafficOf(mine, store, 70)).toMatchObject({ sent: 0, received: 0, sentInAll: 4500 });
+    store.apply([], Uint32Array.of(1, 2), 71);
+    expect(trafficOf(mine, store, 71)).toBeNull();
+    expect(trafficOf(undefined, store, 71)).toBeNull();
+  });
+
+  it('names what a process talks to the kernel about', () => {
+    const store = new SocketStore();
+    const netlink = (id: number, path: string) =>
+      socket(id, { kind: SocketKind.Netlink, inode: BigInt(id), path });
+    store.apply([netlink(1, 'route'), netlink(2, 'audit'), netlink(3, 'route')], null);
+    expect(netlinkTopics(activity(1, { sockets: [1n, 3n] }), store)).toEqual(['route']);
+    expect(netlinkTopics(activity(1), store)).toEqual([]);
   });
 
   it('finds who holds a socket or a pipe', () => {

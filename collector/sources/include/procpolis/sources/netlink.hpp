@@ -66,7 +66,14 @@ public:
     [[nodiscard]] common::Result<std::vector<std::byte>> dump(std::uint16_t type,
                                                               std::span<const std::byte> header);
 
+    /// Asks one question that isn't about everything, and returns the answer.
+    [[nodiscard]] common::Result<std::vector<std::byte>> ask(std::uint16_t type,
+                                                             std::span<const std::byte> header);
+
 private:
+    [[nodiscard]] common::Result<std::vector<std::byte>>
+    request(std::uint16_t type, std::uint16_t flags, std::span<const std::byte> header);
+
     explicit Netlink(common::UniqueFd socket) : socket_{std::move(socket)} {}
 
     common::UniqueFd socket_;

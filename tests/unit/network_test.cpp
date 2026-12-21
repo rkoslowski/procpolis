@@ -3,14 +3,17 @@
 
 #include <arpa/inet.h>
 #include <linux/fib_rules.h>
+#include <linux/genetlink.h>
 #include <linux/if.h>
 #include <linux/if_addr.h>
 #include <linux/if_link.h>
 #include <linux/neighbour.h>
 #include <linux/netlink.h>
+#include <linux/nl80211.h>
 #include <linux/rtnetlink.h>
 #include <sys/socket.h>
 
+#include "must.hpp"
 #include "netlink_answer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -33,6 +36,7 @@ namespace {
 
 using test::attribute;
 using test::Bytes;
+using test::must;
 using test::raw;
 using test::text;
 
@@ -84,6 +88,71 @@ Answer two_links() {
 }
 
 } // namespace
+
+TEST_CASE("An interface says whether an eBPF program filters its packets") {
+    const auto told = [](std::uint8_t mode) {
+        Answer answer;
+        auto xdp = attribute(IFLA_XDP_ATTACHED, raw(mode));
+        const auto program = attribute(IFLA_XDP_PROG_ID, raw(std::uint32_t{12}));
+        xdp.insert(xdp.end(), program.begin(), program.end());
+        answer.add(RTM_NEWLINK, ifinfomsg{},
+                   {attribute(IFLA_IFNAME, text("eth0")), attribute(IFLA_XDP, xdp)});
+        FactList facts;
+        sources::parse_links(answer.bytes(), [](std::string_view) { return std::string{}; }, facts);
+        return table(std::move(facts))["eth0"]["eBPF packet filter (XDP)"];
+    };
+    CHECK(told(XDP_ATTACHED_NONE).empty());
+    CHECK(told(XDP_ATTACHED_DRV) == "program 12, in the driver");
+    CHECK(told(XDP_ATTACHED_SKB) == "program 12, in the kernel");
+}
+
+TEST_CASE("Wi-Fi: the network, and how well it is heard") {
+    const genlmsghdr header{};
+    Answer interfaces;
+    interfaces.add(30, header,
+                   {attribute(NL80211_ATTR_IFINDEX, raw(std::uint32_t{3})),
+                    attribute(NL80211_ATTR_IFNAME, text("wlan0")),
+                    attribute(NL80211_ATTR_SSID, Bytes{std::byte{'c'}, std::byte{0xff}}),
+                    attribute(NL80211_ATTR_WIPHY_FREQ, raw(std::uint32_t{5180}))});
+    interfaces.add(30, header, {attribute(NL80211_ATTR_IFNAME, text("no index"))});
+    const auto found = sources::parse_wifi_interfaces(interfaces.bytes());
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].index == 3);
+    CHECK(found[0].name == "wlan0");
+    CHECK(found[0].network == "c\xff");
+    CHECK(found[0].frequency == 5180);
+
+    auto station = attribute(NL80211_STA_INFO_SIGNAL, raw(std::int8_t{-61}));
+    const auto rate = attribute(NL80211_STA_INFO_TX_BITRATE,
+                                attribute(NL80211_RATE_INFO_BITRATE32, raw(std::uint32_t{5764})));
+    station.insert(station.end(), rate.begin(), rate.end());
+    Answer stations;
+    stations.add(30, header, {attribute(NL80211_ATTR_STA_INFO, station)});
+    const auto link = sources::parse_wifi_stations(stations.bytes());
+    CHECK(link.signal == -61);
+    CHECK(link.speed == 576.4);
+    CHECK_FALSE(sources::parse_wifi_stations({}).signal.has_value());
+
+    Answer family;
+    family.add(16, header, {attribute(CTRL_ATTR_FAMILY_ID, raw(std::uint16_t{30}))});
+    CHECK(sources::parse_family(family.bytes()) == 30);
+    CHECK_FALSE(sources::parse_family(stations.bytes()).has_value());
+}
+
+TEST_CASE("A question that isn't about everything gets one answer") {
+    auto socket = must(sources::Netlink::open(NETLINK_GENERIC));
+    struct {
+        genlmsghdr header{.cmd = CTRL_CMD_GETFAMILY, .version = 1, .reserved = 0};
+        nlattr attribute{.nla_len = sizeof(nlattr) + 8, .nla_type = CTRL_ATTR_FAMILY_NAME};
+        std::array<char, 8> name{"nlctrl"};
+    } question;
+    // The family of families, which every kernel has.
+    const auto answer = must(socket.ask(GENL_ID_CTRL, sources::bytes_of(question)));
+    CHECK(sources::parse_family(answer) == GENL_ID_CTRL);
+    // And an error is an error: nobody has this name.
+    question.name = {"nobody"};
+    CHECK_FALSE(socket.ask(GENL_ID_CTRL, sources::bytes_of(question)).has_value());
+}
 
 TEST_CASE("Interfaces: kind, state, size of packets and traffic") {
     const auto answer = two_links();

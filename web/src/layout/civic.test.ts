@@ -48,6 +48,8 @@ const times = (user: number, idle: number) => ({
 /** A small system with something for every quarter. */
 const SYSTEM: readonly FactGroup[] = [
   facts('cpu', { '': { ...times(1, 1), interrupts: 5 }, cpu0: times(1, 1), cpu1: times(1, 1) }),
+  facts('interfaces', { wlan0: { kind: 'Wi-Fi', state: 'up', received: 1, sent: 1 } }),
+  facts('Wi-Fi', { wlan0: { network: 'Home', 'signal in dBm': -55 } }),
   facts('cameras and microphones', { video1: { kind: 'camera', name: 'Cam' } }),
   facts('firmware updates', { 'Some SSD': { version: '1', update: '2' } }),
   facts('run queues', { cpu0: { 'waited for it': 5 }, cpu1: { 'waited for it': 6 } }),

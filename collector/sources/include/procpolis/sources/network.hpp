@@ -5,11 +5,14 @@
 #include <procpolis/sources/system_root.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // The network of this computer, as facts (ADR 0024): interfaces, addresses, routes, rules and
 // neighbors. The parsers take what rtnetlink answered, so tests and the fuzzer can feed them
@@ -36,6 +39,32 @@ void parse_rules(std::span<const std::byte> rules, FactList& facts);
 /// Group "neighbors": computers on the same network that this one has talked to.
 void parse_neighbors(std::span<const std::byte> neighbors, const InterfaceNames& names,
                      FactList& facts);
+
+/// An interface with a radio, from the answer to NL80211_CMD_GET_INTERFACE.
+struct WiFiInterface {
+    std::uint32_t index{};
+    std::string name;
+    /// Raw bytes. Empty if it isn't connected.
+    std::string network;
+    /// In MHz.
+    std::optional<std::uint32_t> frequency;
+};
+[[nodiscard]] std::vector<WiFiInterface> parse_wifi_interfaces(std::span<const std::byte> answer);
+
+/// How well it hears its access point, from the answer to NL80211_CMD_GET_STATION.
+struct WiFiLink {
+    /// In dBm: -50 is strong, -80 weak.
+    std::optional<std::int8_t> signal;
+    /// Of what it sends, in Mbit/s.
+    std::optional<double> speed;
+};
+[[nodiscard]] WiFiLink parse_wifi_stations(std::span<const std::byte> answer);
+
+/// The number of a part of the kernel, from the answer to CTRL_CMD_GETFAMILY.
+[[nodiscard]] std::optional<std::uint16_t> parse_family(std::span<const std::byte> answer);
+
+/// Group "Wi-Fi": network, frequency, signal and speed, by interface.
+void read_wifi(const SystemRoot& root, FactList& facts);
 
 /// Readers for follow_facts(). Unlike the others, they ask the kernel, not files under the root
 /// (only the kind of an interface comes from sys/class/net), so tests can't point them at fixtures.
