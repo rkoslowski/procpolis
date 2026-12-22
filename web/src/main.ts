@@ -268,7 +268,7 @@ function run(token: string, status: StatusLine): void {
     legend.open(lens);
     showMatches();
   };
-  lensChoice.add(new Option('File size'));
+  lensChoice.add(new Option('Kind of file'));
   for (const { label } of [...lenses, ...MOUNT_LENSES]) {
     lensChoice.add(new Option(label));
   }

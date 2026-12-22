@@ -47,3 +47,21 @@ only `scene/` learns about Berlin. Which building a file gets is decided in `lay
 - A new kind of building is a function that builds geometry, in two levels.
 - A lens still recolors everything, so its colors have to win over the materials.
 - Until a quarter has its landmark, it stays plain blocks next to a finished city of files.
+- A folder's grid has room for the next power of two, so up to half of it is free. That ground is now a park, with trees nearby. It
+  means "room for more files here" and nothing else.
+- `web/bench.html` shows a made-up city of any size without a server, for measuring. It is not part of the built app.
+
+## Measured
+
+On 2026-12-23, with an integrated Radeon 780M, 1600 × 857 pixels, made-up cities:
+
+| Files | View | Frames per second | Triangles in models |
+| --- | --- | --- | --- |
+| 60,000 | in a street | 60 | 1.2 million |
+| 300,000 | the whole city | 60 | none |
+| 1,000,000 | the whole city | 55 | none |
+| 1,000,000 | over a district | 43 | 1.3 million |
+
+60 is the most the browser draws. A real system with 405,000 files and folders ran at 59. The models cost the same in every city, so
+the rest at a million files probably comes from the boxes: all of them go to the graphics card, also those outside the picture.
+Sorting them into tiles should help, and waits until somebody has such a city.

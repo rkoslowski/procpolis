@@ -31,6 +31,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Row | Looks like |
 | --- | --- |
 | Directory tree | Districts are plates, subfolders plates on plates; a big folder is a wide plaza |
+| Free places in a folder | Park with trees: room for more files here. The grid of a folder grows by doubling, so up to half of it is free |
 | File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
 | File types | Shape: a directory is a plaza, a file a building, a symlink a signpost pointing at its target, a FIFO or socket a small kiosk |
 | Content type | Shape of the building, see the table below |
