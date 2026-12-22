@@ -26,6 +26,13 @@ export interface Model {
   readonly build: (b: Builder, r: Random) => void;
 }
 
+/** A model of a quarter with a landmark. Its size is in the plan of the quarter. */
+export interface LandmarkBuild {
+  readonly build: (b: Builder, r: Random) => void;
+  /** By default, the surfaces of the house material. */
+  readonly made?: 'glass' | 'steam';
+}
+
 export const P = {
   white: paint(Surface.Paint, '#e9e6dd'),
   trim: paint(Surface.Plaster, '#ece4d0'),

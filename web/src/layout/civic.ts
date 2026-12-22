@@ -106,8 +106,8 @@ const LARGE_WATTS = 65;
 
 const GPUS = 'gpus';
 
-/** The GPUs: one tower each, filled as far as it is busy, where the driver tells (amdgpu). */
-function gpuTowers(desk: Desk, processes: ProcessStore): Building[] {
+/** The GPUs: a cinema each, lit as far as it is busy, where the driver tells (amdgpu). */
+function cinemas(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const cards = store.items(GPUS);
   // shortcut: a process's GPU use is summed over all GPUs, so users are shown only when there is
@@ -146,16 +146,16 @@ function gpuTowers(desk: Desk, processes: ProcessStore): Building[] {
       summary,
       about: [
         device === null
-          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB.`
+          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it is not a cinema, only a screen in the open.`
           : 'A GPU: it draws the screen and runs work that programs hand it. Its PCI device is in the workshop.',
         asleep
           ? 'It sleeps to save power, and wakes when a program needs it. The collector does not wake it to ask.'
           : share === null
             ? ''
-            : 'Filled as far as it is busy.',
+            : 'The front of the cinema is lit as far as it is busy.',
         memory === null
           ? ''
-          : 'Its memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
+          : 'The posters next to it show how much of its memory is in use. That memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
         users.length > 0 && device !== null ? 'The programs below hold memory on it.' : '',
       ]
         .filter((part) => part !== '')
@@ -200,7 +200,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, filled as far as it is busy. Two that share a core stand side by side. The programs below ran here last.',
+        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The programs below ran here last.',
       facts,
       people: lastOn.get(item) ?? [],
     });
@@ -215,7 +215,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
       shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
       summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
       about:
-        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The more wait, the more coal wagons stand here. The time they wait is counted for each of them, so it can be more than 100%.',
       facts: desk.take('run queues', item),
     });
   });
@@ -246,7 +246,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     shade: clamp(load / Math.max(1, threads.length)),
     summary: load.toFixed(2),
     about:
-      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait.',
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. The three bars are the last minute, the last 5 and the last 15; one that is full and red means more than there are processors.',
     facts: loadFacts,
   });
   const control = [
@@ -277,8 +277,8 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     sections: [
       { name: 'Processors', buildings: processors },
       { name: 'Queues', buildings: queues },
-      { name: 'GPU', buildings: gpuTowers(desk, processes), weight: 2 },
-      { name: 'Control room', buildings: control, weight: 5 },
+      { name: 'Cinema', buildings: cinemas(desk, processes) },
+      { name: 'Control room', buildings: control },
     ],
   };
 }

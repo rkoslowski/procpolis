@@ -450,9 +450,40 @@ export class Builder {
     }
   }
 
-  /** A turned body: columns, domes, chimneys, spires. The profile (radius, height) goes upward. */
-  lathe([x, z]: P2, profile: readonly P2[], segments: number, m: Paint, turn = 0): void {
-    const n = this.detailed ? segments : Math.min(segments, 6);
+  /** A beam with four sides between any two points: braces, struts and slanted strokes. */
+  strut(from: P3, to: P3, thick: number, m: Paint): void {
+    if (!this.detailed && thick < SMALL) {
+      return;
+    }
+    const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
+    const along = b.clone().sub(a).normalize();
+    const up = new THREE.Vector3(...(Math.abs(along.y) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const u = new THREE.Vector3().crossVectors(along, up).setLength(thick / 2);
+    const v = new THREE.Vector3().crossVectors(u, along).setLength(thick / 2);
+    const corner = (at: THREE.Vector3, k: number): P3 => {
+      const p = at.clone();
+      p.addScaledVector(u, k === 0 || k === 3 ? 1 : -1).addScaledVector(v, k < 2 ? 1 : -1);
+      return [p.x, p.y, p.z];
+    };
+    for (let k = 0; k < 4; k++) {
+      const next = (k + 1) % 4;
+      this.quad([corner(a, k), corner(a, next), corner(b, next), corner(b, k)], m);
+    }
+  }
+
+  /**
+   * A turned body: columns, domes, chimneys, spires. The profile (radius, height) goes upward, or down to
+   * be seen from inside. The simple level has `coarse` sides at most.
+   */
+  lathe(
+    [x, z]: P2,
+    profile: readonly P2[],
+    segments: number,
+    m: Paint,
+    turn = 0,
+    coarse = 6,
+  ): void {
+    const n = this.detailed ? segments : Math.min(segments, coarse);
     const smooth = n > 8;
     for (const [[ra, ya], [rb, yb]] of pairs(profile)) {
       const slope = Math.hypot(rb - ra, yb - ya) || 1;

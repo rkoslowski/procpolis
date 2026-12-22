@@ -17,7 +17,8 @@ import { columns, dir, facts, file, type Item } from './store/testing';
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
-// /bench.html?view=reichstag shows the kernel of a made-up system that has some problems.
+// /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
+// processors (&threads=16) and graphics cards (&gpus=1). &calm leaves out the problems.
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
@@ -69,6 +70,35 @@ function madeUpKernel(calm: boolean): FactStore {
   const store = new FactStore();
   const items = <T>(count: number, name: string, value: (i: number) => T): Record<string, T> =>
     Object.fromEntries(Array.from({ length: count }, (_, i) => [name + String(i), value(i)]));
+  // A second of work for processors with two threads per core, at every load from none to full.
+  const threads = Number(query.get('threads') ?? 16);
+  const name = (i: number): string => `cpu${String(i)}`;
+  const each = <T>(value: (i: number) => T) =>
+    Object.fromEntries(Array.from({ length: threads }, (_, i) => [name(i), value(i)]));
+  const work = (reading: number) => [
+    facts(
+      'cpu',
+      {
+        '': { user: 0, idle: 0 },
+        ...each((i) => {
+          const user = calm ? 0.01 : i / Math.max(1, threads - 1);
+          const none = { nice: 0, system: 0, iowait: 0, irq: 0, softirq: 0, steal: 0 };
+          return { ...none, user: reading * user, idle: reading * (1 - user), frequency: 3e9 };
+        }),
+      },
+      BigInt(reading) * 1_000_000_000n,
+    ),
+    facts(
+      'run queues',
+      each((i) => ({ 'waited for it': reading * bad(i % 5 === 4 ? 6 : (i % 3) * 0.2, 0) })),
+      BigInt(reading) * 1_000_000_000n,
+    ),
+    facts(
+      'energy',
+      { 'package-0': { energy: reading * bad(38, 4) }, 'package-0 core': { energy: reading * 9 } },
+      BigInt(reading) * 1_000_000_000n,
+    ),
+  ];
   const calls = (reading: number) =>
     Object.fromEntries(
       ['files', 'data', 'waiting', 'memory', 'processes', 'signals', 'network', 'rights', 'time']
@@ -120,9 +150,32 @@ function madeUpKernel(calm: boolean): FactStore {
       '': { watched: 1 },
       ...items(9, 'TYPE_', (i) => ({ records: 3 ** i })),
     }),
+    facts(
+      'processors',
+      each((i) => ({ core: Math.floor(i / 2), package: 0 })),
+    ),
+    facts('load', {
+      '': { 'load 1 min': bad(21, 0.4), 'load 5 min': bad(9, 0.5), 'load 15 min': bad(4, 0.3) },
+    }),
+    facts('pressure', {
+      cpu: { 'some avg10': bad(62, 0) },
+      memory: { 'some avg10': bad(9, 0) },
+      io: { 'some avg10': bad(31, 1) },
+      irq: { 'full avg10': 0.4 },
+    }),
+    facts('gpus', {
+      ...items(Number(query.get('gpus') ?? 1), 'card', (i) => ({
+        device: `0000:c${String(i)}:00.0`,
+        driver: 'amdgpu',
+        busy: bad(60, 0) / (i + 1),
+        memory: 2 ** 30,
+        'memory used': 0.7 * 2 ** 30,
+      })),
+    }),
     facts('system calls', calls(0), 0n),
+    ...work(0),
   ]);
-  store.apply([facts('system calls', calls(1), 1_000_000_000n)]);
+  store.apply([facts('system calls', calls(1), 1_000_000_000n), ...work(1)]);
   return store;
 }
 
@@ -171,7 +224,7 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
-if (view === 'reichstag') {
+if (view === 'reichstag' || view === 'power') {
   const crowd = new Map([[BLOCKS.staff, Array.from({ length: 290 }, (_, i) => i + 1)]]);
   const denials = new DenialStore();
   const calm = query.has('calm');
@@ -198,7 +251,10 @@ if (view === 'reichstag') {
     const [x = 0, y = 0, z = 0] = (query.get(name) ?? otherwise).split(',').map(Number);
     return new THREE.Vector3(x, y, z).multiplyScalar(layout.side);
   };
-  city.lookFrom(vector('from', '-0.14,0.13,-0.4'), vector('to', '0,0.02,-0.72'));
+  city.lookFrom(
+    vector('from', view === 'power' ? '-0.4,0.15,-0.36' : '-0.14,0.13,-0.4'),
+    vector('to', view === 'power' ? '-0.54,0.02,-0.72' : '0,0.02,-0.72'),
+  );
 } else if (view === 'kinds') {
   const s = layout.side;
   city.lookFrom(new THREE.Vector3(0, s * 0.42, s * 0.78), new THREE.Vector3(0, 0, -s * 0.06));

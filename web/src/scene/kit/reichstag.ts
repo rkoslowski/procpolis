@@ -1,4 +1,5 @@
-import { MODELS, PLINTH, RIBS, type LandmarkModel } from '../../layout/reichstag';
+import { PLINTH } from '../../layout/landmark';
+import { MODELS, RIBS } from '../../layout/reichstag';
 import {
   frame,
   paint,
@@ -10,7 +11,7 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { balustrade, ledge, P, storeys, type Block, type Grid } from './parts';
+import { balustrade, ledge, P, storeys, type Block, type Grid, type LandmarkBuild } from './parts';
 
 // The Reichstag and what stands around it. Which model means what is decided in layout/reichstag.ts, which also
 // has their sizes. In meters: x from the middle, the front at z = 0.
@@ -596,17 +597,12 @@ function cabin(b: Builder): void {
   b.block(f, [2.3, 3.2], [0.1, 2.2], [0, 0.04], white);
 }
 
-export interface LandmarkBuild {
-  readonly build: (b: Builder, r: Random) => void;
-  readonly isGlass?: boolean;
-}
-
-export const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
+export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   site: { build: site },
   parliament: { build: parliament },
   dome: { build: dome },
   cone: { build: cone },
-  pane: { build: pane(white), isGlass: true },
+  pane: { build: pane(white), made: 'glass' },
   darkPane: { build: pane(paint(Surface.Pane, '#4a1f16')) },
   flag: { build: flagpole(12.7, '#2f8f5b') },
   halfFlag: { build: flagpole(6.6, '#e2703a') },

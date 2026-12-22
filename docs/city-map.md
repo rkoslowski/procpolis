@@ -9,7 +9,7 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | File types, rights, filesystems, SELinux labels | The files | Five lenses: what a file is (program, library, script, text, …), "more rights or anyone may change it", filesystem, SELinux labels, running programs and the libraries they use | M1, T1, R5 |
 | Mounts, disks | A mount starts a district on its own ground; the quarter Storage in the east: each disk a plate, its partitions on it, LUKS or LVM on those | How full the ground is; a device that holds nothing mounted is gray | M1, R4 |
 | Page cache | The files | Lit windows: files that are in memory | R5 |
-| Processors, load, GPU, energy | Power station | One tower per processor and one for the GPU, filled as far as they are busy; a queue in front of each processor | M2, R4, R5 |
+| Processors, load, GPU, energy | Power station | A cooling tower per core with steam for its load, a hall per processor with lit windows, coal wagons for programs that wait, a load tower, dials for the pressure, power lines for the watts. In front of it a cinema per GPU: its front shows how busy it is, its posters the memory in use | M2, R4, R5, M6 |
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |

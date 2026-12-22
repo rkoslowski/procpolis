@@ -60,7 +60,7 @@ describe('placeReichstag', () => {
     const known = new Set(places.map(({ id }) => id));
     for (const { model, box, place } of pieces) {
       expect(place === null || known.has(place)).toBe(true);
-      expect(MODELS[model]).toBeDefined();
+      expect(MODELS).toHaveProperty(model);
       expect(box.width * box.height * box.depth).toBeGreaterThan(0);
     }
     const boxes = buildings.map(({ box }) => box);

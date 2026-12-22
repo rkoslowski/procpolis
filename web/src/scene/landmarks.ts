@@ -50,7 +50,8 @@ export class Landmarks {
   private plan = EMPTY;
   /** The places that are drawn as boxes. */
   private boxes: readonly Place[] = [];
-  private readonly pieces = new Pieces();
+  /** The models, by the name of their quarter. */
+  private readonly pieces = new Map<string, Pieces>();
   /** Whether shadows have to be drawn again. */
   shadowsStale = false;
   private byId: ReadonlyMap<string, Place> = new Map();
@@ -69,9 +70,7 @@ export class Landmarks {
   private moving = false;
   private before = 0;
 
-  constructor(private readonly unitBox: THREE.BufferGeometry) {
-    this.group.add(this.pieces.group);
-  }
+  constructor(private readonly unitBox: THREE.BufferGeometry) {}
 
   get places(): readonly Place[] {
     return this.plan.places;
@@ -105,7 +104,17 @@ export class Landmarks {
     this.plan = plan;
     this.byId = new Map(plan.places.map((place) => [place.id, place]));
     this.boxes = plan.places.filter(({ isModeled }) => isModeled !== true);
-    this.shadowsStale = this.pieces.show(plan.pieces, this.tintOf) || this.shadowsStale;
+    for (const { quarter } of plan.pieces) {
+      if (!this.pieces.has(quarter)) {
+        const pieces = new Pieces();
+        this.pieces.set(quarter, pieces);
+        this.group.add(pieces.group);
+      }
+    }
+    for (const [name, pieces] of this.pieces) {
+      const own = plan.pieces.filter(({ quarter }) => quarter === name);
+      this.shadowsStale = pieces.show(own, this.tintOf) || this.shadowsStale;
+    }
     // Buildings that are gone are forgotten, new ones grow out of the ground.
     this.heights = new Map(this.boxes.map(({ id }) => [id, this.heights.get(id) ?? 0]));
     const tanks = this.boxes.filter(({ building }) => building?.level != null);
@@ -121,7 +130,9 @@ export class Landmarks {
   /** Lights up a building for a moment. */
   highlight(id: string, now: number, glow: Glow): void {
     this.glows.set(id, { until: now + GLOW_MS, glow });
-    this.pieces.fill(this.tintOf);
+    this.pieces.forEach((pieces) => {
+      pieces.fill(this.tintOf);
+    });
     if (this.solids !== null) {
       this.color(this.solids);
     }
@@ -131,7 +142,9 @@ export class Landmarks {
     const done = [...this.glows].filter(([, { until }]) => until <= now);
     done.forEach(([id]) => this.glows.delete(id));
     if (done.length > 0) {
-      this.pieces.fill(this.tintOf);
+      this.pieces.forEach((pieces) => {
+        pieces.fill(this.tintOf);
+      });
     }
     if (done.length > 0 && this.solids !== null) {
       this.color(this.solids);
@@ -161,19 +174,20 @@ export class Landmarks {
     });
   }
 
-  /** Chooses the level of detail by the distance to the landmarks. */
+  /** Chooses the level of detail of each quarter by its distance. */
   look(camera: THREE.Camera): void {
     const scale = this.group.scale.x;
     const eye = camera.position;
-    const near = this.plan.places.some(({ section, isModeled, box }) => {
-      if (section !== null || isModeled !== true) {
-        return false;
+    for (const { quarter, section, box } of this.plan.places) {
+      const pieces = section === null ? this.pieces.get(quarter.name) : undefined;
+      if (pieces === undefined) {
+        continue;
       }
       const x = THREE.MathUtils.clamp(eye.x, box.x * scale, (box.x + box.width) * scale);
       const z = THREE.MathUtils.clamp(eye.z, box.z * scale, (box.z + box.depth) * scale);
-      return Math.hypot(eye.x - x, eye.y, eye.z - z) < DETAILED_WITHIN * scale;
-    });
-    this.shadowsStale = this.pieces.setDetailed(near) || this.shadowsStale;
+      const near = Math.hypot(eye.x - x, eye.y, eye.z - z) < DETAILED_WITHIN * scale;
+      this.shadowsStale = pieces.setDetailed(near) || this.shadowsStale;
+    }
   }
 
   private readonly tintOf = ({ place, tint, lit }: Piece): Tint | null => {

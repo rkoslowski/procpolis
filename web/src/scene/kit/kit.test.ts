@@ -2,7 +2,7 @@ import { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { Building, STAGES } from '../../layout/buildings';
-import { MODELS, type LandmarkModel } from '../../layout/reichstag';
+import { MODELS, type LandmarkModel } from '../../layout/civic-layout';
 import { build, buildLandmark, hasModel } from './index';
 
 const kinds = Object.values(Building).filter(hasModel);

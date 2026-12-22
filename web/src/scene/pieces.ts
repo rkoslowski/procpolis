@@ -1,35 +1,48 @@
 import * as THREE from 'three';
 
-import type { Piece } from '../layout/civic-layout';
-import type { LandmarkModel } from '../layout/reichstag';
+import type { LandmarkModel, Piece } from '../layout/civic-layout';
 import { buildLandmark } from './kit';
 import { houseMaterial } from './kit/material';
 
 /** Color and strength for the attribute `state` of the house material: over 1, it shines. */
 export type Tint = readonly [color: THREE.Color, strength: number];
 
-interface Batch {
-  mesh: THREE.InstancedMesh;
-  readonly isGlass: boolean;
-}
-
-/**
- * The models of the quarters with a landmark (ADR 0033): one InstancedMesh per model and level of detail. There
- * are few enough of them that a whole quarter changes its level at once.
- */
-export class Pieces {
-  readonly group = new THREE.Group();
-  private readonly levels = [new THREE.Group(), new THREE.Group()] as const;
-  private readonly material = houseMaterial();
-  private readonly glass = new THREE.MeshStandardMaterial({
+const HOUSE = houseMaterial();
+const SEE_THROUGH = {
+  glass: new THREE.MeshStandardMaterial({
     color: 0xa9c4cc,
     depthWrite: false, // or the glass in front would hide that behind it
     opacity: 0.3,
     roughness: 0.08,
     side: THREE.DoubleSide,
     transparent: true,
-  });
-  private readonly batches = new Map<string, Batch>();
+  }),
+  steam: new THREE.MeshLambertMaterial({
+    color: 0xf4f6f7,
+    depthWrite: false,
+    emissive: 0x8d9296, // light goes through it, so its shadow side is bright too
+    opacity: 0.75,
+    transparent: true,
+  }),
+};
+
+// Puffs of steam have no edge: they fade where their surface turns away.
+SEE_THROUGH.steam.onBeforeCompile = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <opaque_fragment>',
+    `diffuseColor.a *= smoothstep(0.05, 0.95, dot(normal, normalize(vViewPosition)));
+#include <opaque_fragment>`,
+  );
+};
+
+/**
+ * The models of a quarter with a landmark (ADR 0033): one InstancedMesh per model and level of detail. There are
+ * few enough of them that the whole quarter changes its level at once.
+ */
+export class Pieces {
+  readonly group = new THREE.Group();
+  private readonly levels = [new THREE.Group(), new THREE.Group()] as const;
+  private readonly batches = new Map<string, THREE.InstancedMesh>();
   private pieces: readonly Piece[] = [];
   private isDetailed = false;
   /** What was drawn last, to find out whether shadows are different now. */
@@ -45,7 +58,7 @@ export class Pieces {
     this.pieces = pieces;
     this.fill(tintOf);
     const drawn = pieces
-      .filter(({ lit }) => lit !== true) // light has no shadow
+      .filter(({ model, lit }) => lit !== true && model !== 'steam') // light and steam have no shadow
       .map(({ model, box }) => `${model} ${String(box.x)} ${String(box.z)} ${String(box.height)}`)
       .join();
     const moved = drawn !== this.drawn;
@@ -68,21 +81,22 @@ export class Pieces {
     for (const piece of this.pieces) {
       byModel.set(piece.model, [...(byModel.get(piece.model) ?? []), piece]);
     }
-    for (const [key, { mesh }] of this.batches) {
+    for (const [key, mesh] of this.batches) {
       mesh.visible = byModel.has(key.slice(1) as LandmarkModel);
     }
     const matrix = new THREE.Matrix4();
     const turned = new THREE.Matrix4();
     for (const [model, pieces] of byModel) {
       for (const level of [0, 1] as const) {
-        const { mesh } = this.batch(model, level, pieces.length);
+        const mesh = this.batch(model, level, pieces.length);
         const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
         mesh.count = pieces.length;
         pieces.forEach((piece, i) => {
-          const { box, turn = 0 } = piece;
+          const { box, turn = 0, lean = 0 } = piece;
           // The unit cube around its own middle, turned, then to where it stands.
           matrix.makeScale(box.width, box.height, box.depth);
-          matrix.setPosition(-box.width / 2, 0, -box.depth / 2);
+          matrix.setPosition(-box.width / 2, -box.height / 2, -box.depth / 2);
+          matrix.premultiply(turned.makeRotationZ(lean).setPosition(0, box.height / 2, 0));
           matrix.premultiply(
             turned
               .makeRotationY(turn)
@@ -98,30 +112,33 @@ export class Pieces {
     }
   }
 
-  private batch(model: LandmarkModel, level: 0 | 1, count: number): Batch {
+  private batch(model: LandmarkModel, level: 0 | 1, count: number): THREE.InstancedMesh {
     const key = `${String(level)}${model}`;
     const old = this.batches.get(key);
-    if (old !== undefined && old.mesh.instanceMatrix.count >= count) {
+    if (old !== undefined && old.instanceMatrix.count >= count) {
       return old;
     }
     if (old !== undefined) {
-      this.levels[level].remove(old.mesh);
-      old.mesh.dispose();
-      old.mesh.geometry.dispose();
+      this.levels[level].remove(old);
+      old.dispose();
+      old.geometry.dispose();
     }
-    const { geometry, isGlass } = buildLandmark(model, level === 1);
+    const { geometry, made } = buildLandmark(model, level === 1);
     const capacity = Math.ceil(count * 1.25);
     geometry.setAttribute(
       'state',
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
-    const mesh = new THREE.InstancedMesh(geometry, isGlass ? this.glass : this.material, capacity);
+    const mesh = new THREE.InstancedMesh(
+      geometry,
+      made === undefined ? HOUSE : SEE_THROUGH[made],
+      capacity,
+    );
     mesh.frustumCulled = false; // its bounds would have to follow every change
-    mesh.castShadow = !isGlass;
-    mesh.receiveShadow = !isGlass;
+    mesh.castShadow = made === undefined;
+    mesh.receiveShadow = made === undefined;
     this.levels[level].add(mesh);
-    const batch = { mesh, isGlass };
-    this.batches.set(key, batch);
-    return batch;
+    this.batches.set(key, mesh);
+    return mesh;
   }
 }

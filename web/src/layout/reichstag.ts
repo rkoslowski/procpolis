@@ -1,16 +1,12 @@
-import type { CivicPlan, Piece, Place } from './civic-layout';
-import type { Building, Quarter, Section } from './quarter';
+import type { CivicPlan } from './civic-layout';
+import { cells, METER, PLINTH, planOn, room, type Size, type Span } from './landmark';
+import type { Building, Quarter } from './quarter';
 import type { Box, Rect } from './treemap';
 
 // The Reichstag (ADR 0033, docs/visual-design.md): the kernel, and on the lawn in front of it what protects it.
 // This says where each thing stands and which model it has; scene/kit/reichstag.ts builds the models. In meters,
-// at the size of the real building: x from the middle, y up, z from the front of the ground, so it is negative.
-// Pure TypeScript, no DOM and no Three.js.
+// see landmark.ts. Pure TypeScript, no DOM and no Three.js.
 
-/** One meter, in sides of the city. */
-export const METER = 0.0018;
-/** Thickness of the ground, in meters. */
-export const PLINTH = 2.2;
 /** Where the lowest step to the portico begins. */
 const STEPS = -84;
 /** The dome stands on the roof, around this point. */
@@ -41,101 +37,16 @@ export const MODELS = {
   openBarrier: [5, 6, 1.6],
   scaffold: [9, 24, 2],
   cabin: [6, 2.8, 2.6],
-} as const satisfies Record<string, readonly [number, number, number]>;
-export type LandmarkModel = keyof typeof MODELS;
-
-type Span = readonly [number, number];
-
-/** So many places in rows from the front to the back, as square as the ground allows. */
-function cells(count: number, [x0, x1]: Span, [z0, z1]: Span): (readonly [number, number])[] {
-  const wide = x1 - x0;
-  const deep = z1 - z0;
-  const columns = Math.max(1, Math.min(count, Math.round(Math.sqrt((count * wide) / deep))));
-  const rows = Math.ceil(count / columns);
-  return Array.from({ length: count }, (_, i) => [
-    x0 + (((i % columns) + 0.5) * wide) / columns,
-    z1 - ((Math.floor(i / columns) + 0.5) * deep) / rows,
-  ]);
-}
-/** How large something can be so that it doesn't touch its neighbors in `cells`. */
-function room(places: readonly (readonly [number, number])[], most: number): number {
-  let least = most;
-  const [first] = places;
-  for (const [x, z] of places) {
-    const apart = Math.max(Math.abs(x - (first?.[0] ?? 0)), Math.abs(z - (first?.[1] ?? 0)));
-    if (apart > 0) {
-      least = Math.min(least, apart * 0.75);
-    }
-  }
-  return least;
-}
+} as const satisfies Record<string, Size>;
+type Model = keyof typeof MODELS;
 
 export function placeReichstag(quarter: Quarter, ground: Rect): CivicPlan {
-  const places: Place[] = [];
-  const pieces: Piece[] = [];
-  const middle = ground.x + ground.width / 2;
-  const front = ground.z + ground.depth;
-  /** A box in meters, y from the top of the ground. */
-  const boxAt = ([x0, x1]: Span, [y0, y1]: Span, [z0, z1]: Span): Box => ({
-    x: middle + x0 * METER,
-    z: front + z0 * METER,
-    width: (x1 - x0) * METER,
-    depth: (z1 - z0) * METER,
-    base: (PLINTH + y0) * METER,
-    height: (y1 - y0) * METER,
-  });
-  const around = (x: number, z: number, wide: number, y: Span, deep = wide): Box =>
-    boxAt([x - wide / 2, x + wide / 2], y, [z - deep / 2, z + deep / 2]);
-  /** A model with the middle of its ground at x and z, as large as it was built or scaled to fit. */
-  const put = (
-    model: LandmarkModel,
-    building: Building | null,
-    [x, y, z]: readonly [number, number, number],
-    more: Partial<Pick<Piece, 'turn' | 'tint' | 'lit'>> & {
-      readonly size?: number;
-      readonly high?: number;
-      readonly wide?: number;
-    } = {},
-  ): void => {
-    const { size = 1, high, wide, ...rest } = more;
-    const [w, h, d] = MODELS[model];
-    pieces.push({
-      model,
-      box: around(x, z, wide ?? w * size, [y, y + (high ?? h * size)], d * size),
-      place: building?.id ?? null,
-      ...rest,
-    });
-  };
-  const add = (
-    section: Section | null,
-    building: Building | null,
-    id: string,
-    box: Box,
-    more: Pick<Place, 'also' | 'label'> = {},
-  ): void => {
-    places.push({ id, box, quarter, section, building, isModeled: true, ...more });
-  };
-
-  const id = `quarter/${quarter.name}`;
-  add(null, null, id, { ...ground, base: 0, height: PLINTH * METER });
+  const { plan, middle, front, boxAt, around, put, open, placeRest } = planOn(
+    quarter,
+    ground,
+    MODELS,
+  );
   put('site', null, [0, -PLINTH, -ground.depth / METER / 2]);
-
-  /** Marks the ground of a section and returns what stands on it. */
-  const open = (name: string, x: Span, z: Span, y = 0, also: readonly Box[] = []) => {
-    const section = quarter.sections.find((one) => one.name === name);
-    const buildings = section?.buildings ?? [];
-    if (section !== undefined && buildings.length > 0) {
-      add(section, null, `${id}/${name}`, boxAt(x, [y, y + 0.2], z), { also });
-    }
-    const place = (
-      building: Building,
-      box: Box,
-      more: Pick<Place, 'also' | 'label'> = {},
-    ): void => {
-      add(section ?? null, building, building.id, box, more);
-    };
-    return { buildings, place };
-  };
 
   // What found no place of its own stands behind the house.
   const others: { readonly building: Building; readonly place: (b: Building, box: Box) => void }[] =
@@ -149,7 +60,7 @@ export function placeReichstag(quarter: Quarter, ground: Rect): CivicPlan {
     ...cells(half, [-63, -11], [-81, -13]),
     ...cells(onLawn.length - half, [11, 63], [-81, -13]),
   ];
-  const flagOf = ({ shade }: Building): LandmarkModel =>
+  const flagOf = ({ shade }: Building): Model =>
     shade === 'good' ? 'flag' : shade === 'weak' ? 'halfFlag' : 'pole';
   onLawn.forEach((building, i) => {
     const [x, z] = spots[i] ?? [0, 0];
@@ -302,23 +213,6 @@ export function placeReichstag(quarter: Quarter, ground: Rect): CivicPlan {
       put('cabin', building, [x, 2.8 * cabin * k, z], { size: cabin });
     }
   });
-  const known = new Set(places.map((place) => place.section));
-  for (const section of quarter.sections.filter(
-    (one) => one.buildings.length > 0 && !known.has(one),
-  )) {
-    const place = (building: Building, box: Box): void => {
-      add(section, building, building.id, box);
-    };
-    others.push(...section.buildings.map((building) => ({ building, place })));
-  }
-  const rest = cells(others.length, [48, 66], back);
-  const size = room(rest, 5);
-  others.forEach(({ building, place }, i) => {
-    const [x, z] = rest[i] ?? [0, 0];
-    const high = 2 + 14 * building.height;
-    place(building, around(x, z, size, [0, high]));
-    put('office3', building, [x, 0, z], { size: size / 6, high, tint: building.shade });
-  });
-
-  return { places, pieces };
+  placeRest('office3', others, [48, 66], back);
+  return plan;
 }

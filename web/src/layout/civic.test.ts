@@ -299,7 +299,7 @@ describe('planQuarters', () => {
     expect(find(store, 'input devices/event3').name).toBe('A keyboard');
   });
 
-  it('puts a tower for each GPU into the power station, with the programs that use it', () => {
+  it('puts a cinema for each GPU next to the power station, with the programs that use it', () => {
     const store = storeWith(...SYSTEM);
     const processes = new ProcessStore();
     processes.apply([process(7), process(8)], null, null, [activity(7, { gpuMemory: 1e6 })]);
@@ -313,7 +313,7 @@ describe('planQuarters', () => {
     const power = planQuarters(store, undefined, processes).find(
       ({ name }) => name === 'Power station',
     );
-    const towers = power?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    const towers = power?.sections.find(({ name }) => name === 'Cinema')?.buildings ?? [];
     expect(towers.map(({ people }) => people)).toEqual([[], [], []]);
     const single = storeWith(
       ...SYSTEM.filter(({ name }) => name !== 'gpus'),
@@ -322,7 +322,7 @@ describe('planQuarters', () => {
     const [tower] =
       planQuarters(single, undefined, processes)
         .find(({ name }) => name === 'Power station')
-        ?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+        ?.sections.find(({ name }) => name === 'Cinema')?.buildings ?? [];
     expect(tower?.people).toEqual([7]);
     expect(tower?.name).toBe('VGA compatible controller');
   });

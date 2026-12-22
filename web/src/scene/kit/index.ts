@@ -1,15 +1,16 @@
 import type * as THREE from 'three';
 
 import { Building } from '../../layout/buildings';
-import { MODELS as SIZES, type LandmarkModel } from '../../layout/reichstag';
+import { MODELS as SIZES, type LandmarkModel } from '../../layout/civic-layout';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
 import { HOUSES } from './house';
 import { KIOSKS } from './kiosk';
 import { COHOUSING, OFFICES, SLABS } from './modern';
 import { PARKS } from './park';
-import { LANDMARKS } from './reichstag';
-import type { Model } from './parts';
+import type { LandmarkBuild, Model } from './parts';
+import { LANDMARKS as POWER_STATION } from './power-station';
+import { LANDMARKS as REICHSTAG } from './reichstag';
 import { SILOS } from './silo';
 
 /** The models of each building, by stage. Folders have none: they are the ground. */
@@ -23,6 +24,11 @@ const MODELS: Partial<Record<Building, readonly Model[]>> = {
   [Building.Special]: KIOSKS,
   [Building.Unknown]: SLABS,
   [Building.Park]: PARKS,
+};
+
+const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
+  ...REICHSTAG,
+  ...POWER_STATION,
 };
 
 export const hasModel = (building: Building): boolean => MODELS[building] !== undefined;
@@ -47,14 +53,14 @@ export function build(building: Building, stage: number, detailed: boolean): Bui
 export function buildLandmark(
   model: LandmarkModel,
   detailed: boolean,
-): Built & { readonly isGlass: boolean } {
+): Built & Pick<LandmarkBuild, 'made'> {
   const [width, height, depth] = SIZES[model];
-  const { build: make, isGlass = false } = LANDMARKS[model];
+  const { build: make, made } = LANDMARKS[model];
   const builder = new Builder(detailed);
   make(builder, random(width * 31 + depth));
   return {
     geometry: builder.geometry({ width, height, depth }),
     triangles: builder.triangles,
-    isGlass,
+    ...(made && { made }),
   };
 }

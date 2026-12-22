@@ -1,5 +1,6 @@
 import type { Building, Quarter, Section, Shade } from './quarter';
-import { placeReichstag, type LandmarkModel } from './reichstag';
+import { MODELS as POWER_STATION, placePowerStation } from './power-station';
+import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { hitBox, split, type Box, type Ray, type Rect } from './treemap';
 
 // Where the quarters from civic.ts stand (ADR 0016): in a row behind the files, seen from where the
@@ -23,13 +24,21 @@ export interface Place {
   readonly label?: { readonly x: number; readonly y: number; readonly z: number };
 }
 
+/** The models of all landmarks, with their width, height and depth in meters. */
+export const MODELS = { ...REICHSTAG, ...POWER_STATION } as const;
+export type LandmarkModel = keyof typeof MODELS;
+
 /** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
 export interface Piece {
+  /** The name of the quarter. */
+  readonly quarter: string;
   readonly model: LandmarkModel;
   /** The model fills this box, … */
   readonly box: Box;
   /** … and is then turned around its middle, in radians. */
   readonly turn?: number;
+  /** Before that, it can be turned like the hand of a clock: around the middle of its front, in radians. */
+  readonly lean?: number;
   /** The place it belongs to, so that it lights up with it. Null for what only stands around. */
   readonly place: string | null;
   /** What it says by its color. By default, it has the colors of its material. */
@@ -60,7 +69,7 @@ const plot = (x: number, width: number, depth: number): Rect => ({
 
 /** Every quarter keeps its ground, whether or not the others are there. From west to east. */
 const PLOTS: Readonly<Record<string, Rect>> = {
-  'Power station': plot(-0.65, 0.22, 0.3),
+  'Power station': plot(-0.65, 0.22, 0.38),
   'Bell tower': plot(-0.4, 0.17, 0.3),
   Reichstag: plot(-0.2, 0.4, 0.38),
   Reservoir: plot(0.23, 0.22, 0.3),
@@ -76,6 +85,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
 /** Quarters with a landmark place everything themselves. The others stay blocks until they have one. */
 const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => CivicPlan>> = {
   Reichstag: placeReichstag,
+  'Power station': placePowerStation,
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);

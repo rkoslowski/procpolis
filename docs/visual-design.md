@@ -78,13 +78,14 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 | Row | Looks like |
 | --- | --- |
-| CPU topology | One cooling tower per core, its hardware threads as two halls at its foot |
-| CPU frequency and idle states | Turbines spin with the clock rate; an idle core goes dark |
-| Run queue per CPU, Scheduler | A queue of crates in front of each generator; a different roof when sched_ext has taken over |
-| Uptime and load average | The load tower: three bars (1, 5, 15 minutes) |
-| Memory pressure, PSI | The control room: dials with needles |
-| Energy use | Power lines between the halls glow with the watts |
-| GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, the poster wall shows its memory |
+| CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot |
+| CPU usage | The busier a thread, the more windows of its hall are lit; the busier the core, the higher the steam |
+| CPU frequency and idle states | An idle core goes dark. The clock rate is in the inspector; turbines that turn with it come with motion |
+| Run queue per CPU, Scheduler | Up to four coal wagons in front of each hall: programs that wait for it |
+| Uptime and load average | The load tower: three bars (1, 5, 15 minutes), full when as many programs want to run as there are processors, and red above that |
+| Memory pressure, PSI | The control room: a dial for each thing that programs wait for |
+| Energy use | Power lines glow, from blue to red with the watts, one stretch per meter |
+| GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, and as many of the twelve posters hang as memory is in use. A card without a GPU of its own (DisplayLink) is an open-air screen |
 
 ### Reservoir: memory
 
