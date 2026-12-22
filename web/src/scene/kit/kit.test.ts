@@ -7,8 +7,9 @@ import { build, hasModel } from './index';
 const kinds = Object.values(Building).filter(hasModel);
 
 describe('the kit', () => {
-  it('has models for programs, libraries, texts and parks', () => {
-    expect(kinds).toEqual([Building.Program, Building.Library, Building.Text, Building.Park]);
+  it('has models for everything but folders', () => {
+    const others = Object.values(Building).filter((kind) => kind !== Building.Folder);
+    expect(kinds).toEqual(others);
   });
 
   it.each(kinds)('fits every stage of building %i into its box', (kind) => {
@@ -34,7 +35,7 @@ describe('the kit', () => {
     for (let stage = 0; stage < STAGES; stage++) {
       const simple = build(kind, stage, false).triangles;
       const detailed = build(kind, stage, true).triangles;
-      expect(simple).toBeLessThan(detailed / 3);
+      expect(simple).toBeLessThan(Math.max(200, detailed / 3)); // a kiosk has little to leave out
     }
   });
 });

@@ -4,14 +4,22 @@ import { Building } from '../../layout/buildings';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
 import { HOUSES } from './house';
+import { KIOSKS } from './kiosk';
+import { COHOUSING, OFFICES, SLABS } from './modern';
 import { PARKS } from './park';
 import type { Model } from './parts';
+import { SILOS } from './silo';
 
-/** The models of each building, by stage. Those without any stay boxes with painted windows. */
+/** The models of each building, by stage. Folders have none: they are the ground. */
 const MODELS: Partial<Record<Building, readonly Model[]>> = {
   [Building.Program]: WORKS,
   [Building.Library]: WAREHOUSES,
+  [Building.Source]: OFFICES,
   [Building.Text]: HOUSES,
+  [Building.Media]: COHOUSING,
+  [Building.Archive]: SILOS,
+  [Building.Special]: KIOSKS,
+  [Building.Unknown]: SLABS,
   [Building.Park]: PARKS,
 };
 

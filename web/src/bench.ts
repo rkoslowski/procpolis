@@ -11,6 +11,7 @@ import { columns, dir, file, type Item } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
+// /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
@@ -36,6 +37,25 @@ const ENDINGS: readonly (readonly [string, number])[] = [
   ['.gz', 0.04],
   ['', 0.14],
 ];
+
+/** One file of each kind and size in one folder: a row per size, in the order of these endings. */
+function everyKind(): FsStore {
+  const endings = ['', '.so', '.py', '.txt', '.svg', '.gz', '.link', '.dat'];
+  const sizes = [8e6, 3e5, 2e4, 4e3, 500];
+  const items = sizes.flatMap((size, row) =>
+    endings.map((ending, i): Item => {
+      const id = 2 + row * endings.length + i;
+      const item = file(id, 1, size, `${String(row)}${String(i)}${ending}`);
+      if (ending === '.link') {
+        return { ...item, size: 20, mode: 0o120777 };
+      }
+      return ending === '' ? { ...item, mode: 0o100755, program: PROGRAM } : item;
+    }),
+  );
+  const store = new FsStore();
+  store.applyCreates(columns([dir(1, 0, '/kinds'), ...items]));
+  return store;
+}
 
 function makeStore(): FsStore {
   const r = random(7);
@@ -68,7 +88,7 @@ function makeStore(): FsStore {
 }
 const PROGRAM = { kind: ContentKind.Program, interpreter: '', hardening: 0 };
 
-const store = makeStore();
+const store = view === 'kinds' ? everyKind() : makeStore();
 const layout = new CityLayout();
 const touched = store.takeTouched();
 const started = performance.now();
@@ -82,7 +102,10 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
-if (view === 'close') {
+if (view === 'kinds') {
+  const s = layout.side;
+  city.lookFrom(new THREE.Vector3(0, s * 0.42, s * 0.78), new THREE.Vector3(0, 0, -s * 0.06));
+} else if (view === 'close') {
   // A house of text in the middle stage near the middle of the city, with its neighbors.
   let best = GROUND;
   let nearest = Infinity;

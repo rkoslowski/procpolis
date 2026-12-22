@@ -267,23 +267,23 @@ export const PAINTED = 16;
 export const FAR_WALLS: readonly THREE.ColorRepresentation[] = [
   '#96543f', // program
   '#b59b6f', // library
-  '#cbbd9d', // source code
+  '#aaa597', // source code
   '#d4bf97', // text
   '#cdc8bb', // media
-  '#6f4a3c', // archive
-  '#6d7a78', // links and special files
-  '#aaa498', // unknown
+  '#7d4a3a', // archive
+  '#3f5f50', // links and special files
+  '#b3aa9b', // unknown
   '#857f75', // folder
   '#6b8143', // park
 ];
 const FAR_ROOFS: readonly THREE.ColorRepresentation[] = [
   '#5b5550',
   '#594842',
-  '#77736b',
+  '#5a5956',
   '#865241',
   '#76854f',
   '#74a892',
-  '#59615f',
+  '#74a892',
   '#7b776e',
   '#8f8a80',
   '#6b8143',

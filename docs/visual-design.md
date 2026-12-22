@@ -33,7 +33,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Directory tree | Districts are plates, subfolders plates on plates; a big folder is a wide plaza |
 | Free places in a folder | Park with trees: room for more files here. The grid of a folder grows by doubling, so up to half of it is free |
 | File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
-| File types | Shape: a directory is a plaza, a file a building, a symlink a signpost pointing at its target, a FIFO or socket a small kiosk |
+| File types | Shape: a directory is a plaza, a file a building, everything else a kiosk with a signpost |
 | Content type | Shape of the building, see the table below |
 | Mount tree | A mount starts a new plate, raised or lowered, with a border |
 | Filesystem types, Volatile dirs | Ground material: btrfs stone, ext4 brick, tmpfs water-like glass (it is gone at the next start), overlay/composefs metal grating, vfat sand |
@@ -54,10 +54,10 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Program | Gewerbehof: red brick, large arched workshop windows, a chimney |
 | Library | Long brick warehouse with many loading doors |
 | Text, documents, settings | Mietshaus: the ochre house that grows from Laube to Hochhaus |
-| Source code | Office block with a stone grid |
-| Script | Imbiss or small workshop with a sign |
+| Script or source code | Office block with a stone grid. One building for both, decided on 2026-12-23: the data has one category for them |
 | Pictures, sounds, media | Baugruppe: white, wood, a lot of glass |
-| Archive | Grain silo of brick |
+| Archive | Grain silo: round tubes of brick, so nobody takes it for the warehouse of the libraries |
+| Link, socket, pipe, device | Kiosk with a signpost: it leads somewhere else. Always the same size |
 | Unknown | Plattenbau: plain, and nothing says what is inside |
 
 ### Inhabitants: the processes

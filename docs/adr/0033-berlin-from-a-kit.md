@@ -49,7 +49,8 @@ only `scene/` learns about Berlin. Which building a file gets is decided in `lay
 - Until a quarter has its landmark, it stays plain blocks next to a finished city of files.
 - A folder's grid has room for the next power of two, so up to half of it is free. That ground is now a park, with trees nearby. It
   means "room for more files here" and nothing else.
-- `web/bench.html` shows a made-up city of any size without a server, for measuring. It is not part of the built app.
+- `web/bench.html` shows a made-up city of any size without a server, for measuring, and with `?view=kinds` every building in every
+  size. It is not part of the built app.
 
 ## Measured
 
