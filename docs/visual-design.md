@@ -175,6 +175,15 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Podman containers, toolbox/distrobox, Flatpak apps and sandboxes, Namespace groups | Walled compounds, each with its processes; a toolbox has a gate open to your home |
 | Escape surface | A breach in the wall, in red |
 
+### Installed apps and images: what waits on the disk
+
+Not built yet ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)); it comes after the landmarks. Its Berlin model is open.
+
+| Row | Looks like |
+| --- | --- |
+| Flatpak apps | A building per app and per runtime: as tall as the disk space it uses, lit while the app runs. Flatpak's repository is one more |
+| Image layers | A building per container image: as tall as its disk space, lit while a container from it runs |
+
 ### Workshop: devices
 
 **Berlin model:** the halls of the old railway works (RAW), one machine per device.
@@ -224,7 +233,7 @@ layout (sections, small charts, links between things), but no building changes f
 - Memory: memory map, writable and executable regions, memfd, buddy allocator, slab caches, page faults.
 - systemd: dependencies, socket activation, sandboxing, drop-ins, Quadlets, logins, boot timeline.
 - cgroups: membership, I/O, PIDs, pressure, cpuset, device access.
-- Containers: namespace types, user mappings, image layers, container networking, chroot, virtual machines.
+- Containers: namespace types, user mappings, the layers of a running container, container networking, chroot, virtual machines.
 - Security: logins, sudo, credentials, capabilities, SELinux domains, input device readers, eBPF programs.
 - Network: addresses, routes and rules, socket owners, connection health, XDP, netlink sockets.
 - IPC: named pipes, the system bus, shared memory, memfd sharing, event fds.

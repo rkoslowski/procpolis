@@ -38,5 +38,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0031](0031-journal.md) | The sensor reads the journal with sd-journal: warnings, errors and core dumps | Accepted |
 | [0032](0032-signals-and-file-use.md) | The kernel reports signals, OOM kills and, if asked for, the use of files | Accepted |
 | [0033](0033-berlin-from-a-kit.md) | The look: Berlin of today, from a kit that code builds | Accepted, ends 0023 |
+| [0034](0034-flatpak-and-images-as-summaries.md) | Flatpak apps and container images are summaries, not files | Accepted, amends 0029; not built yet |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
