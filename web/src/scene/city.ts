@@ -1,24 +1,30 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
+import { Building, buildingOf } from '../layout/buildings';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
+import { Daylight } from './daylight';
 import { GLOW_MS, GLOWS, type Glow } from './glows';
 import { LENS_COLORS } from './heat';
+import { boxMaterial, FAR_WALLS, PAINTED } from './kit/material';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
+import { Lawns } from './lawns';
+import { Models } from './models';
 
-const BACKGROUND = 0x0b1020;
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
 const LABEL_INTERVAL_MS = 200;
-/** Buildings at least this tall get the warmest color. */
-const TALLEST = 45;
+/** How often the models near the camera are chosen again while it moves. */
+const MODEL_INTERVAL_MS = 120;
+const WALLS = FAR_WALLS.map((color) => new THREE.Color(color));
 /** Buildings a lens has nothing to say about. */
-const LENS_OTHER = 0x2b3350;
+const LENS_OTHER = new THREE.Color(0x8d8f94);
+const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
@@ -28,6 +34,15 @@ const MAX_UPDATE_RANGES = 2000;
  * Something to point at: a store row (a file or directory), or the id of a place in a quarter.
  */
 export type Spot = number | string;
+
+function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
+  const open = box.clone();
+  // The sides are in the order +x, -x, +y, -y, +z, -z, with six indices each.
+  const all = Array.from(box.index?.array ?? []);
+  open.setIndex(all.filter((_, i) => Math.floor(i / 6) !== 3));
+  open.clearGroups();
+  return open;
+}
 
 /** A camera movement in progress. */
 interface Flight {
@@ -40,8 +55,9 @@ interface Flight {
 
 /**
  * The Three.js scene. One InstancedMesh draws the whole city in a single draw call: instance n is
- * store row n, a flat slab for a directory and a tower for a file. The alternative, one Mesh per
- * building, costs a draw call each and stops scaling at a few thousand buildings.
+ * store row n, a flat slab for a directory and a box with painted windows for a file. The alternative, one
+ * Mesh per building, costs a draw call each and stops scaling at a few thousand buildings. Near the
+ * camera, Models draws real buildings in place of the boxes (ADR 0033).
  */
 export class City {
   private readonly renderer: THREE.WebGLRenderer;
@@ -52,7 +68,18 @@ export class City {
   private readonly pointer = new THREE.Vector2();
   /** A unit cube with its corner at the origin, like the boxes in CityLayout. */
   private readonly unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
-  private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+  /** The same without its bottom, which nobody ever sees: a sixth less to draw. */
+  private readonly openBox = withoutBottom(this.unitBox);
+  private readonly material = boxMaterial();
+  private readonly models = new Models();
+  private readonly lawns = new Lawns(this.openBox, this.material);
+  private readonly daylight: Daylight;
+  /** Which building each row has. */
+  private buildings = new Uint8Array(0);
+  private modelsDue = 0;
+  /** Where the camera was when the models were chosen, and whether anything else changed since. */
+  private readonly chosenFrom = new THREE.Matrix4();
+  private modelsStale = true;
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
   private labelsDue = 0;
@@ -87,11 +114,7 @@ export class City {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-    this.scene.background = new THREE.Color(BACKGROUND);
-    this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(80, 160, 60);
-    this.scene.add(sun);
+    this.daylight = new Daylight(this.renderer, this.scene);
 
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -105,6 +128,8 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
+    this.scene.add(this.models.group, this.lawns.group);
+    this.daylight.resize(this.extent);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -114,13 +139,22 @@ export class City {
   }
 
   /**
-   * Shows the city. `changed` are the rows whose boxes are different since the last call; a new
-   * `layout` object replaces everything.
+   * Shows the city. `changed` are the rows whose boxes are different since the last call, `touched` those
+   * with any change; a new `layout` object replaces everything.
    */
-  update(layout: CityLayout, store: FsStore, changed: readonly number[]): void {
+  update(
+    layout: CityLayout,
+    store: FsStore,
+    changed: readonly number[],
+    touched: readonly number[],
+  ): void {
     const previous = this.layout;
     this.layout = layout;
     this.store = store;
+    this.modelsStale = true;
+    if (layout !== previous || changed.length > 0) {
+      this.lawns.show(layout);
+    }
     if (layout.side !== this.side) {
       this.side = layout.side;
       this.landmarks.group.scale.setScalar(this.extent);
@@ -134,10 +168,14 @@ export class City {
     this.mesh.count = store.rowCount;
     for (const row of changed) {
       this.writeBox(this.mesh, row);
-      this.writeColor(this.mesh, row);
     }
     this.upload(this.mesh.instanceMatrix, changed);
-    this.upload(this.mesh.instanceColor, changed);
+    // A new name can make another building of a file without moving it.
+    for (const row of touched) {
+      this.buildings[row] = buildingOf(store, row);
+    }
+    this.recolor(touched);
+    this.recolor(changed);
     this.placeMarker();
   }
 
@@ -158,7 +196,7 @@ export class City {
     for (const row of drawn) {
       this.writeColor(mesh, row);
     }
-    this.upload(mesh.instanceColor, drawn);
+    this.uploadColors(mesh, drawn);
   }
 
   /** Shows the quarters next to the files. */
@@ -228,6 +266,14 @@ export class City {
     };
   }
 
+  /** Puts the camera somewhere, without a flight. */
+  lookFrom(position: THREE.Vector3, target: THREE.Vector3): void {
+    this.cameraMoved = true;
+    this.flight = null;
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+  }
+
   private fly(now: number): void {
     if (this.flight === null) {
       return;
@@ -289,23 +335,31 @@ export class City {
       this.glows.set(row, { until: now + GLOW_MS, glow });
       this.writeColor(this.mesh, row);
     }
-    this.upload(this.mesh.instanceColor, rows);
+    this.uploadColors(this.mesh, rows);
   }
 
   /** Allocates the instances anew, with room for a quarter more, and writes all of them. */
   private rebuild(rowCount: number): void {
     if (this.mesh !== null) {
       this.scene.remove(this.mesh);
-      this.mesh.dispose(); // frees the instance buffers; geometry and material are shared
+      this.mesh.dispose(); // frees the instance buffers; the material is shared
+      this.mesh.geometry.dispose();
     }
     this.glows.clear();
     const capacity = Math.ceil(rowCount * 1.25);
-    const mesh = new THREE.InstancedMesh(this.unitBox, this.material, capacity);
+    // A copy, because the attribute `look` belongs to this mesh alone.
+    const box = this.openBox.clone();
+    box.setAttribute('look', new THREE.InstancedBufferAttribute(new Uint8Array(capacity), 1));
+    const mesh = new THREE.InstancedMesh(box, this.material, capacity);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.buildings = new Uint8Array(capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.count = rowCount;
     // Three.js would compute the bounds from every instance; the city always fills its square.
     mesh.frustumCulled = false;
     for (let row = 0; row < rowCount; row++) {
+      this.buildings[row] = this.store === null ? Building.Unknown : buildingOf(this.store, row);
       this.writeBox(mesh, row);
       this.writeColor(mesh, row);
     }
@@ -324,6 +378,11 @@ export class City {
     // fraction of the time of Matrix4.compose(), which also handles rotation.
     const matrices = mesh.instanceMatrix.array;
     const m = row * 16;
+    if (this.models.has(row)) {
+      matrices.fill(0, m, m + 15); // a model stands in its place
+      matrices[m + 15] = 1;
+      return;
+    }
     matrices[m] = layout.width[row] ?? 0;
     matrices[m + 5] = layout.height[row] ?? 0;
     matrices[m + 10] = layout.depth[row] ?? 0;
@@ -333,25 +392,68 @@ export class City {
     matrices[m + 15] = 1;
   }
 
-  private writeColor(mesh: THREE.InstancedMesh, row: number): void {
-    const category = this.lens?.category(row) ?? NONE;
+  /** The color that a glow or a lens puts over a row, or null if it has its own colors. */
+  private readonly paintOf = (row: number): THREE.Color | null => {
     const lit = this.glows.get(row);
     if (lit !== undefined) {
-      this.color.copy(GLOWS[lit.glow]);
-    } else if (category !== NONE) {
-      this.color.setHex(LENS_COLORS[category % LENS_COLORS.length] ?? MARKER);
-    } else if (this.store?.kinds[row] === EntityKind.Dir) {
-      // Deeper directories stand higher and are lighter.
+      return GLOWS[lit.glow];
+    }
+    if (this.lens === null) {
+      return null;
+    }
+    const category = this.lens.category(row);
+    if (category !== NONE) {
+      return LENS_PAINTS[category % LENS_PAINTS.length] ?? null;
+    }
+    return this.buildings[row] === Building.Folder ? null : LENS_OTHER;
+  };
+
+  private writeColor(mesh: THREE.InstancedMesh, row: number): void {
+    const building = this.buildings[row] ?? Building.Unknown;
+    const paint = this.paintOf(row);
+    this.color.copy(paint ?? WALLS[building] ?? LENS_OTHER);
+    if (paint === null) {
+      // Deeper directories are lighter. Neighboring houses differ a little.
       const base = this.layout?.base[row] ?? 0;
-      this.color.setHSL(0.61, 0.35, Math.min(0.4, 0.12 + 0.05 * base));
-    } else if (this.lens !== null) {
-      this.color.setHex(LENS_OTHER);
-    } else {
-      const t = Math.min(1, (this.layout?.height[row] ?? 0) / TALLEST);
-      this.color.setHSL(0.6 - 0.52 * t, 0.65, 0.5 + 0.1 * t);
+      const share = building === Building.Folder ? Math.min(1, base / 6) : (row * 0.618) % 1;
+      this.color.multiplyScalar(0.84 + 0.3 * share);
     }
     if (mesh.instanceColor !== null) {
       this.color.toArray(mesh.instanceColor.array, row * 3);
+    }
+    mesh.geometry.getAttribute('look').setX(row, paint === null ? building : building + PAINTED);
+  }
+
+  private uploadColors(mesh: THREE.InstancedMesh, rows: readonly number[]): void {
+    this.upload(mesh.instanceColor, rows);
+    this.upload(mesh.geometry.getAttribute('look') as THREE.InstancedBufferAttribute, rows);
+    if (rows.some((row) => this.models.has(row))) {
+      this.models.repaint(this.paintOf);
+    }
+  }
+
+  /** Chooses the models near the camera again, if it moved or the city changed. */
+  private chooseModels(now: number): void {
+    const { mesh, layout } = this;
+    if (mesh === null || layout === null) {
+      return;
+    }
+    let shadows = this.daylight.follow(this.camera, this.controls.target, this.extent);
+    const moved = !this.chosenFrom.equals(this.camera.matrixWorld);
+    if (now >= this.modelsDue && (moved || this.modelsStale)) {
+      this.chosenFrom.copy(this.camera.matrixWorld);
+      const height = this.canvas.clientHeight;
+      const swapped = this.models.choose(layout, this.buildings, this.camera, height, this.paintOf);
+      for (const row of swapped) {
+        this.writeBox(mesh, row);
+      }
+      this.upload(mesh.instanceMatrix, swapped);
+      shadows ||= this.modelsStale || swapped.length > 0;
+      this.modelsStale = false;
+      this.modelsDue = now + MODEL_INTERVAL_MS;
+    }
+    if (shadows) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -387,7 +489,7 @@ export class City {
       for (const row of done) {
         this.writeColor(this.mesh, row);
       }
-      this.upload(this.mesh.instanceColor, done);
+      this.uploadColors(this.mesh, done);
     }
   }
 
@@ -417,6 +519,8 @@ export class City {
       this.landmarks.animate(now);
       this.fly(now);
       this.controls.update();
+      this.camera.updateMatrixWorld();
+      this.chooseModels(now);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
@@ -436,6 +540,11 @@ export class City {
     });
   }
 
+  /** For measuring. */
+  get modelTriangles(): number {
+    return this.models.triangles;
+  }
+
   /** The size of the city, for everything that is measured by it. */
   private get extent(): number {
     return Math.max(40, this.side);
@@ -448,6 +557,7 @@ export class City {
     this.camera.near = distance / 5000;
     this.camera.far = distance * 6;
     this.camera.updateProjectionMatrix();
+    this.daylight.resize(distance);
     this.controls.maxDistance = distance * 3;
     if (!this.cameraMoved) {
       this.controls.target.set(0, 0, 0);

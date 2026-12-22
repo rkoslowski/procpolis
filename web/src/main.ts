@@ -310,7 +310,7 @@ function run(token: string, status: StatusLine): void {
     }
     const start = performance.now();
     const first = layout.side === 0;
-    city.update(layout, store, layout.update(store, touched));
+    city.update(layout, store, layout.update(store, touched), touched);
     if (first) {
       openLens(); // every row is new
     } else if (lens !== null) {

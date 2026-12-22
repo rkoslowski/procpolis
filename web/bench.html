@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- A made-up city of any size, to look at the scene and to measure it. Not part of the app: Vite only builds index.html. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Procpolis: a made-up city</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        font:
+          12px system-ui,
+          sans-serif;
+      }
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #labels {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #labels div {
+        position: absolute;
+        color: #fff;
+        text-shadow:
+          0 0 4px #000,
+          0 0 2px #000;
+        white-space: nowrap;
+      }
+      #labels div[hidden] {
+        display: none;
+      }
+      #fps {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        padding: 4px 8px;
+        background: #000a;
+        color: #fff;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="labels"></div>
+    <div id="fps"></div>
+    <script type="module" src="/src/bench.ts"></script>
+  </body>
+</html>

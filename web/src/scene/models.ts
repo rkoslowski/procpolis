@@ -1,0 +1,261 @@
+import * as THREE from 'three';
+
+import { Building, STAGES, stageOf } from '../layout/buildings';
+import type { Box, CityLayout, Vacant } from '../layout/treemap';
+import { GROUND } from '../store/fs-store';
+import { build, hasModel, type Built } from './kit';
+import { houseMaterial } from './kit/material';
+
+/** A building gets a model once it is about this large on screen, in pixels, … */
+const SIMPLE_FROM = 16;
+/** … and the detailed one from here. */
+const DETAILED_FROM = 120;
+/** Triangles per level and frame. The nearest come first, and what doesn't fit stays simpler. */
+const SIMPLE_BUDGET = 1_100_000;
+const DETAILED_BUDGET = 1_500_000;
+/** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
+const MARGIN = 1.15;
+const FIRST_CAPACITY = 64;
+/** Of a tree, compared with its ground. */
+const TREE_HEIGHT = 0.6;
+
+interface Candidate extends Box {
+  /** The file, or null for a park. */
+  readonly row: number | null;
+  readonly distance: number;
+  /** Which model: building, then stage. */
+  readonly model: number;
+  readonly size: number;
+}
+
+/** One model at one level of detail, drawn many times. */
+interface Batch {
+  readonly built: Built;
+  mesh: THREE.InstancedMesh;
+  shown: readonly Candidate[];
+}
+
+/**
+ * The buildings near the camera as real models (ADR 0033). Every file also has a box in the one big mesh of
+ * City; that of a file shown here is hidden.
+ *
+ * The budgets are fixed, so a frame costs the same whether the city has a thousand files or a million.
+ */
+export class Models {
+  readonly group = new THREE.Group();
+  private readonly material = houseMaterial();
+  private readonly batches = new Map<string, Batch>();
+  private shown: ReadonlySet<number> = new Set();
+  private readonly frustum = new THREE.Frustum();
+  private readonly matrix = new THREE.Matrix4();
+  private readonly box = new THREE.Box3();
+  private readonly wide = new THREE.PerspectiveCamera();
+  /** Triangles in the last choice. */
+  triangles = 0;
+
+  has(row: number): boolean {
+    return this.shown.has(row);
+  }
+
+  /**
+   * Chooses again who gets a model. `paint` gives the color that a lens or a glow puts over a building, or
+   * null. Returns the rows that are shown now and weren't before, or the other way round.
+   */
+  choose(
+    layout: CityLayout,
+    buildings: Uint8Array,
+    camera: THREE.PerspectiveCamera,
+    screenHeight: number,
+    paint: (row: number) => THREE.Color | null,
+  ): number[] {
+    const candidates = this.near(layout, buildings, camera, screenHeight);
+    const chosen = new Map<Batch, Candidate[]>();
+    let simpleLeft = SIMPLE_BUDGET;
+    let detailedLeft = DETAILED_BUDGET;
+    const now = new Set<number>();
+    for (const candidate of candidates) {
+      const { row, model, size } = candidate;
+      const simple = this.batch(model, false);
+      const detailed = size >= DETAILED_FROM ? this.batch(model, true) : null;
+      let batch = simple;
+      if (detailed !== null && detailed.built.triangles <= detailedLeft) {
+        batch = detailed;
+        detailedLeft -= detailed.built.triangles;
+      } else if (simple.built.triangles <= simpleLeft) {
+        simpleLeft -= simple.built.triangles;
+      } else {
+        break;
+      }
+      if (row !== null) {
+        now.add(row);
+      }
+      const others = chosen.get(batch);
+      if (others === undefined) {
+        chosen.set(batch, [candidate]);
+      } else {
+        others.push(candidate);
+      }
+    }
+    for (const batch of this.batches.values()) {
+      this.fill(batch, chosen.get(batch) ?? [], paint);
+    }
+    this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
+    const before = this.shown;
+    this.shown = now;
+    return [...before]
+      .filter((row) => !now.has(row))
+      .concat([...now].filter((row) => !before.has(row)));
+  }
+
+  /** Colors the models again after a lens or a glow changed. */
+  repaint(paint: (row: number) => THREE.Color | null): void {
+    for (const { mesh, shown } of this.batches.values()) {
+      const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+      shown.forEach(({ row }, i) => {
+        const color = row === null ? null : paint(row);
+        state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+      });
+      state.needsUpdate = true;
+    }
+  }
+
+  /** Files with a model that are large enough on screen, the nearest first. */
+  private near(
+    layout: CityLayout,
+    buildings: Uint8Array,
+    camera: THREE.PerspectiveCamera,
+    screenHeight: number,
+  ): Candidate[] {
+    this.wide.copy(camera, false);
+    this.wide.fov = camera.fov * MARGIN;
+    this.wide.updateProjectionMatrix();
+    this.wide.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(
+      this.matrix.multiplyMatrices(this.wide.projectionMatrix, this.wide.matrixWorldInverse),
+    );
+    // Pixels per world unit at distance 1.
+    const focal = screenHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const found: Candidate[] = [];
+    const open = [GROUND];
+    for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
+      for (const row of layout.children(dir)) {
+        const building = (buildings[row] ?? Building.Unknown) as Building;
+        const isFolder = building === Building.Folder;
+        if (!isFolder && !hasModel(building)) {
+          continue;
+        }
+        const x = layout.x[row] ?? 0;
+        const z = layout.z[row] ?? 0;
+        const base = layout.base[row] ?? 0;
+        const width = layout.width[row] ?? 0;
+        const depth = layout.depth[row] ?? 0;
+        const top = layout.top[row] ?? base;
+        this.box.min.set(x, base, z);
+        this.box.max.set(x + width, top, z + depth);
+        const distance = this.box.distanceToPoint(camera.position);
+        // Nothing in a folder is larger than the folder, or taller than its highest building.
+        const size =
+          (Math.max(Math.min(width, depth), top - base) * focal) / Math.max(distance, 0.1);
+        if (size < SIMPLE_FROM || !this.frustum.intersectsBox(this.box)) {
+          continue;
+        }
+        if (isFolder) {
+          open.push(row);
+          const vacant = layout.vacant.get(row);
+          if (vacant !== undefined) {
+            this.nearParks(vacant, camera, focal, found);
+          }
+        } else {
+          const height = layout.height[row] ?? 0;
+          const model = building * STAGES + stageOf(height);
+          found.push({ row, x, z, base, width, depth, height, distance, size, model });
+        }
+      }
+    }
+    return found.sort((a, b) => a.distance - b.distance);
+  }
+
+  /** The free cells of a folder, as far as their trees can be seen. */
+  private nearParks(
+    { x, z, base, cellWidth, cellDepth, columns, from, to }: Vacant,
+    camera: THREE.PerspectiveCamera,
+    focal: number,
+    found: Candidate[],
+  ): void {
+    const height = Math.min(cellWidth, cellDepth) * TREE_HEIGHT;
+    for (let cell = from; cell < to; cell++) {
+      const box = {
+        x: x + (cell % columns) * cellWidth,
+        z: z + Math.floor(cell / columns) * cellDepth,
+        base,
+        width: cellWidth,
+        depth: cellDepth,
+        height,
+      };
+      this.box.min.set(box.x, base, box.z);
+      this.box.max.set(box.x + cellWidth, base + height, box.z + cellDepth);
+      const distance = this.box.distanceToPoint(camera.position);
+      const size = (height * focal) / Math.max(distance, 0.1);
+      if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
+        // Any choice will do, if it stays the same.
+        const stage = Math.floor(Math.abs(Math.sin(box.x * 12.9 + box.z * 78.2)) * 4373) % STAGES;
+        found.push({ row: null, ...box, distance, size, model: Building.Park * STAGES + stage });
+      }
+    }
+  }
+
+  /** Models are built when they are needed for the first time. */
+  private batch(model: number, detailed: boolean): Batch {
+    const key = `${String(model)}${detailed ? 'd' : 's'}`;
+    let batch = this.batches.get(key);
+    if (batch === undefined) {
+      const built = build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
+      batch = { built, mesh: this.mesh(built.geometry, FIRST_CAPACITY), shown: [] };
+      this.batches.set(key, batch);
+    }
+    return batch;
+  }
+
+  private mesh(geometry: THREE.BufferGeometry, capacity: number): THREE.InstancedMesh {
+    geometry.setAttribute(
+      'state',
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
+    );
+    const mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
+    mesh.frustumCulled = false; // choose() already did it, one by one
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  private fill(
+    batch: Batch,
+    shown: readonly Candidate[],
+    paint: (row: number) => THREE.Color | null,
+  ): void {
+    batch.shown = shown;
+    if (shown.length > batch.mesh.instanceMatrix.count) {
+      this.group.remove(batch.mesh);
+      batch.mesh.dispose();
+      // The old buffer of `state` is freed with the geometry, which is uploaded again.
+      batch.built.geometry.dispose();
+      batch.mesh = this.mesh(batch.built.geometry, shown.length * 2);
+    }
+    const { mesh } = batch;
+    mesh.count = shown.length;
+    mesh.visible = shown.length > 0;
+    if (shown.length === 0) {
+      return;
+    }
+    const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+    shown.forEach(({ row, x, z, base, width, depth, height }, i) => {
+      this.matrix.makeScale(width, height, depth).setPosition(x, base, z);
+      mesh.setMatrixAt(i, this.matrix);
+      const color = row === null ? null : paint(row);
+      state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    state.needsUpdate = true;
+  }
+}

@@ -1,0 +1,40 @@
+import { Box3 } from 'three';
+import { describe, expect, it } from 'vitest';
+
+import { Building, STAGES } from '../../layout/buildings';
+import { build, hasModel } from './index';
+
+const kinds = Object.values(Building).filter(hasModel);
+
+describe('the kit', () => {
+  it('has models for programs, libraries, texts and parks', () => {
+    expect(kinds).toEqual([Building.Program, Building.Library, Building.Text, Building.Park]);
+  });
+
+  it.each(kinds)('fits every stage of building %i into its box', (kind) => {
+    for (let stage = 0; stage < STAGES; stage++) {
+      for (const detailed of [false, true]) {
+        const { geometry } = build(kind, stage, detailed);
+        geometry.computeBoundingBox();
+        const bounds = geometry.boundingBox ?? new Box3();
+        // Cornices and leaves may reach out a little, but not into the neighbor.
+        for (const low of bounds.min.toArray()) {
+          expect(low).toBeGreaterThan(-0.08);
+        }
+        for (const high of bounds.max.toArray()) {
+          expect(high).toBeLessThan(1.08);
+        }
+        // And it is as high as the file is big, or the skyline would lie.
+        expect(bounds.max.y).toBeGreaterThan(0.93);
+      }
+    }
+  });
+
+  it.each(kinds)('keeps the simple level of building %i cheap', (kind) => {
+    for (let stage = 0; stage < STAGES; stage++) {
+      const simple = build(kind, stage, false).triangles;
+      const detailed = build(kind, stage, true).triangles;
+      expect(simple).toBeLessThan(detailed / 3);
+    }
+  });
+});

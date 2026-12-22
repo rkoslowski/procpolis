@@ -10,6 +10,8 @@ import { GROUND, type FsStore } from '../store/fs-store';
 const CELL = 10;
 /** Share of its grid cell a building covers. */
 const FOOTPRINT = 0.7;
+/** How much longer than wide it can be. A file alone in a folder can have a very long cell. */
+const WIDEST = 1.5;
 /** Thickness of a directory's slab. Subdirectories stand on it, so depth shows as height. */
 const SLAB = 0.5;
 
@@ -31,6 +33,22 @@ export interface Rect {
   readonly z: number;
   readonly width: number;
   readonly depth: number;
+}
+
+/**
+ * The free cells of a folder: its grid has room for more files, so that a new one doesn't move the others.
+ * Cells count from the left, then from the back to the front.
+ */
+export interface Vacant {
+  readonly x: number;
+  readonly z: number;
+  readonly base: number;
+  readonly cellWidth: number;
+  readonly cellDepth: number;
+  readonly columns: number;
+  /** The first free cell, and the one after the last. */
+  readonly from: number;
+  readonly to: number;
 }
 
 /** A box, given by its corner with the smallest coordinates and its size. */
@@ -101,6 +119,8 @@ export class CityLayout {
   top = new Float32Array(0);
   /** Files and directories inside a directory, at any depth. 0 for a file. */
   entries = new Uint32Array(0);
+  /** Free ground, by folder. */
+  readonly vacant = new Map<number, Vacant>();
   /** Side length of the whole square city, centered on the origin. */
   side = 0;
 
@@ -212,6 +232,7 @@ export class CityLayout {
     for (const dir of regrouped) {
       if (dir !== GROUND && this.isDir[dir] !== 1) {
         this.childLists.delete(dir);
+        this.vacant.delete(dir);
         this.stale.delete(dir);
         continue;
       }
@@ -301,6 +322,9 @@ export class CityLayout {
     for (let i = fileCount; i < rows.length; i++) {
       weights.push(roundUpToPowerOfTwo(this.entries[rows[i] ?? 0] ?? 0));
     }
+    if (fileCount === 0) {
+      this.vacant.delete(dir);
+    }
     if (weights.length === 0) {
       return;
     }
@@ -318,14 +342,26 @@ export class CityLayout {
       const columns = Math.max(1, Math.ceil(Math.sqrt((capacity * rect.width) / rect.depth)));
       const cellWidth = rect.width / columns;
       const cellDepth = rect.depth / Math.ceil(capacity / columns);
+      this.vacant.set(dir, {
+        x: rect.x,
+        z: rect.z,
+        base: floor,
+        cellWidth,
+        cellDepth,
+        columns,
+        from: fileCount,
+        to: columns * Math.ceil(capacity / columns),
+      });
+      const width = Math.min(cellWidth, cellDepth * WIDEST) * FOOTPRINT;
+      const depth = Math.min(cellDepth, cellWidth * WIDEST) * FOOTPRINT;
       for (let n = 0; n < fileCount; n++) {
         const row = rows[n] ?? 0;
         this.place(
           row,
-          rect.x + ((n % columns) + (1 - FOOTPRINT) / 2) * cellWidth,
-          rect.z + (Math.floor(n / columns) + (1 - FOOTPRINT) / 2) * cellDepth,
-          cellWidth * FOOTPRINT,
-          cellDepth * FOOTPRINT,
+          rect.x + ((n % columns) + 0.5) * cellWidth - width / 2,
+          rect.z + (Math.floor(n / columns) + 0.5) * cellDepth - depth / 2,
+          width,
+          depth,
           floor,
           buildingHeight(store.sizes[row] ?? 0),
         );
