@@ -1,0 +1,239 @@
+# Visual design: what every inventory row looks like
+
+The style is the Berlin of today, built by code ([ADR 0033](adr/0033-berlin-from-a-kit.md)). Decided with the user on
+2026-12-22: the buildings for files, their meaning, and the Berlin model of each quarter. How the single rows look inside a
+quarter is still a draft, settled when that quarter is built. The forms Place, Look and Detail come from
+[scope.md](scope.md) (ADR 0028).
+
+The models are simplified so that you recognize them, not exact copies.
+
+## 1. The visual language: one meaning per channel
+
+So that looks never collide, each visual channel carries one kind of meaning everywhere in the city:
+
+| Channel | Means | Example |
+| --- | --- | --- |
+| Ground | Where something lives: a folder, a mount, a quarter | A district is a plate; its material shows the filesystem |
+| Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
+| Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
+| Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
+| Lit windows | Activity going on inside, now | A program with running processes has lit windows |
+| Glow, for a moment | Something just happened | Blue: started; green: ended well; red: failed; purple: ended for lack of memory; white: changed |
+| Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
+| Motion | Flow: work, data, traffic | Turbines turn with the clock rate, roads carry traffic |
+| Figures | Processes, the inhabitants | They stand on the roof or in front of their program's building |
+| Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
+
+## 2. Quarter by quarter (Place and Look rows)
+
+### The districts: the files
+
+| Row | Looks like |
+| --- | --- |
+| Directory tree | Districts are plates, subfolders plates on plates; a big folder is a wide plaza |
+| File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
+| File types | Shape: a directory is a plaza, a file a building, a symlink a signpost pointing at its target, a FIFO or socket a small kiosk |
+| Content type | Shape of the building, see the table below |
+| Mount tree | A mount starts a new plate, raised or lowered, with a border |
+| Filesystem types, Volatile dirs | Ground material: btrfs stone, ext4 brick, tmpfs water-like glass (it is gone at the next start), overlay/composefs metal grating, vfat sand |
+| Disk usage | A gauge at the edge of the mount's plate; a nearly full plate gets cracks |
+| setuid / world-writable / capabilities | Lens "More rights" (recolors); also a small flag on the roof of setuid programs, always visible |
+| SELinux file labels | Lens (recolors) |
+| File change events | White glow |
+| Live file I/O | Glow: blue-green while read, orange while written (`just sensor-up files`) |
+| Lifecycle events, exit codes | The program's building glows: blue at a start, green or red at the end |
+| Shared libraries | Lens "Running programs": warehouses lit while in use; roads to their users come with motion (below) |
+| OOM kills | Purple glow and a mark |
+| Page cache residency | (Maybe) lit windows, if a way is found |
+
+**What a file is** (shape), each in five sizes, from the shed of an almost empty file to the tower of a huge one:
+
+| File | Building |
+| --- | --- |
+| Program | Gewerbehof: red brick, large arched workshop windows, a chimney |
+| Library | Long brick warehouse with many loading doors |
+| Text, documents, settings | Mietshaus: the ochre house that grows from Laube to Hochhaus |
+| Source code | Office block with a stone grid |
+| Script | Imbiss or small workshop with a sign |
+| Pictures, sounds, media | Baugruppe: white, wood, a lot of glass |
+| Archive | Grain silo of brick |
+| Unknown | Plattenbau: plain, and nothing says what is inside |
+
+### Inhabitants: the processes
+
+| Row | Looks like |
+| --- | --- |
+| Process list | Small figures on and around the building of their program; many processes become a crowd |
+| State | Figure's pose or color: running walks, sleeping sits, stuck on the disk (D) stands still with a red dot |
+| Zombies and orphans | Gray, see-through figures |
+| CPU usage | How fast a figure moves, and how bright the windows behind it are |
+| I/O counters | Figures carry boxes when they use the disk |
+| Per-process usage (memory) | Size of the figure |
+| Per-process traffic live | A small antenna that flickers with traffic |
+
+### Power station: processors and load
+
+**Berlin model:** a generic Kraftwerk with big cooling towers. The steam above them is the load.
+
+| Row | Looks like |
+| --- | --- |
+| CPU topology | One cooling tower per core, its hardware threads as two halls at its foot |
+| CPU frequency and idle states | Turbines spin with the clock rate; an idle core goes dark |
+| Run queue per CPU, Scheduler | A queue of crates in front of each generator; a different roof when sched_ext has taken over |
+| Uptime and load average | The load tower: three bars (1, 5, 15 minutes) |
+| Memory pressure, PSI | The control room: dials with needles |
+| Energy use | Power lines between the halls glow with the watts |
+| GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, the poster wall shows its memory |
+
+### Reservoir: memory
+
+**Berlin model:** the Schöneberg Gasometer. Its tank rises and sinks in the steel frame as memory fills and empties.
+
+| Row | Looks like |
+| --- | --- |
+| System totals, Kernel memory, Kernel memory use | Gas holders, risen as far as they are full: programs, cache, kernel, empty |
+| Huge pages and THP | A tank with big blocks instead of water |
+| Swap, zram and swap | A tank set into the ground; zram's water is denser (compressed) |
+| Paging activity | Pumps between the tanks turn with the pages moved |
+
+### Bell tower: interrupts
+
+**Berlin model:** the Carillon in the Tiergarten, a tower full of bells.
+
+| Row | Looks like |
+| --- | --- |
+| Interrupts, Softirqs | One bell per device; it swings as often as it rings, and softirqs are smaller bells |
+
+### Weather station and sky
+
+**Berlin model:** the TV Tower, visible from everywhere. Its sphere glows with the temperature.
+
+| Row | Looks like |
+| --- | --- |
+| Temperatures and fans | Thermometers and fans that turn; across the city, heat haze and a warmer light when hot |
+| Power and battery | A battery building that empties; on mains power a cable to it |
+| (whole city) | Daylight or night, as you choose; load could make the city busier at night (more lit windows) |
+
+### Reichstag: the kernel and its protections (called "Citadel" in the app until it is built)
+
+**Berlin model:** the Reichstag with its glass dome. No walls: protections are flags on the lawn in front of it.
+
+| Row | Looks like |
+| --- | --- |
+| Version and build config | The building itself, with the version over the portal instead of the inscription |
+| Kernel log | A red light in the dome while the kernel wrote errors |
+| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Flagpoles on the lawn: flag at the top when the protection holds, half way down when it could be stronger, none when it is off |
+| Active LSMs | Entrance checks on the way to the portal, in the order the kernel asks them |
+| CPU vulnerability mitigations | Panes of the glass dome: clear when safe, dark when vulnerable |
+| SELinux mode and policy | The big flag on the roof: green enforcing, yellow permissive |
+| Syscall gates | Twelve doors behind the columns, as wide open as the calls going through |
+| Kernel threads | The staff, in the four corner towers |
+| Loaded modules | The offices of the members of parliament, small buildings beside it; unsigned ones marked |
+| Livepatches | Scaffolding |
+| SELinux denials live | Barriers before the entrance checks: one per broken rule, red when refused |
+| Audit subsystem | The Teufelsberg listening station with its white domes |
+
+### Harbour: the system images (now "Shipyard")
+
+**Berlin model:** the Westhafen, one ship per image.
+
+| Row | Looks like |
+| --- | --- |
+| ostree / composefs deployments, Boot entries | Ships: the running one in the water, the next one on the slipway, older ones in the dock |
+
+### Guest house: programs from elsewhere
+
+**Berlin model:** the Tacheles, a ruin that people still lived and worked in.
+
+| Row | Looks like |
+| --- | --- |
+| Deleted executables | A ruin: the program is gone, its people are still there |
+| (hidden, from elsewhere) | An inn with closed shutters, and one with foreign flags |
+
+### City gates: the network
+
+**Berlin model:** the Brandenburg Gate for the interface with the default route, the Oberbaumbrücke for the others.
+
+| Row | Looks like |
+| --- | --- |
+| Interfaces, Interface traffic | Gates, as tall as their traffic; red with errors; the main gate is the biggest |
+| Wi-Fi | An antenna on its gate with signal bars |
+| Neighbors | Tents and carts outside the wall, in front of their gate |
+| TCP/UDP sockets, Listening attack surface, Exposure | Doors: open to every network = red door to the outside, only here = door to the inside |
+| Firewall | Toll houses next to the gates, one per zone |
+| Unix domain sockets, Wayland clients | Squares inside the wall where clients meet their server (display, message bus) |
+| Connections, Anonymous pipes (motion) | Roads with moving lights: out through a gate for the network, between buildings for pipes and local sockets |
+
+### Compounds: containers and sandboxes
+
+**Berlin model:** courtyards behind courtyards, like the Hackesche Höfe.
+
+| Row | Looks like |
+| --- | --- |
+| Podman containers, toolbox/distrobox, Flatpak apps and sandboxes, Namespace groups | Walled compounds, each with its processes; a toolbox has a gate open to your home |
+| Escape surface | A breach in the wall, in red |
+
+### Workshop: devices
+
+**Berlin model:** the halls of the old railway works (RAW), one machine per device.
+
+| Row | Looks like |
+| --- | --- |
+| PCI tree | Large machines on the factory floor, connected along their bridges |
+| USB tree, Input devices | Workbenches hanging on their hubs like branches |
+| Camera and microphone | A red recording light while in use |
+| Hotplug events | A new device rises with a glow; a removed one sinks and stays flat and gray |
+
+### Storage: the disks
+
+**Berlin model:** a U-Bahn station cut open, one level per layer. Encryption is a vault door, like that of the club Tresor.
+
+| Row | Looks like |
+| --- | --- |
+| Block devices, Storage devices | A stack of layers under the city: disk, partitions, the LUKS layer with a lock, btrfs, subvolumes |
+| btrfs subvolumes | Pillars that carry the mounts above |
+
+### Town hall: who belongs together
+
+**Berlin model:** the Rotes Rathaus. Its tower clock shows whether the time is synchronized.
+
+| Row | Looks like |
+| --- | --- |
+| Hierarchy, Units, Unit to process mapping, User instance | Nested plazas (slices) with a building per service and app: height is memory |
+| CPU (of a group) | How lit the building is |
+| Unit states | Failed: a red beacon; starting or stopping: blinking |
+| Freezer | Iced over |
+| Timers, Scheduled jobs | The World Clock of Alexanderplatz, with the timers on its ring in the order they run next |
+| Clocks and time sync | The clock in the tower of the town hall: green when synchronized |
+| Journal, live stream | A small red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) carries the latest messages |
+| Core dumps, Crashes | Smoke from the building of a crashed program; a section of burnt-out houses |
+| Users and groups | Houses of the users, as big as what they run |
+| Security exposure score | Grouping of the inhabitants (well, partly, hardly locked in) |
+| (registry) | A board with the programs started in the last minute |
+
+## 3. Information only (Detail): the inspector
+
+These 75 rows stay text in the inspector, the panel you get by clicking. The visual pass gives the inspector a better
+layout (sections, small charts, links between things), but no building changes for them.
+
+- Files: ELF hardening, hard links, symlinks (target), ACLs, extended attributes, immutable flags, sparse files, file locks.
+- Processes: tree, threads, command line and folders, sessions, credentials, processor and affinity, scheduling class,
+  context switches, OOM score, ptrace, seccomp, signals, delay accounting.
+- Memory: memory map, writable and executable regions, memfd, buddy allocator, slab caches, page faults.
+- systemd: dependencies, socket activation, sandboxing, drop-ins, Quadlets, logins, boot timeline.
+- cgroups: membership, I/O, PIDs, pressure, cpuset, device access.
+- Containers: namespace types, user mappings, image layers, container networking, chroot, virtual machines.
+- Security: logins, sudo, credentials, capabilities, SELinux domains, input device readers, eBPF programs.
+- Network: addresses, routes and rules, socket owners, connection health, XDP, netlink sockets.
+- IPC: named pipes, the system bus, shared memory, memfd sharing, event fds.
+- Kernel: taint flags, eBPF maps, pstore crashes, firmware.
+- Hardware: CPU caches, driver and module, IOMMU groups, TPM.
+- Time: package changes.
+
+## 4. Open questions, for the step in which they matter
+
+1. Figures for processes: always, or only when you zoom in? (Up close only is much cheaper.)
+2. Roads between processes (pipes, sockets, libraries): all of them, or only for what is selected? All of them can turn the
+   city into spaghetti.
+
+Settled: day and night both, with a control for the time of day.

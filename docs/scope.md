@@ -345,6 +345,6 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 ## Visual pass (M6, not inventory rows)
 
-Data comes first (ADR 0008, amendment; ADR 0023, which also has the direction). Collected here so nothing is lost:
+The style is Berlin (ADR 0033); what each row looks like is in [visual-design.md](visual-design.md). Collected here so nothing is lost:
 figures for processes, lines from the kernel to the programs it starts, fog and bloom, night mode,
 materials and building shapes, smooth growth and movement, a better opening camera.
