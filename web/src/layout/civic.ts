@@ -27,7 +27,7 @@ import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { auditOffice } from './audit';
 import { cityGates } from './city-gates';
 import { compoundsQuarter } from './compounds';
-import { gates } from './gates';
+import { doors } from './doors';
 import { BLOCKS, type Crowd } from './people';
 import {
   building,
@@ -624,7 +624,7 @@ const blockOf = (id: string, name: string, about: string, people: readonly numbe
     people,
   });
 
-function citadel(
+function reichstag(
   desk: Desk,
   crowd: Crowd,
   refusals: readonly Refusal[],
@@ -633,7 +633,7 @@ function citadel(
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
-  const wall = store.items('security').map((item) => {
+  const flags = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
     return protection('security', item, checkSetting(item, value), String(value), [
       ...desk.take('security', item),
@@ -652,7 +652,7 @@ function citadel(
         desk.take('security modules', item),
       ),
     );
-  const shields = store.items('vulnerabilities').map((item) => {
+  const panes = store.items('vulnerabilities').map((item) => {
     const state = valueOf('vulnerabilities', item, 'state');
     return protection(
       'vulnerabilities',
@@ -662,7 +662,7 @@ function citadel(
       desk.take('vulnerabilities', item),
     );
   });
-  // Build options that protect stand in the wall; the others are lines of the keep (ADR 0028).
+  // Build options that protect have a flag too; the others are lines of the kernel (ADR 0028).
   const traits: GroupedFact[] = [];
   for (const item of store.items('kernel config')) {
     const value = valueOf('kernel config', item, 'value');
@@ -671,7 +671,7 @@ function citadel(
     if (check === null || check.mark === 'info') {
       traits.push(...facts.map((fact) => ({ ...fact, key: item })));
     } else {
-      wall.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
+      flags.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
     }
   }
   const repairs = store
@@ -715,7 +715,7 @@ function citadel(
               : `, on ${crashedAt.toISOString().slice(0, 10)}`
           }.`,
         ];
-  const keep =
+  const kernel =
     release === null
       ? []
       : [
@@ -783,22 +783,47 @@ function citadel(
         people,
       }),
     );
-  const judged = [...wall, ...shields];
+  const judged = [...flags, ...panes];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
-    name: 'Citadel',
-    about: 'The kernel, its protection and its modules.',
+    name: 'Reichstag',
+    about:
+      'The seat of the kernel, with its protections on the lawn and its modules in the offices beside it.',
     summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
     sections: [
-      { name: 'Wall', buildings: wall, isWall: true },
-      gates(desk),
-      { name: 'Modules', buildings: modules, weight: 90 },
-      { name: 'Keep', buildings: keep, weight: 40 },
-      { name: 'Guards', buildings: guards, weight: 15 },
-      { name: 'Shields for the processor', buildings: shields },
+      {
+        name: 'Flags',
+        about:
+          'One flag for each protection. At the top: it holds. Half way down and orange: it could be stronger. A bare pole: there is nothing to judge. SELinux has the large flag on the roof.',
+        buildings: flags,
+      },
+      doors(desk),
+      {
+        name: 'Modules',
+        about:
+          'Parts of the kernel that are loaded when they are needed, mostly drivers. The larger the module, the higher its office. Orange: no valid signature.',
+        buildings: modules,
+      },
+      { name: 'Kernel', buildings: kernel },
+      {
+        name: 'Entrance checks',
+        about:
+          'Security modules of the kernel. Every request passes them in this order, and each of them can refuse it.',
+        buildings: guards,
+      },
+      {
+        name: 'Dome',
+        about:
+          'One pane for each known hole in the design of processors. Clear: this processor is safe from it. Dark: it is not.',
+        buildings: panes,
+      },
       { name: 'Repairs', buildings: repairs },
       { name: 'eBPF programs', buildings: programs },
-      { name: 'Staff', buildings: staff, weight: 15 },
+      {
+        name: 'Staff',
+        about: 'The threads of the kernel itself live in the four towers.',
+        buildings: staff,
+      },
       ...auditOffice(desk, refusals),
     ],
   };
@@ -960,7 +985,7 @@ export function planQuarters(
   return [
     (d: Desk) => powerStation(d, processes),
     bellTower,
-    (d: Desk) => citadel(d, crowd, refusals, processes),
+    (d: Desk) => reichstag(d, crowd, refusals, processes),
     reservoir,
     weatherStation,
     shipyard,

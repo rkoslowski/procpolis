@@ -115,24 +115,25 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Power and battery | A battery building that empties; on mains power a cable to it |
 | (whole city) | Daylight or night, as you choose; load could make the city busier at night (more lit windows) |
 
-### Reichstag: the kernel and its protections (called "Citadel" in the app until it is built)
+### Reichstag: the kernel and its protections
 
 **Berlin model:** the Reichstag with its glass dome. No walls: protections are flags on the lawn in front of it.
 
 | Row | Looks like |
 | --- | --- |
-| Version and build config | The building itself, with the version over the portal instead of the inscription |
+| Version and build config | The building itself, with the version as a label over the portico, where the real one has its inscription |
 | Kernel log | A red light in the dome while the kernel wrote errors |
-| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Flagpoles on the lawn: flag at the top when the protection holds, half way down when it could be stronger, none when it is off |
+| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Flagpoles on the lawn: a green flag at the top when the protection holds, an orange one half way down when it could be stronger or is off, none when there is nothing to judge |
 | Active LSMs | Entrance checks on the way to the portal, in the order the kernel asks them |
 | CPU vulnerability mitigations | Panes of the glass dome: clear when safe, dark when vulnerable |
-| SELinux mode and policy | The big flag on the roof: green enforcing, yellow permissive |
-| Syscall gates | Twelve doors behind the columns, as wide open as the calls going through |
+| SELinux mode and policy | The large flag on the roof, with the same meaning as the others |
+| Syscall gates | Twelve doors behind the columns, dark without calls, and the more calls the wider the light |
 | Kernel threads | The staff, in the four corner towers |
 | Loaded modules | The offices of the members of parliament, small buildings beside it; unsigned ones marked |
 | Livepatches | Scaffolding |
-| SELinux denials live | Barriers before the entrance checks: one per broken rule, red when refused |
-| Audit subsystem | The Teufelsberg listening station with its white domes |
+| eBPF programs that processes hold | Site offices behind the house, stacked by their number |
+| SELinux denials live | Barriers before the entrance checks, one per broken rule: closed when refused, open when only noted |
+| Audit subsystem | The Teufelsberg listening station behind the house: a white dome per type of record, the larger the more records |
 
 ### Harbour: the system images (now "Shipyard")
 

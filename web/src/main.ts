@@ -118,7 +118,7 @@ function run(token: string, status: StatusLine): void {
   let hotplugShown: number | null = null;
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
-  let plan: CivicPlan = { places: [], walls: [] };
+  let plan: CivicPlan = { places: [], pieces: [] };
   let crowd = sortPeople(processes, store);
   const findPlace = (id: string) => plan.places.find((place) => place.id === id);
 

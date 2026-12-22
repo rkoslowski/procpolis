@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+
+import type { Piece } from '../layout/civic-layout';
+import type { LandmarkModel } from '../layout/reichstag';
+import { buildLandmark } from './kit';
+import { houseMaterial } from './kit/material';
+
+/** Color and strength for the attribute `state` of the house material: over 1, it shines. */
+export type Tint = readonly [color: THREE.Color, strength: number];
+
+interface Batch {
+  mesh: THREE.InstancedMesh;
+  readonly isGlass: boolean;
+}
+
+/**
+ * The models of the quarters with a landmark (ADR 0033): one InstancedMesh per model and level of detail. There
+ * are few enough of them that a whole quarter changes its level at once.
+ */
+export class Pieces {
+  readonly group = new THREE.Group();
+  private readonly levels = [new THREE.Group(), new THREE.Group()] as const;
+  private readonly material = houseMaterial();
+  private readonly glass = new THREE.MeshStandardMaterial({
+    color: 0xa9c4cc,
+    depthWrite: false, // or the glass in front would hide that behind it
+    opacity: 0.3,
+    roughness: 0.08,
+    side: THREE.DoubleSide,
+    transparent: true,
+  });
+  private readonly batches = new Map<string, Batch>();
+  private pieces: readonly Piece[] = [];
+  private isDetailed = false;
+  /** What was drawn last, to find out whether shadows are different now. */
+  private drawn = '';
+
+  constructor() {
+    this.group.add(...this.levels);
+    this.setDetailed(false);
+  }
+
+  /** Returns whether something has moved. */
+  show(pieces: readonly Piece[], tintOf: (piece: Piece) => Tint | null): boolean {
+    this.pieces = pieces;
+    this.fill(tintOf);
+    const drawn = pieces
+      .filter(({ lit }) => lit !== true) // light has no shadow
+      .map(({ model, box }) => `${model} ${String(box.x)} ${String(box.z)} ${String(box.height)}`)
+      .join();
+    const moved = drawn !== this.drawn;
+    this.drawn = drawn;
+    return moved;
+  }
+
+  /** Returns whether that is new. */
+  setDetailed(isDetailed: boolean): boolean {
+    const isNew = isDetailed !== this.isDetailed;
+    this.isDetailed = isDetailed;
+    this.levels[0].visible = !isDetailed;
+    this.levels[1].visible = isDetailed;
+    return isNew;
+  }
+
+  /** Writes all of them, in both levels. */
+  fill(tintOf: (piece: Piece) => Tint | null): void {
+    const byModel = new Map<LandmarkModel, Piece[]>();
+    for (const piece of this.pieces) {
+      byModel.set(piece.model, [...(byModel.get(piece.model) ?? []), piece]);
+    }
+    for (const [key, { mesh }] of this.batches) {
+      mesh.visible = byModel.has(key.slice(1) as LandmarkModel);
+    }
+    const matrix = new THREE.Matrix4();
+    const turned = new THREE.Matrix4();
+    for (const [model, pieces] of byModel) {
+      for (const level of [0, 1] as const) {
+        const { mesh } = this.batch(model, level, pieces.length);
+        const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+        mesh.count = pieces.length;
+        pieces.forEach((piece, i) => {
+          const { box, turn = 0 } = piece;
+          // The unit cube around its own middle, turned, then to where it stands.
+          matrix.makeScale(box.width, box.height, box.depth);
+          matrix.setPosition(-box.width / 2, 0, -box.depth / 2);
+          matrix.premultiply(
+            turned
+              .makeRotationY(turn)
+              .setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),
+          );
+          mesh.setMatrixAt(i, matrix);
+          const [color, strength] = tintOf(piece) ?? [null, 0];
+          state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, strength);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        state.needsUpdate = true;
+      }
+    }
+  }
+
+  private batch(model: LandmarkModel, level: 0 | 1, count: number): Batch {
+    const key = `${String(level)}${model}`;
+    const old = this.batches.get(key);
+    if (old !== undefined && old.mesh.instanceMatrix.count >= count) {
+      return old;
+    }
+    if (old !== undefined) {
+      this.levels[level].remove(old.mesh);
+      old.mesh.dispose();
+      old.mesh.geometry.dispose();
+    }
+    const { geometry, isGlass } = buildLandmark(model, level === 1);
+    const capacity = Math.ceil(count * 1.25);
+    geometry.setAttribute(
+      'state',
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
+    );
+    const mesh = new THREE.InstancedMesh(geometry, isGlass ? this.glass : this.material, capacity);
+    mesh.frustumCulled = false; // its bounds would have to follow every change
+    mesh.castShadow = !isGlass;
+    mesh.receiveShadow = !isGlass;
+    this.levels[level].add(mesh);
+    const batch = { mesh, isGlass };
+    this.batches.set(key, batch);
+    return batch;
+  }
+}

@@ -307,7 +307,8 @@ export class City {
   private nameables(): Nameable[] {
     return this.landmarks.places.map((place): Nameable => {
       const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
-      const { quarter, section, building } = place;
+      const { quarter, section, building, label } = place;
+      const scale = this.landmarks.group.scale.x;
       return building === null || isGround(place)
         ? {
             // In front of what stands on it.
@@ -317,7 +318,10 @@ export class City {
               building === null ? (section?.name ?? quarter.name) : displayName(building.name, 40),
           }
         : {
-            at: new THREE.Vector3(x + width / 2, base + height, z + depth / 2),
+            at:
+              label === undefined
+                ? new THREE.Vector3(x + width / 2, base + height, z + depth / 2)
+                : new THREE.Vector3(label.x, label.y, label.z).multiplyScalar(scale),
             width: width * 2, // a building is narrower than its name
             name: () => displayName(building.name, 40),
           };
@@ -452,7 +456,9 @@ export class City {
       this.modelsStale = false;
       this.modelsDue = now + MODEL_INTERVAL_MS;
     }
-    if (shadows) {
+    this.landmarks.look(this.camera);
+    if (shadows || this.landmarks.shadowsStale) {
+      this.landmarks.shadowsStale = false;
       this.renderer.shadowMap.needsUpdate = true;
     }
   }

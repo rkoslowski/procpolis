@@ -225,8 +225,10 @@ float pixel = max(length(alongX), length(alongY));
 Look look = lookOf(surface, diffuseColor.rgb, vAt, pixel);
 // A lens or a glow paints over everything, but light and dark parts stay apart.
 float shade = 0.45 + 0.75 * dot(look.color + look.light, vec3(0.3, 0.59, 0.11));
-look.color = mix(look.color, vState.rgb * shade, vState.a);
-look.light *= 1.0 - vState.a;
+float over = min(vState.a, 1.0);
+look.color = mix(look.color, vState.rgb * shade, over);
+// Above 1, it shines in that color.
+look.light = look.light * (1.0 - over) + vState.rgb * max(vState.a - 1.0, 0.0);
 diffuseColor.rgb = look.color;`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = look.rough;')

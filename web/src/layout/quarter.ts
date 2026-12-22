@@ -41,10 +41,6 @@ export interface Section {
   readonly buildings: readonly Building[];
   /** How much ground it gets. By default, as much as it has buildings. */
   readonly weight?: number;
-  /** The buildings stand along the edge of the quarter, as towers of its wall. */
-  readonly isWall?: boolean;
-  /** They stand in the front of the wall and are wide instead of high. Only with `isWall`. */
-  readonly isGate?: boolean;
 }
 
 export interface Quarter {

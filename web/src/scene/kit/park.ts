@@ -9,19 +9,20 @@ import { P, type Model } from './parts';
 const bark = paint(Surface.Wood, '#5a4634');
 const GREENS = ['#55802f', '#4a7a35', '#6a8a34', '#5f8440'].map((color) => new THREE.Color(color));
 
-function tree(b: Builder, r: Random, x: number, z: number, height: number): void {
+/** A tree on ground at height y. */
+export function tree(b: Builder, r: Random, x: number, z: number, height: number, y = 0): void {
   const crown = height * 0.36;
   b.lathe(
     [x, z],
     [
-      [height * 0.03, 0],
-      [height * 0.018, height * 0.45],
+      [height * 0.03, y],
+      [height * 0.018, y + height * 0.45],
     ],
     7,
     bark,
   );
   const green = GREENS[Math.floor(r() * GREENS.length)] ?? new THREE.Color('green');
-  const middle = height - crown;
+  const middle = y + height - crown;
   // A crown of several clusters, or it would be a ball.
   b.leaves([x, middle, z], [crown * 0.82, crown], 200, height * 0.04, green, r);
   for (let i = 0; i < 4; i++) {

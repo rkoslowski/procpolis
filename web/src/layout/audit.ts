@@ -9,7 +9,7 @@ import {
   type Section,
 } from './quarter';
 
-// The audit office of the citadel: the kernel's audit log, and what SELinux refused (ADR 0027).
+// The audit office, behind the Reichstag: the kernel's audit log, and what SELinux refused (ADR 0027).
 // Pure TypeScript, no DOM and no Three.js.
 
 /** As many records of one type as make a building as high as it gets. */
@@ -81,14 +81,15 @@ export function auditOffice(desk: Desk, refusals: readonly Refusal[]): Section[]
   return [
     {
       name: 'Audit office',
-      about: 'The kernel’s audit log: what it records, by type.',
+      about:
+        'The kernel’s audit log: what it records, by type. The larger a dome of this listening station, the more records.',
       buildings: [...office(desk), ...records],
       weight: 10,
     },
     {
       name: 'Refusals',
       about:
-        'What SELinux refused since you opened the city, one building per rule: who asked (the type of its domain) and for what (the type of the thing). Higher: more often. Red: refused; blue: only noted, because the domain is permissive.',
+        'What SELinux refused since you opened the city, one barrier per rule: who asked (the type of its domain) and for what (the type of the thing). Closed: refused. Open: only noted, because the domain is permissive.',
       summary: refusals.length === 1 ? '1 rule' : `${refusals.length.toLocaleString('en')} rules`,
       // By name, so that they keep their places.
       buildings: refusals.map(refusal).sort((a, b) => (a.id < b.id ? -1 : 1)),

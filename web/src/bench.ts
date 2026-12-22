@@ -5,13 +5,19 @@ import { Building, buildingOf, stageOf } from './layout/buildings';
 import { CityLayout } from './layout/treemap';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
+import { planQuarters } from './layout/civic';
+import { placeQuarters } from './layout/civic-layout';
+import { BLOCKS } from './layout/people';
+import { DenialStore } from './store/denials';
+import { FactStore } from './store/facts';
 import { FsStore, GROUND } from './store/fs-store';
 import { LENSES, LensView } from './store/lens';
-import { columns, dir, file, type Item } from './store/testing';
+import { columns, dir, facts, file, type Item } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
+// /bench.html?view=reichstag shows the kernel of a made-up system that has some problems.
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
@@ -54,6 +60,69 @@ function everyKind(): FsStore {
   );
   const store = new FsStore();
   store.applyCreates(columns([dir(1, 0, '/kinds'), ...items]));
+  return store;
+}
+
+/** A kernel with something of everything to see. `calm` leaves out the problems. */
+function madeUpKernel(calm: boolean): FactStore {
+  const bad = <T>(problem: T, fine: T): T => (calm ? fine : problem);
+  const store = new FactStore();
+  const items = <T>(count: number, name: string, value: (i: number) => T): Record<string, T> =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [name + String(i), value(i)]));
+  const calls = (reading: number) =>
+    Object.fromEntries(
+      ['files', 'data', 'waiting', 'memory', 'processes', 'signals', 'network', 'rights', 'time']
+        .concat(['system', '32-bit programs', 'other'])
+        .map((kind, i) => [kind, { calls: i > 9 ? 0 : reading * 4 ** (10 - i) }]),
+    );
+  store.apply([
+    facts('kernel', { '': { release: '7.2.15-bench', taint: 0 } }),
+    facts('journal', { kernel: { errors: bad(3, 0), warnings: 5 } }),
+    facts('security', {
+      'Secure Boot': { value: bad('disabled', 'enabled') },
+      SELinux: { value: 'enforcing' },
+      lockdown: { value: bad('none', 'integrity') },
+      'module signatures': { value: 'enforced' },
+      'kernel.yama.ptrace_scope': { value: bad(0, 1) },
+      'kernel.randomize_va_space': { value: 2 },
+      'kernel.kptr_restrict': { value: 1 },
+      'kernel.dmesg_restrict': { value: 1 },
+      'kernel.unprivileged_bpf_disabled': { value: 2 },
+      'fs.protected_symlinks': { value: 1 },
+      'fs.protected_hardlinks': { value: 1 },
+      'fs.protected_fifos': { value: 1 },
+      'fs.protected_regular': { value: 1 },
+      'kernel.sysrq': { value: bad(1, 16) },
+      'net.ipv4.tcp_syncookies': { value: 1 },
+      'vm.mmap_min_addr': { value: 65536 },
+    }),
+    facts('security modules', {
+      ...Object.fromEntries(
+        ['lockdown', 'capability', 'yama', 'selinux', 'bpf', 'landlock', 'ipe', 'ima', 'evm'].map(
+          (name, i) => [name, { position: i + 1 }],
+        ),
+      ),
+    }),
+    facts(
+      'vulnerabilities',
+      items(19, 'hole ', (i) => ({
+        state: !calm && i % 9 === 1 ? 'Vulnerable' : 'Not affected',
+      })),
+    ),
+    facts(
+      'modules',
+      items(186, 'module', (i) => ({
+        size: 2 ** (13 + ((i * 7) % 11)),
+        ...(i === 40 ? { taint: 'OE' } : {}),
+      })),
+    ),
+    facts('audit', {
+      '': { watched: 1 },
+      ...items(9, 'TYPE_', (i) => ({ records: 3 ** i })),
+    }),
+    facts('system calls', calls(0), 0n),
+  ]);
+  store.apply([facts('system calls', calls(1), 1_000_000_000n)]);
   return store;
 }
 
@@ -102,7 +171,35 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
-if (view === 'kinds') {
+if (view === 'reichstag') {
+  const crowd = new Map([[BLOCKS.staff, Array.from({ length: 290 }, (_, i) => i + 1)]]);
+  const denials = new DenialStore();
+  const calm = query.has('calm');
+  denials.apply(
+    Array.from({ length: calm ? 0 : 5 }, (_, i) => ({
+      source: `system_u:system_r:app${String(i)}_t:s0`,
+      target: 'system_u:object_r:etc_t:s0',
+      targetClass: 'file',
+      permissions: 'read',
+      command: 'app',
+      name: 'file',
+      pid: 1,
+      process: 0,
+      permissive: i === 2,
+      fromProgram: false,
+    })),
+  );
+  const plan = placeQuarters(
+    planQuarters(madeUpKernel(calm), crowd, undefined, undefined, undefined, denials.list()),
+  );
+  city.showPlaces(plan);
+  // &from=x,y,z and &to=x,y,z in shares of the city.
+  const vector = (name: string, otherwise: string): THREE.Vector3 => {
+    const [x = 0, y = 0, z = 0] = (query.get(name) ?? otherwise).split(',').map(Number);
+    return new THREE.Vector3(x, y, z).multiplyScalar(layout.side);
+  };
+  city.lookFrom(vector('from', '-0.14,0.13,-0.4'), vector('to', '0,0.02,-0.72'));
+} else if (view === 'kinds') {
   const s = layout.side;
   city.lookFrom(new THREE.Vector3(0, s * 0.42, s * 0.78), new THREE.Vector3(0, 0, -s * 0.06));
 } else if (view === 'close') {

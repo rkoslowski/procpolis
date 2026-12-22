@@ -49,7 +49,7 @@ it('leads from the index to a quarter, to a building, and back', () => {
   ]);
   const plan = placeQuarters(planQuarters(store));
   const index = quarterList(plan);
-  expect(index.map(({ name }) => name)).toEqual(['Citadel']);
+  expect(index.map(({ name }) => name)).toEqual(['Reichstag']);
 
   const at = (id: string | null | undefined) => {
     const place = plan.places.find((p) => p.id === id);

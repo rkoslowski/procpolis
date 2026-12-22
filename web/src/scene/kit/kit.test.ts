@@ -2,7 +2,8 @@ import { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { Building, STAGES } from '../../layout/buildings';
-import { build, hasModel } from './index';
+import { MODELS, type LandmarkModel } from '../../layout/reichstag';
+import { build, buildLandmark, hasModel } from './index';
 
 const kinds = Object.values(Building).filter(hasModel);
 
@@ -36,6 +37,20 @@ describe('the kit', () => {
       const simple = build(kind, stage, false).triangles;
       const detailed = build(kind, stage, true).triangles;
       expect(simple).toBeLessThan(Math.max(200, detailed / 3)); // a kiosk has little to leave out
+    }
+  });
+});
+
+describe('the landmarks', () => {
+  it.each(Object.keys(MODELS) as LandmarkModel[])('fits %s into its box', (model) => {
+    for (const detailed of [false, true]) {
+      const { geometry, triangles } = buildLandmark(model, detailed);
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox ?? new Box3();
+      expect(Math.min(...min.toArray())).toBeGreaterThan(-0.08);
+      expect(Math.max(...max.toArray())).toBeLessThan(1.08);
+      expect(triangles).toBeGreaterThan(0);
+      expect(triangles).toBeLessThan(250_000);
     }
   });
 });

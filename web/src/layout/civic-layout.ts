@@ -1,4 +1,5 @@
-import type { Building, Quarter, Section } from './quarter';
+import type { Building, Quarter, Section, Shade } from './quarter';
+import { placeReichstag, type LandmarkModel } from './reichstag';
 import { hitBox, split, type Box, type Ray, type Rect } from './treemap';
 
 // Where the quarters from civic.ts stand (ADR 0016): in a row behind the files, seen from where the
@@ -14,6 +15,27 @@ export interface Place {
   /** Both null for the quarter itself. */
   readonly section: Section | null;
   readonly building: Building | null;
+  /** It is drawn as `pieces` of the plan, not as its box. */
+  readonly isModeled?: boolean;
+  /** More boxes that belong to it, if it can't be clicked on in a single one. */
+  readonly also?: readonly Box[];
+  /** Where its name goes, if not over the middle of its box. */
+  readonly label?: { readonly x: number; readonly y: number; readonly z: number };
+}
+
+/** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
+export interface Piece {
+  readonly model: LandmarkModel;
+  /** The model fills this box, … */
+  readonly box: Box;
+  /** … and is then turned around its middle, in radians. */
+  readonly turn?: number;
+  /** The place it belongs to, so that it lights up with it. Null for what only stands around. */
+  readonly place: string | null;
+  /** What it says by its color. By default, it has the colors of its material. */
+  readonly tint?: Shade | 'light' | 'alarm';
+  /** Whether it shines. */
+  readonly lit?: boolean;
 }
 
 /** Whether other things stand on it. */
@@ -23,8 +45,7 @@ export const isGround = ({ building }: Place): boolean =>
 export interface CivicPlan {
   /** Quarters come before their sections, and those before their buildings. */
   readonly places: readonly Place[];
-  /** Walls between the towers of a quarter. They have nothing to say. */
-  readonly walls: readonly Box[];
+  readonly pieces: readonly Piece[];
 }
 
 /** The files end at z = -0.5. */
@@ -41,7 +62,7 @@ const plot = (x: number, width: number, depth: number): Rect => ({
 const PLOTS: Readonly<Record<string, Rect>> = {
   'Power station': plot(-0.65, 0.22, 0.3),
   'Bell tower': plot(-0.4, 0.17, 0.3),
-  Citadel: plot(-0.2, 0.4, 0.38),
+  Reichstag: plot(-0.2, 0.4, 0.38),
   Reservoir: plot(0.23, 0.22, 0.3),
   'Weather station': plot(0.48, 0.18, 0.3),
   Shipyard: plot(0.69, 0.14, 0.3),
@@ -51,6 +72,10 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   Workshop: plot(1.56, 0.24, 0.3),
   Storage: plot(1.83, 0.2, 0.3),
   'Town hall': plot(-1.03, 0.35, 0.38),
+};
+/** Quarters with a landmark place everything themselves. The others stay blocks until they have one. */
+const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => CivicPlan>> = {
+  Reichstag: placeReichstag,
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);
@@ -65,8 +90,6 @@ const TALLEST = 0.13;
 /** Share of its cell a building covers, and the widest it gets. */
 const FOOTPRINT = 0.7;
 const WIDEST = 0.05;
-const TOWER = 0.014;
-const WALL = { height: 0.012, thickness: 0.005 };
 
 const shrink = ({ x, z, width, depth }: Rect, by: number): Rect => ({
   x: x + by,
@@ -74,23 +97,6 @@ const shrink = ({ x, z, width, depth }: Rect, by: number): Rect => ({
   width: Math.max(0, width - 2 * by),
   depth: Math.max(0, depth - 2 * by),
 });
-
-/** The point that far around the edge of a rectangle, clockwise from its north-west corner. */
-function alongEdge({ x, z, width, depth }: Rect, share: number): { x: number; z: number } {
-  let way = share * 2 * (width + depth);
-  if (way <= width) {
-    return { x: x + way, z };
-  }
-  way -= width;
-  if (way <= depth) {
-    return { x: x + width, z: z + way };
-  }
-  way -= depth;
-  if (way <= width) {
-    return { x: x + width - way, z: z + depth };
-  }
-  return { x, z: z + depth - (way - width) };
-}
 
 /**
  * How many buildings a section has room for: up to a quarter more than it has, so that one building
@@ -112,46 +118,7 @@ const tower = (x: number, z: number, side: number, base: number, height: number)
   height: height * TALLEST,
 });
 
-/** The front of the wall belongs to the gates, if there are any. */
-function towerOnWall(line: Rect, share: number, hasGates: boolean, height: number): Box {
-  const { width, depth } = line;
-  const around = 2 * (width + depth);
-  // From the south-west corner along three sides, without the two corners at the front.
-  const { x, z } = hasGates
-    ? alongEdge(
-        line,
-        ((2 * width + depth + TOWER + share * (width + 2 * (depth - TOWER))) % around) / around,
-      )
-    : alongEdge(line, share);
-  return tower(x, z, TOWER, QUARTER_SLAB, height);
-}
-
-/** One of so many gates in the front of a wall. Even a closed one can be seen. */
-function gate({ x, z, width, depth }: Rect, share: number, count: number, open: number): Box {
-  const most = width / count - GAP;
-  const wide = most * (0.15 + 0.85 * open);
-  return {
-    x: x + share * width + (width / count - wide) / 2,
-    z: z + depth - WALL.thickness,
-    width: wide,
-    depth: 2 * WALL.thickness,
-    base: QUARTER_SLAB,
-    height: 2 * WALL.height,
-  };
-}
-
-function wallsAround({ x, z, width, depth }: Rect): Box[] {
-  const { height, thickness: t } = WALL;
-  const wall = { base: QUARTER_SLAB, height };
-  return [
-    { ...wall, x, z: z - t / 2, width, depth: t },
-    { ...wall, x, z: z + depth - t / 2, width, depth: t },
-    { ...wall, x: x - t / 2, z, width: t, depth },
-    { ...wall, x: x + width - t / 2, z, width: t, depth },
-  ];
-}
-
-function placeQuarter(quarter: Quarter, ground: Rect, places: Place[], walls: Box[]): void {
+function placeQuarter(quarter: Quarter, ground: Rect, places: Place[]): void {
   const id = `quarter/${quarter.name}`;
   places.push({
     id,
@@ -160,25 +127,8 @@ function placeQuarter(quarter: Quarter, ground: Rect, places: Place[], walls: Bo
     section: null,
     building: null,
   });
-  let inner = shrink(ground, BORDER);
-  const onWall = quarter.sections.filter(({ isWall }) => isWall);
-  if (onWall.length > 0) {
-    const line = shrink(ground, BORDER + TOWER / 2);
-    walls.push(...wallsAround(line));
-    inner = shrink(ground, 2 * BORDER + TOWER);
-    const hasGates = onWall.some(({ isGate, buildings }) => isGate && buildings.length > 0);
-    for (const section of onWall) {
-      section.buildings.forEach((building, i) => {
-        const share = i / section.buildings.length;
-        const box = section.isGate
-          ? gate(line, share, section.buildings.length, building.height)
-          : towerOnWall(line, share, hasGates, building.height);
-        places.push({ id: building.id, box, quarter, section, building });
-      });
-    }
-  }
-
-  const sections = quarter.sections.filter(({ isWall }) => isWall !== true);
+  const inner = shrink(ground, BORDER);
+  const { sections } = quarter;
   if (sections.length === 0) {
     return;
   }
@@ -268,11 +218,18 @@ function placeGrid(
 
 export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
   const places: Place[] = [];
-  const walls: Box[] = [];
+  const pieces: Piece[] = [];
   for (const quarter of quarters) {
-    placeQuarter(quarter, PLOTS[quarter.name] ?? UNSORTED, places, walls);
+    const ground = PLOTS[quarter.name] ?? UNSORTED;
+    const plan = LANDMARKS[quarter.name]?.(quarter, ground);
+    if (plan === undefined) {
+      placeQuarter(quarter, ground, places);
+    } else {
+      places.push(...plan.places);
+      pieces.push(...plan.pieces);
+    }
   }
-  return { places, walls };
+  return { places, pieces };
 }
 
 /** The first place a ray hits, and how far away it is. Lengths as in the plan. */
@@ -280,7 +237,8 @@ export function pickPlace(plan: CivicPlan, ray: Ray): { place: Place; distance: 
   let best = Infinity;
   let found: Place | null = null;
   for (const place of plan.places) {
-    const distance = hitBox(place.box, ray);
+    const boxes = [place.box, ...(place.also ?? [])];
+    const distance = Math.min(...boxes.map((box) => hitBox(box, ray)));
     if (distance < best) {
       best = distance;
       found = place;

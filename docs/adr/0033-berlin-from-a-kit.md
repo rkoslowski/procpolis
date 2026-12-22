@@ -46,6 +46,8 @@ only `scene/` learns about Berlin. Which building a file gets is decided in `lay
 - From far away the city is boxes with roofs and windows; the Berlin of the sample appears as you come closer.
 - A new kind of building is a function that builds geometry, in two levels.
 - A lens still recolors everything, so its colors have to win over the materials.
+- A quarter with a landmark has a layout of its own (`web/src/layout/reichstag.ts`). It gives each thing a place that can be clicked on,
+  and names the models that stand there. The scene draws them without knowing what they mean, so their meaning is tested without Three.js.
 - Until a quarter has its landmark, it stays plain blocks next to a finished city of files.
 - A folder's grid has room for the next power of two, so up to half of it is free. That ground is now a park, with trees nearby. It
   means "room for more files here" and nothing else.

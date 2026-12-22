@@ -13,14 +13,16 @@ that is kept is a detail in the inspector. [scope.md](scope.md) has every row, i
 | Interrupts, softirqs | Bell tower | One tower per device, the taller the more often it rings | M2 |
 | Memory, swap, huge pages, paging | Reservoir | Tanks: how much is used for what, and what moves in and out | M2 |
 | Temperatures, fans, battery | Weather station | One tower per sensor, the warmer the redder; a battery is a tank | M2 |
-| Kernel version, taint, livepatches, saved crashes | Citadel, the keep | The tallest tower; red while the kernel reports errors; how many crash reports it saved, and the last | M2, R3 |
-| Protections: LSMs, lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Citadel, the wall | One tower per protection: green holds, orange could be stronger | M2, R1, R4 |
-| Kernel modules | Citadel, inside the wall | One house per module, unsigned ones stand out | M2 |
-| eBPF programs that processes hold | Citadel, inside the wall | One house per kind of program, its holders as people | R1 |
-| System calls | Gates in the front of the citadel's wall | Twelve kinds: the wider, the more calls per second. Only with `just sensor-up syscalls` | M4 |
-| Kernel threads | Citadel, the staff | One block for all, with a list | M3 |
-| Audit log | Citadel, the audit office | One building per type of record; one that says whether the log is read | T1 |
-| SELinux denials | Citadel, the refusals | One building per broken rule: red when refused, blue when only noted | T1 |
+| Kernel version, taint, livepatches, saved crashes | Reichstag, the house | The name over the portico; a red light in the dome while the kernel reports errors; a scaffold per livepatch; how many crash reports it saved, and the last | M2, R3, M6 |
+| Protections: lockdown, Secure Boot, SELinux, hardening, module signing, IMA, EVM, Thunderbolt | Reichstag, the lawn | One flag per protection: at the top it holds, orange and half way down it could be stronger, a bare pole has nothing to judge. SELinux has the large flag on the roof | M2, R1, R4, M6 |
+| Security modules (LSMs) | Reichstag, the way to the door | One check each, in the order in which the kernel asks them | M2, M6 |
+| Holes in the design of processors | Reichstag, the dome | One pane each: clear is safe, dark is not | M2, M6 |
+| Kernel modules | Reichstag, beside the house | One office per module, the larger the higher; unsigned ones orange | M2, M6 |
+| eBPF programs that processes hold | Reichstag, behind the house | A stack of site offices per kind of program, its holders as people | R1, M6 |
+| System calls | Reichstag, behind the columns | Twelve doors, one per kind: the wider the light, the more calls per second. Only with `just sensor-up syscalls` | M4, M6 |
+| Kernel threads | Reichstag, the four towers | One place for all, with a list | M3, M6 |
+| Audit log | Reichstag, behind the house | A listening station: one white dome per type of record, the larger the more; one says whether the log is read | T1, M6 |
+| SELinux denials | Reichstag, in front of the checks | One barrier per broken rule: closed when refused, open when only noted | T1, M6 |
 | System images | Shipyard | One building per image: running, waiting for a restart, or kept for going back. The running one tells how long this boot took, phase by phase | M2, R3 |
 | Processes | The building of the program they run | A click on it lists them. No shape of their own until M6 ([ADR 0023](adr/0023-plain-until-the-data-is-there.md)) | M3 |
 | Program starts, exits, crashes, OOM kills | The building of the program | Blue for a start, green for a good end, red for a failure, purple if the kernel ended it because memory ran out; crashes and OOM kills also have a building in the town hall. A process says which signals it got, and from whom | M4, R3, R6 |

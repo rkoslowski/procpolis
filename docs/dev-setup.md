@@ -75,7 +75,7 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
   after a restart of the system. It runs as the user `procpolis-sensor`, which is locked and owns nothing.
 - `just run`, `run-dev` and `record` use that sensor as long as it runs. The server still runs with your
   rights, without sudo.
-- `just sensor-up syscalls` also counts the system calls of all programs, for the gates of the citadel. Each call then
+- `just sensor-up syscalls` also counts the system calls of all programs, for the doors of the Reichstag. Each call then
   takes about 50 nanoseconds longer ([ADR 0022](adr/0022-system-calls.md)).
 - `just sensor-up files` also shows which files are read and written at this moment: they light up. Each read and write of the
   system then takes a fraction of a microsecond longer ([ADR 0032](adr/0032-signals-and-file-use.md)). `just sensor-up all` does both.

@@ -23,7 +23,7 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 
 | Step | Content |
 | --- | --- |
-| M1 to M5 | Done: the filesystem, the vitals and the citadel, the inhabitants, the build storm, the City gates |
+| M1 to M5 | Done: the filesystem, the vitals and the kernel, the inhabitants, the build storm, the City gates |
 | R1 to R7 | The tracks below: the rest of the data |
 | M6, last | Going public = v1: replay in the browser, redaction tool, demo VM recordings, hosted demo, the visual pass, the video |
 
@@ -95,7 +95,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Wait channel | Out |  |  | A kernel function name: the state says what matters, and the stack needs root (ADR 0028) |
 | I/O counters | M3 ride | Look | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
 | OOM score | M3 ride | Detail | yes | Inspector: how many would be ended before it |
-| Kernel threads | M3 | Place | yes | Citadel staff |
+| Kernel threads | M3 | Place | yes | Reichstag, the four towers |
 | ptrace relations | M3 ride | Detail | yes | Inspector, with a link to the debugger; part of the safety check |
 | seccomp and NoNewPrivs | M3 ride | Detail | yes | Inspector and safety check |
 | Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
@@ -150,7 +150,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail | yes | On the running image in the shipyard (a building of its own without images): firmware, loader, kernel, initrd, userspace and in all, from systemd's monotonic timestamps; "still starting" until systemd has finished. Each unit's own start time and how long it took come with its facts (since, took to start) |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
-| Secure Boot state | M2 ride | Look | yes | Citadel, the wall. Explained and judged, like all protections |
+| Secure Boot state | M2 ride | Look | yes | Reichstag, a flag on the lawn. Explained and judged, like all protections |
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
 
@@ -199,22 +199,22 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
 | SELinux file labels | T1 | Look | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
-| SELinux denials live | T1 | Place | yes | Citadel, the refusals: one building per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
+| SELinux denials live | T1 | Place | yes | Reichstag, one barrier per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
-| Active LSMs | M2 ride | Look | yes | Citadel, the guards, in the order in which they are asked |
-| Yama ptrace scope | M2 ride | Look | yes | Citadel, the wall |
-| Kernel lockdown | M2 ride | Look | yes | Citadel, the wall |
-| Hardening sysctls | M2 ride | Look | yes | Citadel, the wall. Only root can read `net.core.bpf_jit_harden` |
-| Audit subsystem | T1 | Place | yes | Citadel, the audit office: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
+| Active LSMs | M2 ride | Look | yes | Reichstag, the entrance checks, in the order in which they are asked |
+| Yama ptrace scope | M2 ride | Look | yes | Reichstag, a flag on the lawn |
+| Kernel lockdown | M2 ride | Look | yes | Reichstag, a flag on the lawn |
+| Hardening sysctls | M2 ride | Look | yes | Reichstag, flags on the lawn. Only root can read `net.core.bpf_jit_harden` |
+| Audit subsystem | T1 | Place | yes | Reichstag, the listening station behind it: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
-| Module signing and IMA/EVM | R1 | Look | yes | Citadel, the wall: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
+| Module signing and IMA/EVM | R1 | Look | yes | Reichstag, flags on the lawn: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
 | Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, as buildings in the City gates, with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
-| CPU vulnerability mitigations | M2 ride | Look | yes | Citadel, the shields |
+| CPU vulnerability mitigations | M2 ride | Look | yes | Reichstag, the panes of the dome |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
 | Input device readers | R1 | Detail | yes | The inspector of a process names the input devices it has open (fd links; name from sysfs, kind from udev's database); the safety check worries about a keyboard read by anything but the desktop |
 | Secret service | Out |  |  | Privacy, little value |
-| Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and one building per kind in the citadel with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
+| Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and one stack of site offices per kind behind the Reichstag with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
 
 ## Networking (done 13, open 0, out 8)
 
@@ -265,13 +265,13 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Version and build config | M2 ride | Place | yes | Citadel, the keep. Build options that protect stand in the wall; the others are facts of the keep |
-| Loaded modules | M2 ride | Place | yes | Citadel: size, users, signed or not |
-| Taint flags | M2 ride | Detail | yes | Citadel, the keep: every reason in words |
-| Syscall gates | M4 | Place | yes | Twelve gates in the wall of the citadel, by what the calls are for; the single calls are in the inspector |
+| Version and build config | M2 ride | Place | yes | Reichstag, the house. Build options that protect have a flag; the others are facts of the kernel |
+| Loaded modules | M2 ride | Place | yes | Reichstag, the offices beside it: size, users, signed or not |
+| Taint flags | M2 ride | Detail | yes | Reichstag, the kernel: every reason in words |
+| Syscall gates | M4 | Place | yes | Twelve doors behind the columns of the Reichstag, by what the calls are for; the single calls are in the inspector |
 | Interrupts | M2 ride | Place | yes | Bell tower: per device and per processor, but not which device rings which processor |
 | Softirqs | M2 ride | Place | yes | Bell tower |
-| Kernel threads | M3 | Place | yes | Citadel staff |
+| Kernel threads | M3 | Place | yes | Reichstag, the four towers |
 | Workqueues | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | Scheduler | R5 | Look | yes | With Run queue per CPU; the processors also tell whether a sched_ext program has taken over |
 | Timers | Out |  |  | Abstract, and a long list only root can read (ADR 0028) |
@@ -281,7 +281,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | sysctl tunables | M2 ride | Look | yes | The hardening subset, on the wall; no full list (ADR 0028) |
 | Kernel log | R3 | Look | yes | Through the journal (`dmesg_restrict` is 1, and `/dev/kmsg` would need `CAP_SYSLOG`): the keep is red while the kernel wrote errors in the last hour; warnings and errors counted, the last message in the inspector (ADR 0031) |
 | Crashes and oopses | R3 | Detail | yes | On the keep: how many crash reports the kernel saved in pstore (still in `/sys/fs/pstore`, or kept by systemd-pstore in `/var/lib/systemd/pstore`), and whether the last was a panic or an oops, and when. From the header of each report's first part ("Panic#1 Part1"), so a crash counts once; the rest of the log stays unread. Root-only, read with `CAP_DAC_READ_SEARCH` |
-| Livepatches | M2 ride | Place | yes | Citadel, the repairs. Tested with made-up files only: no patch was at hand |
+| Livepatches | M2 ride | Place | yes | Reichstag, a scaffold each. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
 | Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
 | Loaded firmware | R4 | Detail | yes | Detail on the device: disks, USB devices, GPU; the mainboard's on the Secure Boot tower. A block in the workshop per update that fwupd found, asked only while fwupd runs (it is never started) |
@@ -309,7 +309,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
 | ACPI | Out |  |  | Root, abstract |
 | IOMMU groups | R4 | Detail | yes | On each PCI device: its IOMMU group, and the other devices in it, which could reach each other's memory; "kept apart" when it is alone |
-| Thunderbolt security | R4 | Look | yes | A tower in the citadel wall, if the machine has Thunderbolt or USB4: whether new devices need approval, and whether the IOMMU shields memory |
+| Thunderbolt security | R4 | Look | yes | A flag in front of the Reichstag, if the machine has Thunderbolt or USB4: whether new devices need approval, and whether the IOMMU shields memory |
 | TPM | R4 | Detail | yes | On the Secure Boot tower: present, and which version |
 
 ## Time, logging and observability (done 8, open 0, out 0)

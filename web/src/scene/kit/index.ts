@@ -1,12 +1,14 @@
 import type * as THREE from 'three';
 
 import { Building } from '../../layout/buildings';
+import { MODELS as SIZES, type LandmarkModel } from '../../layout/reichstag';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
 import { HOUSES } from './house';
 import { KIOSKS } from './kiosk';
 import { COHOUSING, OFFICES, SLABS } from './modern';
 import { PARKS } from './park';
+import { LANDMARKS } from './reichstag';
 import type { Model } from './parts';
 import { SILOS } from './silo';
 
@@ -39,4 +41,20 @@ export function build(building: Building, stage: number, detailed: boolean): Bui
   const builder = new Builder(detailed);
   model.build(builder, random(building * 10 + stage));
   return { geometry: builder.geometry(model), triangles: builder.triangles };
+}
+
+/** The same for what stands in a quarter with a landmark. */
+export function buildLandmark(
+  model: LandmarkModel,
+  detailed: boolean,
+): Built & { readonly isGlass: boolean } {
+  const [width, height, depth] = SIZES[model];
+  const { build: make, isGlass = false } = LANDMARKS[model];
+  const builder = new Builder(detailed);
+  make(builder, random(width * 31 + depth));
+  return {
+    geometry: builder.geometry({ width, height, depth }),
+    triangles: builder.triangles,
+    isGlass,
+  };
 }

@@ -7,12 +7,12 @@ import {
   type Section,
 } from './quarter';
 
-// The gates of the citadel: system calls, by what they are for (ADR 0022). Pure TypeScript, no DOM
+// The doors of the Reichstag, behind its columns: system calls, by what they are for (ADR 0022). Pure TypeScript, no DOM
 // and no Three.js.
 
 const GROUP = 'system calls';
 
-/** All kinds that the sensor knows, so that every gate keeps its place from the start. */
+/** All kinds that the sensor knows, so that every door keeps its place from the start. */
 const KINDS: Readonly<Record<string, string>> = {
   files: 'Programs open, list, rename and delete files here, and ask about them.',
   data: 'Programs read and write here. Also through pipes and the network, which look like files.',
@@ -24,30 +24,30 @@ const KINDS: Readonly<Record<string, string>> = {
   rights: 'Programs ask here who they are, and give up rights.',
   time: 'Timers and clocks. Asking for the time alone hardly ever needs the kernel.',
   system: 'The system itself: mounts, modules, random numbers.',
-  '32-bit programs': 'Old programs have a gate of their own. Nobody sorts their calls by kind.',
+  '32-bit programs': 'Old programs have a door of their own. Nobody sorts their calls by kind.',
   other: 'Calls that Procpolis doesn’t know.',
 };
 
-/** More per second than that don't make a gate wider. */
+/** More per second than that don't make a door wider. */
 const MOST = 1_000_000;
 
-export function gates(desk: Desk): Section {
+export function doors(desk: Desk): Section {
   const { store } = desk;
   const rateOf = (kind: string): number =>
     store.facts(GROUP, kind).reduce((sum, { key }) => sum + (store.rate(GROUP, kind, key) ?? 0), 0);
   const total = Object.keys(KINDS).reduce((sum, kind) => sum + rateOf(kind), 0);
   const isOpen = store.items(GROUP).length > 0;
   return {
-    name: 'Gates',
+    name: 'Doors',
     about:
-      'Whatever a program wants from the kernel goes through one of these: a system call. The wider a gate, the more calls per second.',
+      'Whatever a program wants from the kernel goes through one of these: a system call. The wider a door is open, the more calls per second.',
     summary: perSecond(total),
     buildings: isOpen
       ? Object.entries(KINDS).map(([kind, about]): Building => {
           const rate = rateOf(kind);
           return building({
             id: `${GROUP}/${kind}`,
-            name: `Gate: ${kind}`,
+            name: `Door: ${kind}`,
             height: logarithmic(rate, MOST),
             // How much of all the traffic goes through here.
             shade: rate === 0 ? 'quiet' : rate / total,
@@ -57,7 +57,5 @@ export function gates(desk: Desk): Section {
           });
         })
       : [],
-    isWall: true,
-    isGate: true,
   };
 }
