@@ -24,7 +24,7 @@ import {
 } from '../store/security';
 import { deviceName, PCI } from '../store/devices';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
-import { auditOffice } from './audit';
+import { auditOffice, pavilion } from './audit';
 import { cityGates } from './city-gates';
 import { compoundsQuarter } from './compounds';
 import { doors } from './doors';
@@ -619,6 +619,7 @@ const LARGE: Readonly<Partial<Record<FactUnit, number>>> = {
 function tvTower(desk: Desk): Quarter {
   const { store } = desk;
   const thermometers: Building[] = [];
+  const fans: Building[] = [];
   const meters: Building[] = [];
   let hottest = -Infinity;
   for (const item of store.items('sensors')) {
@@ -647,7 +648,7 @@ function tvTower(desk: Desk): Quarter {
       continue;
     }
     const share = clamp(Math.abs(value) / (LARGE[unit] ?? 100));
-    meters.push(
+    (unit === FactUnit.Rpm ? fans : meters).push(
       building({
         id: `sensors/${item}`,
         name: item,
@@ -657,8 +658,8 @@ function tvTower(desk: Desk): Quarter {
         summary: formatFact(main, null),
         about:
           unit === FactUnit.Rpm
-            ? 'A fan. Its blades turn with its speed, but much slower, or you couldn’t see them.'
-            : 'A meter for electricity.',
+            ? 'A fan. Its blades turn with its speed, but much slower, or you couldn’t see them. The faster, the brighter its ring.'
+            : 'A meter for electricity or a clock rate.',
         facts,
       }),
     );
@@ -671,10 +672,12 @@ function tvTower(desk: Desk): Quarter {
       {
         name: 'Thermometers',
         about:
-          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot.',
+          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot. Only the three that are closest to theirs stand at its foot.',
+        ...(Number.isFinite(hottest) && { label: `up to ${hottest.toFixed(0)} °C` }),
         buildings: thermometers,
       },
-      { name: 'Meters', buildings: meters },
+      { name: 'Fans', buildings: fans },
+      { name: 'Electricity', buildings: meters },
     ],
   };
 }
@@ -697,11 +700,12 @@ function reichstag(
   crowd: Crowd,
   refusals: readonly Refusal[],
   processes: ProcessStore,
+  now: number,
 ): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
-  const flags = store.items('security').map((item) => {
+  const bollards = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
     return protection('security', item, checkSetting(item, value), String(value), [
       ...desk.take('security', item),
@@ -730,7 +734,7 @@ function reichstag(
       desk.take('vulnerabilities', item),
     );
   });
-  // Build options that protect have a flag too; the others are lines of the kernel (ADR 0028).
+  // Build options that protect have a bollard too; the others are lines of the kernel (ADR 0028).
   const traits: GroupedFact[] = [];
   for (const item of store.items('kernel config')) {
     const value = valueOf('kernel config', item, 'value');
@@ -739,7 +743,7 @@ function reichstag(
     if (check === null || check.mark === 'info') {
       traits.push(...facts.map((fact) => ({ ...fact, key: item })));
     } else {
-      flags.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
+      bollards.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
     }
   }
   const repairs = store
@@ -756,13 +760,15 @@ function reichstag(
   const modules = [...store.items('modules')].sort().map((item) => {
     const size = desk.number('modules', item, 'size');
     const check = checkModule(store.text('modules', item, 'taint'));
+    const users = desk.number('modules', item, 'users');
     return building({
       id: `modules/${item}`,
       name: item,
       height: 0.04 + 0.4 * clamp(Math.log2(1 + size / 4096) / 12),
+      level: users > 0 ? 1 : 0,
       // Signed modules are the normal case. Only the others should catch the eye.
       shade: check.mark === 'good' ? 'plain' : check.mark,
-      summary: formatSize(size) + (check.mark === 'weak' ? ', no valid signature' : ''),
+      summary: `${formatSize(size)}, ${users > 0 ? 'in use' : 'only loaded'}${check.mark === 'weak' ? ', no valid signature' : ''}`,
       about: check.about,
       facts: desk.take('modules', item),
     });
@@ -824,16 +830,21 @@ function reichstag(
           }),
         ];
   const threads = crowd.get(BLOCKS.staff) ?? [];
+  const work = threads.reduce((sum, id) => sum + (processes.load(id) ?? 0), 0);
   const staff =
     threads.length === 0
       ? []
       : [
-          blockOf(
-            BLOCKS.staff,
-            'Kernel threads',
-            'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for.',
-            threads,
-          ),
+          {
+            ...blockOf(
+              BLOCKS.staff,
+              'Kernel threads',
+              'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for. The more they work, the more windows of the building are lit.',
+              threads,
+            ),
+            level: clamp(work),
+            summary: `${String(threads.length)} threads, ${(work * 100).toFixed(1)}% of a processor`,
+          },
         ];
   // Only those a process holds: the kernel's own list needs CAP_SYS_ADMIN (ADR 0028).
   const programs = [...bpfHolders(processes)]
@@ -851,34 +862,30 @@ function reichstag(
         people,
       }),
     );
-  const judged = [...flags, ...panes];
+  const judged = [...bollards, ...panes];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
     name: 'Reichstag',
     about:
-      'The seat of the kernel, with its protections on the lawn and its modules in the offices beside it.',
+      'The seat of the kernel. Bollards in front of it stand for what protects it, and the long office building beside it for its modules.',
     summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
     sections: [
       {
-        name: 'Flags',
+        name: 'Protections',
         about:
-          'One flag for each protection. At the top: it holds. Half way down and orange: it could be stronger. A bare pole: there is nothing to judge. SELinux has the large flag on the roof.',
-        buildings: flags,
+          'One bollard for each protection. Up, with a green ring: it holds. Half up and orange: it could be stronger. Sunk into the ground: it is off, or there is nothing to judge. SELinux has the large flag on the roof.',
+        buildings: bollards,
       },
       doors(desk),
+      { name: 'Kernel', buildings: kernel },
       {
         name: 'Modules',
         about:
-          'Parts of the kernel that are loaded when they are needed, mostly drivers. The larger the module, the higher its office. Orange: no valid signature.',
+          'Parts of the kernel that are loaded when they are needed, mostly drivers. Each has a window in this office building: lit when something uses it, dark when it is only loaded, orange without a valid signature.',
+        summary: `${String(modules.length)} modules, ${String(modules.filter(({ level }) => level === 1).length)} in use`,
         buildings: modules,
       },
-      { name: 'Kernel', buildings: kernel },
-      {
-        name: 'Entrance checks',
-        about:
-          'Security modules of the kernel. Every request passes them in this order, and each of them can refuse it.',
-        buildings: guards,
-      },
+      pavilion(guards, refusals, now),
       {
         name: 'Dome',
         about:
@@ -886,13 +893,9 @@ function reichstag(
         buildings: panes,
       },
       { name: 'Repairs', buildings: repairs },
+      { name: 'Kernel threads', buildings: staff },
       { name: 'eBPF programs', buildings: programs },
-      {
-        name: 'Staff',
-        about: 'The threads of the kernel itself live in the four towers.',
-        buildings: staff,
-      },
-      ...auditOffice(desk, refusals),
+      auditOffice(desk),
     ],
   };
 }
@@ -1047,13 +1050,15 @@ export function planQuarters(
   refusals: readonly Refusal[] = [],
   mounts: readonly Mount[] = [],
   victims: readonly Received[] = [],
+  /** On the page's clock, in seconds. */
+  now = 0,
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
     (d: Desk) => powerStation(d, processes),
     fireStation,
-    (d: Desk) => reichstag(d, crowd, refusals, processes),
+    (d: Desk) => reichstag(d, crowd, refusals, processes, now),
     gasometer,
     tvTower,
     shipyard,

@@ -179,12 +179,21 @@ const withInside = (building: Building): Building[] => [
 function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place[] {
   const placed = new Set(places.map(({ building }) => building?.id));
   const box = places[0]?.box ?? { ...ground, base: 0, height: QUARTER_SLAB };
-  return quarter.sections.flatMap((section) =>
-    section.buildings
+  const grounds = new Set(places.map(({ section }) => section));
+  return quarter.sections.flatMap((section) => [
+    ...(grounds.has(section)
+      ? []
+      : [
+          {
+            id: `quarter/${quarter.name}/${section.name}`,
+            ...{ box, quarter, section, building: null, isDetail: true },
+          },
+        ]),
+    ...section.buildings
       .flatMap(withInside)
       .filter(({ id }) => !placed.has(id))
       .map((building) => ({ id: building.id, box, quarter, section, building, isDetail: true })),
-  );
+  ]);
 }
 
 export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {

@@ -9,7 +9,7 @@ import {
   type Section,
 } from './quarter';
 
-// The audit office, behind the Reichstag: the kernel's audit log, and what SELinux refused (ADR 0027).
+// For the Reichstag: the kernel's audit log, and what SELinux refused (ADR 0027).
 // Pure TypeScript, no DOM and no Three.js.
 
 /** As many records of one type as make a building as high as it gets. */
@@ -52,11 +52,18 @@ const record = (desk: Desk, type: string): Building => {
   });
 };
 
-const refusal = ({ source, target, targetClass, permissions, count, last }: Refusal): Building =>
+/** For so many seconds, a refusal is news. */
+const NEWS = 60;
+
+const refusal = (
+  { source, target, targetClass, permissions, count, last, at }: Refusal,
+  now: number,
+): Building =>
   building({
     id: `refusals/${source}/${target}/${targetClass}`,
     name: `${source || '?'} → ${target || '?'}`,
     height: 0.04 + 0.96 * logarithmic(count, MOST_REFUSALS),
+    pace: !last.permissive && now - at < NEWS ? 1 : 0,
     // Only noted is a hint; really refused is what broke something.
     shade: last.permissive ? 'info' : 0.5 + 0.5 * clamp(count / MOST_REFUSALS),
     summary: `${last.permissive ? 'noted' : 'refused'} ${times(count)}: ${[...permissions].join(' ')} on ${targetClass}`,
@@ -72,28 +79,34 @@ const refusal = ({ source, target, targetClass, permissions, count, last }: Refu
     people: last.process === 0 ? [] : [last.process],
   });
 
-export function auditOffice(desk: Desk, refusals: readonly Refusal[]): Section[] {
+/** The visitor pavilion: who checks every request, and what SELinux refused. By name, so that they keep their places. */
+export function pavilion(
+  guards: readonly Building[],
+  refusals: readonly Refusal[],
+  now: number,
+): Section {
+  const refused = refusals.filter(({ last }) => !last.permissive);
+  return {
+    name: 'Visitor pavilion',
+    about:
+      'Every request to the kernel passes its security modules, one after the other, and each of them can refuse it. The edge of the roof flashes red for a minute when SELinux refuses something. Below are the modules in their order, then what SELinux refused since you opened the city: who asked (the type of its domain) and for what (the type of the thing).',
+    summary: `${String(guards.length)} security modules, ${refused.length === 0 ? 'nothing refused' : refused.length === 1 ? '1 thing refused' : `${refused.length.toLocaleString('en')} things refused`}`,
+    buildings: [
+      ...guards,
+      ...refusals.map((one) => refusal(one, now)).sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ],
+  };
+}
+
+export function auditOffice(desk: Desk): Section {
   const records = desk.store
     .items('audit')
     .filter((item) => item !== '')
     .sort()
     .map((type) => record(desk, type));
-  return [
-    {
-      name: 'Audit office',
-      about:
-        'The kernel’s audit log: what it records, by type. The larger a dome of this listening station, the more records.',
-      buildings: [...office(desk), ...records],
-      weight: 10,
-    },
-    {
-      name: 'Refusals',
-      about:
-        'What SELinux refused since you opened the city, one barrier per rule: who asked (the type of its domain) and for what (the type of the thing). Closed: refused. Open: only noted, because the domain is permissive.',
-      summary: refusals.length === 1 ? '1 rule' : `${refusals.length.toLocaleString('en')} rules`,
-      // By name, so that they keep their places.
-      buildings: refusals.map(refusal).sort((a, b) => (a.id < b.id ? -1 : 1)),
-      weight: 20,
-    },
-  ];
+  return {
+    name: 'Audit log',
+    about: 'The kernel’s audit log: what it records, by type.',
+    buildings: [...office(desk), ...records],
+  };
 }

@@ -95,10 +95,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Wait channel | Out |  |  | A kernel function name: the state says what matters, and the stack needs root (ADR 0028) |
 | I/O counters | M3 ride | Look | yes | What reached the disks: inspector and a color. Of other users only with `just sensor-up` |
 | OOM score | M3 ride | Detail | yes | Inspector: how many would be ended before it |
-| Kernel threads | M3 | Place | yes | Reichstag, the four towers |
+| Kernel threads | M3 | Look | yes | Reichstag: the more they work, the more windows of the house are lit; the list is in the info panel |
 | ptrace relations | M3 ride | Detail | yes | Inspector, with a link to the debugger; part of the safety check |
 | seccomp and NoNewPrivs | M3 ride | Detail | yes | Inspector and safety check |
-| Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
+| Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the info panel of the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
 | Exit codes and crashes | M4 | Look | yes | Red for an error code or a signal; a good end doesn't show since 2026-12-23; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
 | Signals | R6 | Detail | yes | Detail: the last five signals a process got from others or the kernel, and from whom (eBPF, `signal_generate`, ADR 0032). No masks, no SIGCHLD, nothing a process sends to itself |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
@@ -135,7 +135,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Units | R3 | Place | yes | Services and scopes are the town hall buildings (their control groups), with the facts of systemd over the system bus (ADR 0030); units without processes (failed, or done at boot) get a section of their own; targets, mounts, devices and stopped units get none |
+| Units | R3 | Place | yes | Services and scopes are the town hall buildings (their control groups), with the facts of systemd over the system bus (ADR 0030); only the ten groups with the most memory in each of two blocks have a house, and those that failed (visual pass); units without processes are in the info panel; targets, mounts, devices and stopped units get none |
 | Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
 | Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
@@ -150,7 +150,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail | yes | On the running image in the shipyard (a building of its own without images): firmware, loader, kernel, initrd, userspace and in all, from systemd's monotonic timestamps; "still starting" until systemd has finished. Each unit's own start time and how long it took come with its facts (since, took to start) |
 | Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
-| Secure Boot state | M2 ride | Look | yes | Reichstag, a flag on the lawn. Explained and judged, like all protections |
+| Secure Boot state | M2 ride | Look | yes | Reichstag, a bollard. Explained and judged, like all protections |
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
 
@@ -158,7 +158,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Hierarchy | M3 ride | Place | yes | Town hall, squares on squares |
+| Hierarchy | M3 ride | Detail | yes | The tree in the info panel of the town hall. Squares on squares were hard to read (visual pass) |
 | Membership | M3 ride | Detail | yes | A click on a group lists its processes, and the other way round |
 | CPU | M3 ride | Look | yes | Color of the building |
 | Memory | M3 ride | Look | yes | Height of the building, and the limit |
@@ -190,7 +190,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Users and groups | M3 ride | Place | yes | Town hall; names also on files and processes. Placeholders in public recordings (M6) |
+| Users and groups | M3 ride | Place | yes | Town hall: a house per person, other accounts and groups in its info panel; names also on files and processes. Placeholders in public recordings (M6) |
 | Current and past logins | R3 | Detail | yes | Current logins with logind sessions, including where a remote one comes from; no history (ADR 0028) |
 | Password hash algorithms | Out |  |  | Reads `/etc/shadow` as root for almost nothing to show |
 | sudo and polkit rules | R1 | Detail | yes | Town hall, users and groups: who may become root with sudo, through which rule, and whether a password is asked (weak if not). From the simple lines of `/etc/sudoers` and what it includes, read with `CAP_DAC_READ_SEARCH`; polkit rules are JavaScript and stay out (ADR 0028) |
@@ -199,22 +199,22 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
 | SELinux file labels | T1 | Detail | yes | Every file in the inspector. The lens went on 2026-12-23: few could read it |
-| SELinux denials live | T1 | Place | yes | Reichstag, one barrier per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
+| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
-| Active LSMs | M2 ride | Look | yes | Reichstag, the entrance checks, in the order in which they are asked |
-| Yama ptrace scope | M2 ride | Look | yes | Reichstag, a flag on the lawn |
-| Kernel lockdown | M2 ride | Look | yes | Reichstag, a flag on the lawn |
-| Hardening sysctls | M2 ride | Look | yes | Reichstag, flags on the lawn. Only root can read `net.core.bpf_jit_harden` |
-| Audit subsystem | T1 | Place | yes | Reichstag, the listening station behind it: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
+| Active LSMs | M2 ride | Detail | yes | Reichstag, the info panel of the visitor pavilion, in the order in which they are asked |
+| Yama ptrace scope | M2 ride | Look | yes | Reichstag, a bollard |
+| Kernel lockdown | M2 ride | Look | yes | Reichstag, a bollard |
+| Hardening sysctls | M2 ride | Look | yes | Reichstag, bollards. Only root can read `net.core.bpf_jit_harden` |
+| Audit subsystem | T1 | Detail | yes | Info panel of the Reichstag: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
-| Module signing and IMA/EVM | R1 | Look | yes | Reichstag, flags on the lawn: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
+| Module signing and IMA/EVM | R1 | Look | yes | Reichstag, bollards: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
 | Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, as buildings in the City gates, with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
 | Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Reichstag, the panes of the dome |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
 | Input device readers | R1 | Detail | yes | The inspector of a process names the input devices it has open (fd links; name from sysfs, kind from udev's database); the safety check worries about a keyboard read by anything but the desktop |
 | Secret service | Out |  |  | Privacy, little value |
-| Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and one stack of site offices per kind behind the Reichstag with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
+| Loaded eBPF programs | R1 | Detail | yes | Through the fds that processes hold (kind and ID from fdinfo): in the inspector of the process, and by kind in the info panel of the Reichstag with its holders. Programs only the kernel holds need `CAP_SYS_ADMIN`, declined |
 
 ## Networking (done 13, open 0, out 8)
 
@@ -265,13 +265,13 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Version and build config | M2 ride | Place | yes | Reichstag, the house. Build options that protect have a flag; the others are facts of the kernel |
-| Loaded modules | M2 ride | Place | yes | Reichstag, the offices beside it: size, users, signed or not |
+| Version and build config | M2 ride | Place | yes | Reichstag, the house. Build options that protect have a bollard; the others are facts of the kernel |
+| Loaded modules | M2 ride | Place | yes | Reichstag, a window each in the office building beside it: used or not, signed or not |
 | Taint flags | M2 ride | Detail | yes | Reichstag, the kernel: every reason in words |
 | Syscall gates | M4 | Place | yes | Twelve doors behind the columns of the Reichstag, by what the calls are for; the single calls are in the inspector |
 | Interrupts | M2 ride | Place | yes | Fire station: a gate per device; calls between processors in the info panel. Not which device calls which processor |
 | Softirqs | M2 ride | Detail | yes | Info panel of the fire station |
-| Kernel threads | M3 | Place | yes | Reichstag, the four towers |
+| Kernel threads | M3 | Look | yes | Reichstag, the lit windows of the house |
 | Workqueues | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | Scheduler | R5 | Look | yes | With Run queue per CPU; the processors also tell whether a sched_ext program has taken over |
 | Timers | Out |  |  | Abstract, and a long list only root can read (ADR 0028) |
@@ -309,7 +309,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
 | ACPI | Out |  |  | Root, abstract |
 | IOMMU groups | R4 | Detail | yes | On each PCI device: its IOMMU group, and the other devices in it, which could reach each other's memory; "kept apart" when it is alone |
-| Thunderbolt security | R4 | Look | yes | A flag in front of the Reichstag, if the machine has Thunderbolt or USB4: whether new devices need approval, and whether the IOMMU shields memory |
+| Thunderbolt security | R4 | Look | yes | A bollard in front of the Reichstag, if the machine has Thunderbolt or USB4: whether new devices need approval, and whether the IOMMU shields memory |
 | TPM | R4 | Detail | yes | On the Secure Boot tower: present, and which version |
 
 ## Time, logging and observability (done 8, open 0, out 0)
@@ -319,10 +319,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Uptime and load average | M2 ride | Detail | yes | Info panel of the power station |
 | Pressure stall info | M2 ride | Detail | yes | Info panel of the power station |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
-| Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit's town hall building is red while it wrote errors in the last hour, with the counts and its last message; what has no building (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
+| Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit says in its info panel how many errors and warnings it wrote in the last hour, with its last message; what has no unit (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
 | Journal live stream | R3 | Look | yes | The same reading as Journal: marks come as entries arrive (at most once a second) and go after an hour. No ticker of messages |
 | Scheduled jobs | R3 | Place | yes | In the timetable, with Timers; cron and at only if they exist (not on Fedora Atomic): how many jobs per file, which users have a crontab, never what a job runs |
-| Core dumps | R3 | Look | yes | From systemd-coredump's entries in all journals (a user's crash is in the user's journal), since the boot began: the section "Crashes" in the town hall, one red building per program with how often and the last signal; the inspector of the program's file says it crashed. Program, signal, time, process and unit only; never the message, which holds the stack (ADR 0031) |
+| Core dumps | R3 | Look | yes | From systemd-coredump's entries in all journals (a user's crash is in the user's journal), since the boot began: the section "Crashes" in the town hall, one burnt-out house per program with how often and the last signal; the inspector of the program's file says it crashed. Program, signal, time, process and unit only; never the message, which holds the stack (ADR 0031) |
 | Package changes | R3 | Detail | yes | In the shipyard: packages added on top of each image and taken out of it, and when each image arrived (the update); "updated" with the date of the last one on the quarter. From the origin files that `rpm-ostree status` reads too, not rpm-ostree's D-Bus: that daemon starts on demand and ends when idle, and asking every 10 seconds would keep it running. When an image was built is in the ostree commit (binary), and left out. No list of Homebrew |
 
 ## Desktop and session layer (done 3, open 0, out 5)

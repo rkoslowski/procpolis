@@ -132,34 +132,31 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 ### TV Tower: temperatures and fans
 
-**Berlin model:** the TV Tower, visible from everywhere, at about 60% of its real height so that it fits the view.
+**Berlin model:** the TV Tower with its real height of 368 meters, visible from everywhere.
 
 | Row | Looks like |
 | --- | --- |
-| Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. At the foot stands a thermometer per sensor: the height is the temperature, the color how close it is to its limit, and a red mark is that limit, where the driver tells |
-| Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with its speed, sixty times slower than the real ones |
-| Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
-| (whole city) | Heat haze and a warmer light when hot, with step 6. Daylight or night as you choose: the panel "Time of day" |
+| Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. The label over the sphere says the highest temperature. At the foot stand the three thermometers that are closest to their limit: the height is the temperature, the color how close it is, and a red mark is the limit, where the driver tells |
+| Fans | Computer fans as large as houses, flat in low cooling units. The blades turn with their speed, a hundred times slower than the real ones; the ring of light goes from dark to red the faster they are |
+| The other thermometers, voltage, current, power, clock rates | Only in the info panel |
 
 ### Reichstag: the kernel and its protections
 
-**Berlin model:** the Reichstag with its glass dome. No walls: protections are flags on the lawn in front of it.
+**Berlin model:** the Reichstag with its glass dome, and beside it the Paul-Löbe-Haus. No walls: a row of security bollards protects it.
 
 | Row | Looks like |
 | --- | --- |
 | Version and build config | The building itself, with the version as a label over the portico, where the real one has its inscription |
 | Kernel log | A red light in the dome while the kernel wrote errors |
-| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Flagpoles on the lawn: a green flag at the top when the protection holds, an orange one half way down when it could be stronger or is off, none when there is nothing to judge |
-| Active LSMs | Entrance checks on the way to the portal, in the order the kernel asks them |
+| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Security bollards before the lawn, two to three times larger than real ones: up with a green ring when the protection holds, half up with an orange ring when it could be stronger, sunk into the ground when it is off or there is nothing to judge |
+| SELinux mode and policy | The large flag on the roof: at the top and green, half way down and orange, or a bare pole |
+| Active LSMs, SELinux denials live | One glass visitor pavilion. The edge of its roof flashes red for a minute when SELinux refuses something. Its info panel lists the modules in the order the kernel asks them, and what was refused |
 | CPU vulnerability mitigations | Panes of the glass dome: clear when safe, dark when vulnerable |
-| SELinux mode and policy | The large flag on the roof, with the same meaning as the others |
 | Syscall gates | Twelve doors behind the columns, dark without calls, and the more calls the wider the light |
-| Kernel threads | The staff, in the four corner towers |
-| Loaded modules | The offices of the members of parliament, small buildings beside it; unsigned ones marked |
+| Kernel threads | The more they work, the more windows of the house are lit |
+| Loaded modules | A long office building with a window per module: lit when something uses it, dark when it is only loaded, orange without a valid signature. It is as long as it takes to give each its window |
 | Livepatches | Scaffolding |
-| eBPF programs that processes hold | Site offices behind the house, stacked by their number |
-| SELinux denials live | Barriers before the entrance checks, one per broken rule: closed when refused, open when only noted |
-| Audit subsystem | The Teufelsberg listening station behind the house: a white dome per type of record, the larger the more records |
+| eBPF programs that processes hold, audit log | Only in the info panel |
 
 ### Harbour: the system images (now "Shipyard")
 
@@ -249,22 +246,15 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 ### Town hall: who belongs together
 
-**Berlin model:** the Rotes Rathaus, with the World Clock and the blocks of flats of Alexanderplatz in front of it.
+**Berlin model:** the Rotes Rathaus with the World Clock in front of it, between two blocks of high-rises.
 
 | Row | Looks like |
 | --- | --- |
-| Hierarchy, Units, Unit to process mapping, User instance | Squares on squares (slices), with a block of flats per service and app: height is memory |
-| CPU (of a group) | The floors that are lit, from blue to red |
-| Unit states | Failed: a red light on the roof; starting or stopping: a blue one that blinks |
-| Units without processes | Small houses with closed shutters; a porter's booth for a socket that waits for the first program |
-| Freezer | Ice on the roof |
-| Timers, Scheduled jobs | Panels around the World Clock, in the order they run next; the next one is in front and lit |
-| Clocks and time sync | The clock in the tower of the town hall: green when synchronized, orange when not |
-| Journal, live stream | A red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) for who has no block of its own. The messages themselves are in the inspector |
-| Core dumps, Crashes | Burnt-out houses with dark smoke rising, the larger the more often. Smoke from the building of the program itself comes with step 6 |
-| Users and groups | A house per user, as large as what they run, lit while they run something, its door open in red light when they may become root without a password; clubhouses for the groups |
-| Security exposure score | Grouping of the inhabitants (well, partly, hardly locked in) |
-| (registry) | A board with a line for each program started in the last minute, the longer the more often, green to red by how many failed |
+| cgroup hierarchy and units | Two blocks: "Your apps" and "System services". Only the ten groups of each that use the most memory have a high-rise, and those that failed. The height is the memory, and as many floors are lit as the group keeps a processor busy. The label has the name people know ("firefox"), and says when a unit failed. The info panel has the whole tree |
+| Timers and the clock | The World Clock: a panel per timer, the one that runs next in front and lit. The clock in the tower is green while the time is right, orange when it is not |
+| Users | A house for each real person: an account that can log in and is not one of the system. Lit windows when they run something, an open red door when they may become root without a password |
+| Crashes and programs ended for lack of memory | A burnt-out house each, with smoke |
+| Registry of starts, journal, units without processes, other accounts, groups of users | Only in the info panel |
 
 ## 3. Information only (Detail): the inspector
 

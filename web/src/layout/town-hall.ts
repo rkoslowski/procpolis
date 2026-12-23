@@ -1,6 +1,6 @@
 import type { ProcessStore } from '../store/processes';
 import type { Received } from '../store/signals';
-import { peopleByGroup, unitName } from '../store/groups';
+import { peopleByGroup, shortName, unitName } from '../store/groups';
 import {
   complaintsMark,
   complaintsOf,
@@ -58,8 +58,14 @@ function aboutState(desk: Desk, id: string): string[] {
   ];
 }
 
-/** The tree of control groups. Groups with others inside become squares, the rest buildings. */
-function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
+/** Whether a group is one of the user's own. */
+const isOwn = (path: string): boolean => path.startsWith('/user.slice');
+
+/** The tree of control groups: what runs for the user, and everything else. */
+function controlGroups(
+  desk: Desk,
+  processes: ProcessStore,
+): { readonly own: Building[]; readonly system: Building[] } {
   const { store } = desk;
   const members = peopleByGroup(processes);
   const children = new Map<string, string[]>();
@@ -83,6 +89,7 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
     return building({
       id: `${GROUPS}/${path}`,
       name,
+      label: `${shortName(name)}${state?.active === 'failed' ? ' failed' : ''}`,
       height: 0.04 + 0.96 * memoryShare(memory),
       shade: mark ?? (people.length === 0 ? 'quiet' : Math.sqrt(clamp(load ?? 0))),
       summary: [
@@ -114,7 +121,13 @@ function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
       ...(inside.length > 0 ? { inside } : {}),
     });
   };
-  return store.items(GROUPS).length > 0 ? [build('/')] : [];
+  if (store.items(GROUPS).length === 0) {
+    return { own: [], system: [] };
+  }
+  // The group that all others are in is only a line in the list.
+  const { inside = [], ...all } = build('/');
+  const own = inside.filter(({ id }) => isOwn(id.slice(GROUPS.length + 1)));
+  return { own, system: [...inside.filter((group) => !own.includes(group)), all] };
 }
 
 /** Units that systemd told about but that have no control group now: failed, or done. */
@@ -137,6 +150,7 @@ function unitsWithout(desk: Desk): Building[] {
       return building({
         id: `${UNITS}/${id}`,
         name,
+        label: `${shortName(name)}${state?.active === 'failed' ? ' failed' : ''}`,
         height: 0.1,
         shade:
           (state === null ? null : unitMark(state)) ??
@@ -295,6 +309,18 @@ const ABOUT_USERS: Readonly<Record<(typeof USER_KINDS)[number], string>> = {
     'Stands for a user inside of a container. Outside, it owns nothing but the files of that container.',
 };
 
+/** Whether an account belongs to somebody who can log in, and not to the system. */
+function isPerson({ store }: Desk, name: string): boolean {
+  const uid = store.number('users', name, 'id');
+  const shell = store.text('users', name, 'shell') ?? '';
+  return (
+    uid !== null &&
+    USER_KINDS[userKind(uid)] === 'People' &&
+    !/(nologin|false)$/.test(shell) &&
+    !shell.startsWith('none')
+  );
+}
+
 function users(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const members = new Map<number, number[]>();
@@ -417,66 +443,81 @@ export function townHall(
   // Told on the process that owns them (ADR 0030).
   desk.store.items(BUS_NAMES).forEach((name) => desk.take(BUS_NAMES, name));
   desk.take('sudo', ''); // "readable only by root": then nothing is said about sudo
-  const groups = controlGroups(desk, processes);
+  const { own, system } = controlGroups(desk, processes);
   const times = timetable(desk);
   const stopped = unitsWithout(desk);
+  // What failed stands with the others, even if nothing of it runs.
+  const failed = stopped.filter(({ id }) => unitState(desk.store, unitId(id))?.active === 'failed');
   // After the units, which take what they wrote themselves.
   const complaints = journal(desk);
-  const count = desk.store.items(GROUPS).length;
+  const paths = desk.store.items(GROUPS);
+  const count = (among: readonly string[]): string =>
+    among.length === 1 ? '1 group' : `${String(among.length)} groups`;
+  const [ownPaths, systemPaths] = [paths.filter(isOwn), paths.filter((path) => !isOwn(path))];
+  const accounts = users(desk, processes);
+  const persons = accounts.filter(({ id }) => isPerson(desk, id.slice('users/'.length)));
+  const problems =
+    failed.length === 0 ? '' : `, ${String(failed.length)} failed without a process left`;
   return {
     name: 'Town hall',
     about: 'Which processes belong together, and to whom.',
-    summary: `${String(count)} control groups`,
+    summary: `${String(paths.length)} control groups`,
     sections: [
       {
-        name: 'Control groups',
+        name: 'Your apps',
         about:
-          'systemd keeps every process in a group. The kernel counts what each group uses, and can limit it. Groups lie in groups, like the squares here. A block of flats is a group without others in it: its height is the memory, and the busier it is, the more floors are lit. A red light on the roof: the unit failed. A flag: it wrote errors (red) or warnings (yellow) to the journal in the last hour.',
-        summary: `${String(count)} groups`,
-        buildings: groups,
-        weight: 170,
+          'What runs for you. systemd keeps every process in a group, and groups lie in groups; the kernel counts what each of them uses, and can limit it. The ten that use the most memory stand here as high-rises, and those that failed: the height is the memory, and the busier it is, the more floors are lit. The list has all of them.',
+        summary: count(ownPaths),
+        buildings: own,
+      },
+      {
+        name: 'System services',
+        about:
+          'What runs for the system itself: services that systemd starts and watches. Here too, only the ten that use the most memory stand as high-rises, and those that failed. The list has all of them.',
+        summary: `${count(systemPaths)}${problems}`,
+        buildings: [...system, ...failed],
       },
       {
         name: 'Timetable',
         about:
           'What runs at set times: systemd’s timers, with what each starts and when it runs next, and the clock they all go by. The one that runs next is in front on the World Clock and lit. The clock in the tower is green while the time is right. cron and at only if this system has them.',
         buildings: times,
-        weight: 30,
-      },
-      {
-        name: 'Units without processes',
-        about:
-          'Units that systemd knows, but that have no processes now: those that failed have a red light, those that did their work at the start and ended have closed their shutters, and a porter waits at sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
-        buildings: stopped,
-        weight: 30,
-      },
-      {
-        name: 'Journal',
-        about:
-          'What wrote warnings or errors to the system journal in the last hour and has no building of its own: programs that run in no unit of their own, and units that stopped. Each has an advertising column: red for errors, yellow for warnings only. Units that run have a flag on their roof.',
-        buildings: complaints,
-        weight: 20,
       },
       {
         name: 'Crashes',
         about:
           'Programs that crashed since the computer started, and how. The kernel ended them for something they did, such as touching memory that wasn’t theirs. Also those that it ended because memory ran out, since you opened the city.',
         buildings: [...crashes(desk), ...outOfMemory(victims)],
-        weight: 10,
+      },
+      {
+        name: 'People',
+        about:
+          'A house for each real person: an account that can log in and is not one of the system. Lit: runs something now. An open door in red light: may become root without a password.',
+        buildings: persons,
+      },
+      {
+        name: 'Units without processes',
+        about:
+          'Units that systemd knows, but that have no processes now: those that did their work at the start and ended, and sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
+        buildings: stopped.filter((unit) => !failed.includes(unit)),
+      },
+      {
+        name: 'Journal',
+        about:
+          'What wrote warnings or errors to the system journal in the last hour and is not in the lists above: programs that run in no unit of their own, and units that stopped.',
+        buildings: complaints,
       },
       registry(desk, programs),
       {
-        name: 'Users',
+        name: 'Other accounts',
         about:
-          'Everyone in whose name a process can run. Larger: runs more. Lit: runs something now. An open door in red light: may become root without a password.',
-        buildings: users(desk, processes),
-        weight: 50,
+          'Everyone else in whose name a process can run: root, services and users that exist only in containers.',
+        buildings: accounts.filter((account) => !persons.includes(account)),
       },
       {
         name: 'Groups of users',
-        about: 'What the members of a group may do together. Larger: more processes have it.',
+        about: 'What the members of a group may do together.',
         buildings: userGroups(desk, processes),
-        weight: 50,
       },
     ],
   };

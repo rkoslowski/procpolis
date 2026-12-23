@@ -44,14 +44,15 @@ describe('control groups', () => {
     process(3, { cgroup: '/app.slice' }),
     process(4, { cgroup: '/just made' }),
   ];
-  const [all] = section('Control groups', people, store);
-  const slice = only(all?.inside, 'app.slice');
+  const system = section('System services', people, store);
+  const all = only(system, 'The whole system');
+  const slice = only(system, 'app.slice');
   const scope = only(slice.inside, 'app-a-b.scope');
 
   it('has the members of a group, and on a plate everyone below it', () => {
     expect(scope.people).toEqual([1, 2]);
     expect(slice.people).toEqual([3, 1, 2]);
-    expect(all?.people).toHaveLength(3);
+    expect(all.people).toHaveLength(3);
   });
 
   it('is as high as its memory, and as red as its load', () => {
@@ -82,7 +83,10 @@ describe('users', () => {
   ];
 
   it('has those that run something, with or without a name', () => {
-    const users = section('Users', people, store);
+    const users = [
+      ...section('People', people, store),
+      ...section('Other accounts', people, store),
+    ];
     expect(users.map(({ name, people: own }) => [name, own])).toEqual([
       ['root', [1, 2]],
       ['nobody', []],
@@ -101,6 +105,36 @@ describe('users', () => {
   });
 });
 
+describe('people', () => {
+  it('are those who can log in, not accounts of the system', () => {
+    const store = new FactStore();
+    store.apply([
+      facts('users', {
+        root: { id: 0, shell: '/bin/bash' },
+        anna: { id: 1000, shell: '/bin/zsh' },
+        backup: { id: 1005, shell: '/usr/sbin/nologin' },
+        web: { id: 990, shell: '/bin/sh' },
+        nobody: { id: 65534, shell: '/usr/sbin/nologin' },
+      }),
+    ]);
+    expect(section('People', [], store).map(({ name }) => name)).toEqual(['anna']);
+    expect(section('Other accounts', [], store)).toHaveLength(4);
+  });
+});
+
+const MEMORY = { memory: 1 };
+describe('what runs for the user', () => {
+  it('is apart from what runs for the system', () => {
+    const store = new FactStore();
+    store.apply([
+      facts('control groups', { '/': MEMORY, '/user.slice': MEMORY, '/system.slice': MEMORY }),
+    ]);
+    const names = (part: string) => section(part, [], store).map(({ name }) => name);
+    expect(names('Your apps')).toEqual(['user.slice']);
+    expect(names('System services')).toEqual(['system.slice', 'The whole system']);
+  });
+});
+
 describe('sudo', () => {
   const store = new FactStore();
   store.apply([
@@ -116,7 +150,7 @@ describe('sudo', () => {
       '#1002': { may: 'run some commands', commands: '/usr/bin/systemctl' },
     }),
   ]);
-  const users = section('Users', [], store);
+  const users = section('People', [], store);
   const groups = section('Groups of users', [], store);
 
   it('says who may become root, and through which rule', () => {
@@ -160,7 +194,7 @@ describe('units', () => {
   processes.apply([process(1, { cgroup: '/system.slice/web\\x2dserver.service' })], null, null);
   const hall = townHall(desk, processes);
   const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
-  const slice = only(part('Control groups')[0]?.inside, 'system.slice');
+  const slice = only(part('System services'), 'system.slice');
 
   it('tells on the building of a group what systemd says about its unit', () => {
     const web = only(slice.inside, 'web-server.service');
@@ -169,13 +203,12 @@ describe('units', () => {
     expect(only(slice.inside, 'db.service').shade).toBe('info'); // changing
   });
 
-  it('shows units without processes, the failed ones first and red', () => {
+  it('puts what failed among the services, and says so in its label', () => {
+    const failed = only(part('System services'), 'remount.service');
+    expect([failed.label, failed.shade]).toEqual(['remount failed', 'weak']);
     const without = part('Units without processes');
-    expect(without.map(({ name, shade }) => [name, shade])).toEqual([
-      ['remount.service', 'weak'],
-      ['setup.service', 'quiet'],
-    ]);
-    expect(without[1]?.about).toContain('did its work');
+    expect(without.map(({ name, shade }) => [name, shade])).toEqual([['setup.service', 'quiet']]);
+    expect(without[0]?.about).toContain('did its work');
   });
 
   it('leaves no fact of a unit unsorted', () => {
@@ -246,7 +279,7 @@ describe('logins and frozen groups', () => {
   const part = (name: string) => hall.sections.find((s) => s.name === name)?.buildings ?? [];
 
   it('tells on a user how and from where it is logged in', () => {
-    const anna = only(part('Users'), 'anna');
+    const anna = only(part('People'), 'anna');
     expect(anna.about).toContain(
       'Logged in: a desktop (Wayland) on seat0; its own systemd, which runs its services; a terminal from 192.0.2.7, through sshd.',
     );
@@ -254,7 +287,7 @@ describe('logins and frozen groups', () => {
   });
 
   it('shows a frozen group as frozen', () => {
-    const app = only(only(part('Control groups')[0]?.inside, 'app.slice').inside, 'app-x.scope');
+    const app = only(only(part('System services'), 'app.slice').inside, 'app-x.scope');
     expect(app.shade).toBe('info');
     expect(app.summary.startsWith('frozen')).toBe(true);
     expect(app.about).toContain('frozen');

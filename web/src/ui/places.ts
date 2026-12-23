@@ -25,7 +25,11 @@ export function describePlace({ quarter, section, building }: Place): {
     ? { name: quarter.name, summary: quarter.summary, where: quarter.about }
     : {
         name: section.name,
-        summary: section.summary ?? `${formatCount(section.buildings.length)} buildings`,
+        summary:
+          section.summary ??
+          (section.buildings.length === 1
+            ? '1 entry'
+            : `${formatCount(section.buildings.length)} entries`),
         where: quarter.name,
       };
 }
@@ -73,14 +77,16 @@ const listItem = (place: Place): ListItem<string> => {
   return { id: place.id, name, detail: summary };
 };
 
-/** Where to go from a place: into a quarter, or from a building back to its quarter. */
+/** Where to go from a place: into a quarter and its sections, and from a building back out. */
 export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>[] {
   const inQuarter = places.filter(({ quarter }) => quarter === place.quarter);
   if (place.building !== null) {
     const { id, inside, links = [] } = place.building;
     const has = (outer: Place, inner: string): boolean =>
       outer.building?.inside?.some((other) => other.id === inner) ?? false;
-    const around = inQuarter.find((other) => has(other, id)) ?? inQuarter[0];
+    const around =
+      inQuarter.find((other) => has(other, id)) ??
+      inQuarter.find((other) => other.building === null && other.section === place.section);
     const within = new Set(inside?.map((other) => other.id));
     return [
       ...(around === undefined ? [] : [around]),
@@ -96,9 +102,16 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
     ({ id, section, building }) =>
       !nested.has(id) && building !== null && (place.section === null || section === place.section),
   );
-  // What needs attention comes first. Otherwise, the order is that of the buildings.
   const isWeak = ({ building }: Place): boolean => building?.shade === 'weak';
-  return [...inside.filter(isWeak), ...inside.filter((p) => !isWeak(p))].map(listItem);
+  const sections = inQuarter.filter((p) => p.section !== null && p.building === null);
+  // What needs attention comes first. Otherwise, the order is that of the buildings.
+  return [
+    ...(place.section === null ? [] : inQuarter.slice(0, 1)),
+    ...inside.filter(isWeak),
+    ...(place.section === null && sections.length > 1
+      ? sections
+      : inside.filter((p) => !isWeak(p))),
+  ].map(listItem);
 }
 
 /** All quarters: the index of the city. */

@@ -132,7 +132,8 @@ function townFacts(calm: boolean): ReturnType<typeof facts>[] {
     facts('lives', { '': { watched: 1 } }),
     facts('users', {
       root: { id: 0 },
-      person: { id: 1000 },
+      person: { id: 1000, shell: '/bin/bash' },
+      ...(calm ? {} : { guest: { id: 1001, shell: '/bin/zsh' } }),
       ...items(80, 'service', (i) => ({ id: 100 + i })),
     }),
     facts('sudo', calm ? {} : { person: { may: 'ALL', password: 'not asked' } }),
@@ -313,6 +314,7 @@ function madeUpKernel(calm: boolean): FactStore {
       'modules',
       items(186, 'module', (i) => ({
         size: 2 ** (13 + ((i * 7) % 11)),
+        users: (i * 5) % 4,
         ...(i === 40 ? { taint: 'OE' } : {}),
       })),
     ),

@@ -28,9 +28,9 @@ const NORTH: readonly (readonly Plot[])[] = [
     ['Fire station', 72, 62],
   ],
   [
-    ['Reichstag', 222, 211],
-    ['TV Tower', 100, 166],
-    ['Town hall', 194, 211],
+    ['Reichstag', 176, 192],
+    ['TV Tower', 92, 136],
+    ['Town hall', 176, 164],
   ],
   [
     ['Shipyard', 78, 166],

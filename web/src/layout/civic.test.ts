@@ -399,11 +399,12 @@ describe('planQuarters', () => {
     expect(program?.people).toEqual([1, 2]);
   });
 
-  it('gives build options that protect a flag, and puts the others into the kernel', () => {
+  it('gives build options that protect a bollard, and puts the others into the kernel', () => {
     const quarters = planQuarters(storeWith(...SYSTEM));
     const reichstag = quarters.find(({ name }) => name === 'Reichstag');
-    const flags = reichstag?.sections.find(({ name }) => name === 'Flags')?.buildings ?? [];
-    expect(flags.map(({ id }) => id)).toContain('kernel config/CFI');
+    const bollards =
+      reichstag?.sections.find(({ name }) => name === 'Protections')?.buildings ?? [];
+    expect(bollards.map(({ id }) => id)).toContain('kernel config/CFI');
     expect(reichstag?.sections.map(({ name }) => name)).not.toContain('Build options');
     const keep = find(storeWith(...SYSTEM), 'kernel/');
     expect(keep.facts.find(({ key }) => key === 'RUST')?.value).toBe('y');
@@ -530,30 +531,14 @@ describe('placeQuarters', () => {
     expect(cores.filter((name) => !ids.has(`cpu/${name}`))).toEqual([]);
   });
 
-  it('puts control groups on the plate of the group they are in', () => {
-    const at = (path: string) => {
-      const place = buildings.find(({ id }) => id === `control groups/${path}`);
-      if (place === undefined) {
-        throw new Error(`no group ${path}`);
-      }
-      return place;
-    };
-    const plates = ['/', '/a.slice', '/a.slice/c.slice'];
-    const leaves = ['/b.service', '/a.slice/d.scope', '/a.slice/c.slice/e.service'];
-    expect(plates.map((path) => isGround(at(path)))).toEqual([true, true, true]);
-    expect(leaves.map((path) => isGround(at(path)))).toEqual([false, false, false]);
-    for (const [outer, inner] of [
-      ['/', '/a.slice'],
-      ['/', '/b.service'],
-      ['/a.slice', '/a.slice/c.slice'],
-      ['/a.slice', '/a.slice/d.scope'],
-      ['/a.slice/c.slice', '/a.slice/c.slice/e.service'],
-    ] as const) {
-      const plate = at(outer).box;
-      expect(contains(plate, at(inner).box)).toBe(true);
-      expect(at(inner).box.base).toBeCloseTo(plate.base + plate.height);
-    }
-    expect(overlap(at('/b.service').box, at('/a.slice').box)).toBe(false);
+  it('keeps the tree of control groups, but only those that run something have a house', () => {
+    const at = (path: string) => buildings.find(({ id }) => id === `control groups/${path}`);
+    expect(at('/a.slice')?.isDetail).toBe(true);
+    expect(at('/a.slice')?.building?.inside?.map(({ name }) => name)).toEqual([
+      'c.slice',
+      'd.scope',
+    ]);
+    expect(at('/a.slice/d.scope')).toBeDefined();
   });
 
   it('finds a building from above', () => {
@@ -562,6 +547,9 @@ describe('placeQuarters', () => {
       ({ section, isDetail }) => section?.name !== 'Memory' && isDetail !== true,
     )) {
       const { x, z, width, depth, base, height } = place.box;
+      if (height < 0.5) {
+        continue; // A bollard that is sunk lies in the ground of its section.
+      }
       const ray = {
         // From close by, because the dome is over the roof.
         origin: { x: x + width / 2, y: base + height + 1e-3, z: z + depth / 2 },

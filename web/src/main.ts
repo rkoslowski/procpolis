@@ -442,6 +442,7 @@ function run(token: string, status: StatusLine): void {
         denials.list(),
         mounts,
         signals.victims,
+        seconds(),
       ),
     );
     city.showPlaces(plan);
@@ -594,7 +595,7 @@ function run(token: string, status: StatusLine): void {
           accesses.apply(message.pulses.accesses, seconds());
           note(message.pulses);
           if (message.pulses.denials.length > 0) {
-            denials.apply(message.pulses.denials);
+            denials.apply(message.pulses.denials, seconds());
             placesChanged = true;
           }
         }

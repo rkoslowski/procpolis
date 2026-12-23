@@ -34,6 +34,8 @@ export interface Refusal {
   readonly permissions: Set<string>;
   count: number;
   last: Denial;
+  /** When that was, in seconds of the page's clock. */
+  at: number;
 }
 
 /** A policy has thousands of rules, but a running system breaks only a few. */
@@ -44,7 +46,7 @@ export class DenialStore {
   private readonly refusals = new Map<string, Refusal>();
   total = 0;
 
-  apply(denials: readonly Denial[]): void {
+  apply(denials: readonly Denial[], now = 0): void {
     for (const denial of denials) {
       this.total += 1;
       const key = [selinuxType(denial.source), selinuxType(denial.target), denial.targetClass].join(
@@ -58,9 +60,11 @@ export class DenialStore {
         permissions: new Set<string>(),
         count: 0,
         last: denial,
+        at: now,
       };
       refusal.count += 1;
       refusal.last = denial;
+      refusal.at = now;
       denial.permissions
         .split(' ')
         .filter((permission) => permission !== '')

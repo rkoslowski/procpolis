@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DenialStore, type Denial } from '../store/denials';
 import { FactStore } from '../store/facts';
 import { facts } from '../store/testing';
-import { auditOffice } from './audit';
+import { auditOffice, pavilion } from './audit';
 import { Desk } from './quarter';
 
 const denial = (values: Partial<Denial> = {}): Denial => ({
@@ -20,8 +20,7 @@ const denial = (values: Partial<Denial> = {}): Denial => ({
   ...values,
 });
 
-const office = (store: FactStore, refusals = new DenialStore()) =>
-  auditOffice(new Desk(store), refusals.list());
+const office = (store: FactStore) => auditOffice(new Desk(store)).buildings;
 
 describe('the denials', () => {
   it('are one refusal per rule, with every permission it was refused', () => {
@@ -54,28 +53,37 @@ describe('the denials', () => {
   });
 });
 
-describe('the audit office', () => {
+describe('the audit log', () => {
   it('says whether the log is read, so that no refusals doesn’t look like nothing refused', () => {
     const unread = new FactStore();
     unread.apply([facts('audit', { '': { watched: 0 } })]);
-    expect(office(unread)[0]?.buildings).toMatchObject([{ name: 'Nobody reads the log' }]);
-    expect(office(new FactStore())[0]?.buildings).toEqual([]); // an old recording
+    expect(office(unread)).toMatchObject([{ name: 'Nobody reads the log' }]);
+    expect(office(new FactStore())).toEqual([]); // an old recording
   });
 
-  it('has a building per type of record, and per rule that was broken', () => {
+  it('has a line per type of record', () => {
     const store = new FactStore();
     store.apply([
       facts('audit', { '': { watched: 1 }, USER_AVC: { records: 3 }, AVC: { records: 2 } }),
     ]);
-    const denials = new DenialStore();
-    denials.apply([denial({ process: 5 }), denial({ permissive: true, targetClass: 'dir' })]);
-    const [records, refusals] = office(store, denials);
-    expect(records?.buildings.map(({ name }) => name)).toEqual([
+    expect(office(store).map(({ name }) => name)).toEqual([
       'The kernel copies its log',
       'AVC',
       'USER_AVC',
     ]);
-    expect(refusals?.buildings).toMatchObject([
+  });
+});
+
+describe('the visitor pavilion', () => {
+  it('has a line per rule that was broken, and knows whether that is news', () => {
+    const denials = new DenialStore();
+    denials.apply([denial({ process: 5 }), denial({ permissive: true, targetClass: 'dir' })], 100);
+    const at = (now: number) => pavilion([], denials.list(), now);
+    expect(at(110).summary).toBe('0 security modules, 1 thing refused');
+    // What was only noted is no reason for an alarm.
+    expect(at(110).buildings.map(({ pace }) => pace)).toEqual([0, 1]);
+    expect(at(200).buildings.map(({ pace }) => pace)).toEqual([0, 0]);
+    expect(at(110).buildings).toMatchObject([
       { name: 'test_t → shadow_t', summary: 'noted once: read on dir', shade: 'info' },
       { name: 'test_t → shadow_t', summary: 'refused once: read on file', people: [5] },
     ]);

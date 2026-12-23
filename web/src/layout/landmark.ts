@@ -185,11 +185,27 @@ export function planOn<M extends LandmarkModel>(
     places.push({ id: name, box, quarter, section, building, isModeled: true, ...more });
   };
   /** Marks the ground of a section and returns what stands on it. */
-  const open = (name: string, x: Span, z: Span, y = 0, also: readonly Box[] = []) => {
+  const open = (
+    name: string,
+    x: Span,
+    z: Span,
+    y = 0,
+    also: readonly Box[] = [],
+    label?: readonly [x: number, y: number, z: number],
+  ) => {
     const section = quarter.sections.find((one) => one.name === name);
     const buildings = section?.buildings ?? [];
     if (section !== undefined && buildings.length > 0) {
-      add(section, null, `${id}/${name}`, boxAt(x, [y, y + 0.2], z), { also });
+      add(section, null, `${id}/${name}`, boxAt(x, [y, y + 0.2], z), {
+        also,
+        ...(label && {
+          label: {
+            x: middle + label[0] * METER,
+            y: (PLINTH + label[1]) * METER,
+            z: front + label[2] * METER,
+          },
+        }),
+      });
     }
     const place: PlaceIt = (building, box, more) => {
       add(section ?? null, building, building.id, box, more);

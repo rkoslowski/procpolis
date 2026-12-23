@@ -1,102 +1,97 @@
 import { describe, expect, it } from 'vitest';
 
-import { MODELS, placeReichstag } from './reichstag';
-import { building, type Building, type Quarter, type Shade } from './quarter';
-import { plotOf } from './landmark-testing';
+import { expectSound, many, modelsIn, plotOf, quarterOf, thing } from './landmark-testing';
+import type { Shade } from './quarter';
+import { MODELS, placeReichstag, RIBS } from './reichstag';
 
 const GROUND = plotOf('Reichstag');
-
-const many = (name: string, count: number, shade: Shade = 'good') => ({
-  name,
-  buildings: Array.from({ length: count }, (_, i): Building =>
-    building({
-      id: `${name}/${String(i)}`,
-      name: String(i),
-      height: (i % 10) / 10,
-      summary: '',
-      facts: [],
-      shade,
-    }),
-  ),
-});
-const quarter = (...sections: Quarter['sections'][number][]): Quarter => ({
-  name: 'Reichstag',
-  about: '',
-  summary: '',
-  sections,
-});
-const plan = (...sections: Quarter['sections'][number][]) =>
-  placeReichstag(quarter(...sections), GROUND);
+const plan = (sections: Parameters<typeof quarterOf>[0]) =>
+  placeReichstag(quarterOf(sections), GROUND);
 
 describe('placeReichstag', () => {
-  it('has a place on its ground for everything, however much there is', () => {
-    const crowded = [
-      many('Flags', 90),
-      many('Doors', 14),
-      many('Modules', 700, 'plain'),
-      many('Kernel', 1),
-      many('Entrance checks', 25),
-      many('Dome', 40),
-      many('Repairs', 6),
-      many('eBPF programs', 30),
-      many('Staff', 1),
-      many('Audit office', 60),
-      many('Refusals', 200),
-      many('Something new', 5),
-    ];
-    const { places, pieces } = plan(...crowded);
-    const buildings = places.filter((place) => place.building !== null);
-    expect(new Set(buildings.map(({ id }) => id)).size).toBe(
-      crowded.reduce((sum, section) => sum + section.buildings.length, 0),
-    );
-    const { x, z, width, depth } = GROUND;
-    for (const { box, also = [] } of places) {
-      for (const one of [box, ...also]) {
-        expect(one.x).toBeGreaterThanOrEqual(x - 1e-9);
-        expect(one.z).toBeGreaterThanOrEqual(z - 1e-9);
-        expect(one.x + one.width).toBeLessThanOrEqual(x + width + 1e-9);
-        expect(one.z + one.depth).toBeLessThanOrEqual(z + depth + 1e-9);
-      }
-    }
-    const known = new Set(places.map(({ id }) => id));
-    for (const { model, box, place } of pieces) {
-      expect(place === null || known.has(place)).toBe(true);
-      expect(MODELS).toHaveProperty(model);
-      expect(box.width * box.height * box.depth).toBeGreaterThan(0);
-    }
-    const boxes = buildings.map(({ box }) => box);
-    const touching = boxes.flatMap((a, i) =>
-      boxes
-        .slice(i + 1)
-        .filter(
-          (b) =>
-            a.x + a.width > b.x + 1e-9 &&
-            b.x + b.width > a.x + 1e-9 &&
-            a.z + a.depth > b.z + 1e-9 &&
-            b.z + b.depth > a.z + 1e-9 &&
-            a.base + a.height > b.base + 1e-9 &&
-            b.base + b.height > a.base + 1e-9,
-        ),
-    );
-    expect(touching).toEqual([]);
+  it.each([1, 13, 90, 700])('has a place on its ground for %i of everything', (n) => {
+    const sections = {
+      Protections: [...many('protections', n, { shade: 'good' }), thing('security/SELinux')],
+      Doors: many('doors', n),
+      Kernel: [thing('kernel/')],
+      Modules: many('modules', n),
+      'Visitor pavilion': many('visitors', n),
+      Dome: many('dome', n),
+      Repairs: many('repairs', n),
+      'Kernel threads': [thing('threads', { level: 0.5 })],
+      'Something new': [thing('else')],
+    };
+    expectSound(plan(sections), GROUND, sections);
   });
 
-  it('says by the flag whether a protection holds', () => {
-    const modelOf = (shade: Shade) =>
-      plan(many('Flags', 1, shade)).pieces.find(({ place }) => place === 'Flags/0')?.model;
-    expect((['good', 'weak', 'info'] as const).map(modelOf)).toEqual(['flag', 'halfFlag', 'pole']);
+  it('says by the height of a bollard and its ring whether a protection holds', () => {
+    const [good, weak, off] = (['good', 'weak', 'info'] as const).map((shade: Shade) => {
+      const sections = { Protections: [thing('x', { shade })] };
+      return {
+        top: modelsIn(plan(sections), 'bollard')[0]?.box.base ?? 0,
+        rings: modelsIn(plan(sections), 'bollardRing').map(({ tint }) => tint),
+      };
+    });
+    expect(good?.top).toBeGreaterThan(weak?.top ?? Infinity);
+    expect(weak?.top).toBeGreaterThan(off?.top ?? Infinity);
+    expect([good?.rings, weak?.rings, off?.rings]).toEqual([['good'], ['weak'], []]);
+  });
+
+  it('has a window for every module: lit when it is used, and orange without a signature', () => {
+    const windows = modelsIn(
+      plan({
+        Modules: [
+          thing('used', { level: 1 }),
+          thing('loaded', { level: 0 }),
+          thing('unsigned', { level: 0, shade: 'weak' }),
+        ],
+      }),
+      'officeWindow',
+    );
+    expect(windows.map(({ place, tint, lit }) => [place, tint, lit])).toEqual([
+      ['used', 'light', true],
+      ['loaded', undefined, undefined],
+      ['unsigned', 'weak', true],
+    ]);
+  });
+
+  it('makes the office building longer for more modules, and leaves it out without any', () => {
+    const wings = (n: number) =>
+      modelsIn(plan({ Modules: many('m', n) }), 'officeWing', 'officeHall').length;
+    expect([0, 48, 49].map(wings)).toEqual([0, 2, 3]);
+  });
+
+  it('flashes at the pavilion only when something was refused just now', () => {
+    const edge = (pace: number) =>
+      modelsIn(plan({ 'Visitor pavilion': [thing('x', { pace })] }), 'pavilionEdge')[0];
+    expect(edge(0)?.lit).toBeUndefined();
+    expect(edge(1)).toMatchObject({ tint: 'alarm', lit: true, move: { kind: 'blink' } });
+  });
+
+  it('lights more windows of the house the more the threads of the kernel work', () => {
+    const lit = (level: number) =>
+      modelsIn(plan({ 'Kernel threads': [thing('threads', { level })] }), 'parliament')[0]
+        ?.windows ?? 0;
+    expect(lit(0.02)).toBeGreaterThan(lit(0));
+    expect(lit(1)).toBeGreaterThan(lit(0.02));
+    expect(modelsIn(plan({}), 'parliament')[0]?.windows).toBe(0);
   });
 
   it('darkens the pane of a hole that is open', () => {
-    const { pieces } = plan(many('Dome', 1, 'weak'));
-    expect(pieces.filter(({ model }) => model === 'darkPane')).toHaveLength(1);
-    expect(pieces.filter(({ model }) => model === 'pane')).toHaveLength(23);
+    const all = plan({ Dome: [thing('hole', { shade: 'weak' })] });
+    expect(modelsIn(all, 'darkPane')).toHaveLength(1);
+    expect(modelsIn(all, 'pane')).toHaveLength(RIBS - 1);
   });
 
   it('lights the cone red while the kernel writes errors', () => {
     const cone = (shade: Shade) =>
-      plan(many('Kernel', 1, shade)).pieces.find(({ model }) => model === 'cone');
+      modelsIn(plan({ Kernel: [thing('kernel/', { shade })] }), 'cone')[0];
     expect(cone('good')?.lit).toBeUndefined();
     expect(cone('weak')).toMatchObject({ tint: 'alarm', lit: true });
+  });
+
+  it('has a ground as large as its plot', () => {
+    expect(MODELS.site[0]).toBeCloseTo(GROUND.width / 0.5);
+    expect(MODELS.site[2]).toBeCloseTo(GROUND.depth / 0.5);
   });
 });
