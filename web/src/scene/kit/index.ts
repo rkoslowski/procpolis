@@ -18,6 +18,7 @@ import { LANDMARKS as RAILWAY_WORKS } from './railway-works';
 import { LANDMARKS as COURTYARDS } from './courtyards';
 import { LANDMARKS as BRANDENBURG_GATE } from './brandenburg-gate';
 import { LANDMARKS as ROTES_RATHAUS } from './rotes-rathaus';
+import { LANDMARKS as POTSDAMER_PLATZ } from './potsdamer-platz';
 import { LANDMARKS as POWER_STATION } from './power-station';
 import { LANDMARKS as REICHSTAG } from './reichstag';
 import { SILOS } from './silo';
@@ -43,6 +44,7 @@ const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...TV_TOWER,
   ...CARILLON,
   ...ROTES_RATHAUS,
+  ...POTSDAMER_PLATZ,
   ...BRANDENBURG_GATE,
   ...COURTYARDS,
   ...RAILWAY_WORKS,

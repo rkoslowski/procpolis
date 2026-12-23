@@ -400,7 +400,14 @@ function madeUpKernel(calm: boolean): FactStore {
     }),
     facts('firewall', { home: { default: 'yes', interfaces: 'wlan0', ports: '1025-65535/tcp' } }),
     facts('containers', {
-      a1: { kind: 'distrobox', name: 'dev', image: 'fedora', 'own namespaces': 'mnt', user: 1000 },
+      a1: {
+        kind: 'distrobox',
+        name: 'dev',
+        image: 'fedora',
+        'image ID': 'f3',
+        'own namespaces': 'mnt',
+        user: 1000,
+      },
       b2: { kind: 'container', name: 'web', image: 'nginx', 'own namespaces': 'mnt', user: 1000 },
       c3: { kind: 'container', name: 'risky', privileged: bad('yes', 'no'), user: 1000 },
     }),
@@ -408,6 +415,7 @@ function madeUpKernel(calm: boolean): FactStore {
       'org.example.Player': { runtime: 'org.example.Platform' },
       'org.example.Chat': { runtime: 'org.example.Platform', sockets: bad('session-bus', '') },
     }),
+    ...madeUpSoftware(calm),
     facts('block devices', {
       nvme0n1: { kind: 'disk', size: 1024 * GIB, model: 'Bench SSD', medium: 'flash' },
       p1: { kind: 'partition', size: GIB, filesystem: 'vfat', on: 'nvme0n1' },
@@ -447,6 +455,64 @@ function madeUpKernel(calm: boolean): FactStore {
     paging(1),
   ]);
   return store;
+}
+
+/** Flatpak apps with their runtimes, and container images. `calm` leaves out what nobody needs. */
+function madeUpSoftware(calm: boolean): ReturnType<typeof facts>[] {
+  const flatpak = (i: number, kind: string, id: string, more = {}) => ({
+    [`${kind === 'app' ? 'app' : 'runtime'}/${id}/x86_64/1`]: {
+      id,
+      kind,
+      branch: '1',
+      'disk space': 1.13 ** i * 1.2e7,
+      'only this': 1.13 ** i * 7e6,
+      ...more,
+    },
+  });
+  const runs = ['org.example.Player', 'org.example.Chat'];
+  const all = <T>(count: number, make: (i: number) => T) =>
+    Array.from({ length: count }, (_, i) => make(i));
+  return [
+    facts(
+      'installed apps',
+      Object.assign(
+        {},
+        ...all(42, (i) =>
+          flatpak((i * 17) % 42, 'app', runs[i - 20] ?? `org.example.App${String(i)}`, {
+            runtime: `org.example.Platform${String(i % 5)} 1`,
+          }),
+        ),
+        ...all(8, (i) => flatpak(26 + 2 * i, 'runtime', `org.example.Platform${String(i)}`)),
+        ...all(calm ? 0 : 3, (i) => flatpak(9 * i, 'add-on', `org.example.Codec${String(i)}`)),
+      ) as Record<string, Record<string, number | string>>,
+    ),
+    facts(
+      'container images',
+      Object.fromEntries(
+        all(21, (i) => [
+          `1000:f${String(i)}`,
+          {
+            id: `f${String(i)}`,
+            user: 1000,
+            layers: 1 + (i % 9),
+            'disk space': 1.4 ** ((i * 8) % 21) * 4e6,
+            'only this': 1e6,
+            ...(calm || i % 3 !== 2 ? { names: `example.org/image${String(i)}:latest` } : {}),
+          },
+        ]),
+      ),
+    ),
+    facts('software folders', {
+      '/var/lib/flatpak': { kind: 'Flatpak', user: 0, 'disk space': 1.9e10, 'in no app': 1.7e9 },
+      '/home/person/.local/share/flatpak': {
+        ...{ kind: 'Flatpak', user: 1000, 'disk space': 40960, 'in no app': 40960 },
+      },
+      '/var/lib/containers/storage': { kind: 'container images', user: 0, readable: 'no' },
+      '/home/person/.local/share/containers/storage': {
+        ...{ kind: 'container images', user: 1000, 'disk space': 1e10 },
+      },
+    }),
+  ];
 }
 
 function makeStore(): FsStore {
@@ -595,6 +661,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   workshop: ['1.68,0.16,-0.33', '1.68,0.02,-0.7'],
   compounds: ['1.42,0.16,-0.33', '1.42,0.02,-0.7'],
   gates: ['1.16,0.17,-0.32', '1.16,0.02,-0.72'],
+  software: ['2.27,0.26,-0.22', '2.27,0.03,-0.74'],
   town: ['-0.855,0.24,-0.26', '-0.855,0.02,-0.76'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };

@@ -44,6 +44,7 @@ import {
 import type { Registered } from './registry';
 import { townHall } from './town-hall';
 import type { Mount } from '../store/mounts';
+import { softwareQuarter } from './software';
 import { storage } from './storage';
 import { workshop } from './workshop';
 
@@ -1014,6 +1015,7 @@ export function planQuarters(
     (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
+    (d: Desk) => softwareQuarter(d, processes),
     (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]

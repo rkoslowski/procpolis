@@ -14,6 +14,7 @@ import {
 import { FLATPAK_APPS, flatpakApps, reachOfApp, type FlatpakApp } from '../store/flatpaks';
 import { findSandboxes, type Sandbox } from '../store/groups';
 import { describeMachines, machineName, virtualMachines, type Machine } from '../store/machines';
+import { imageId, imageOfContainer, installed, installedId, runningApps } from '../store/installed';
 import type { ProcessStore } from '../store/processes';
 import { formatMap, NAMESPACES } from '../store/rights';
 import { formatPeople, formatSize } from '../ui/format';
@@ -48,6 +49,7 @@ const walls = ({ escapes, shares }: Reach, unread = false) => ({
 const heightOf = (people: readonly number[]) => 0.04 + 0.96 * logarithmic(people.length, 100);
 
 function compound(desk: Desk, container: Container, people: readonly number[]): Building {
+  const image = imageOfContainer(desk.store, container.id);
   const kind = KIND_NAMES[container.kind] ?? container.kind;
   const { shade, about } = walls(
     reachOf(container, homeFolderOf(desk.store, container.user)),
@@ -78,10 +80,16 @@ function compound(desk: Desk, container: Container, people: readonly number[]): 
           : fact,
       ),
     people: [...people],
+    links: image === null ? [] : [imageId(image)],
   });
 }
 
-function app(desk: Desk, flatpak: FlatpakApp, people: readonly number[]): Building {
+function app(
+  desk: Desk,
+  flatpak: FlatpakApp,
+  people: readonly number[],
+  from: string | undefined,
+): Building {
   const { shade, about } = walls(reachOfApp(flatpak));
   return building({
     id: `flatpak/${flatpak.id}`,
@@ -94,6 +102,7 @@ function app(desk: Desk, flatpak: FlatpakApp, people: readonly number[]): Buildi
       about,
     facts: desk.take(FLATPAK_APPS, flatpak.id),
     people: [...people],
+    links: from === undefined ? [] : [installedId(from)],
   });
 }
 
@@ -148,8 +157,9 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
   const boxes = containers(desk.store).map((container) =>
     compound(desk, container, members.get(`containers/${container.id}`) ?? []),
   );
+  const from = runningApps(desk.store, installed(desk.store));
   const apps = flatpakApps(desk.store).map((flatpak) =>
-    app(desk, flatpak, members.get(`flatpak/${flatpak.id}`) ?? []),
+    app(desk, flatpak, members.get(`flatpak/${flatpak.id}`) ?? [], from.get(flatpak.id)),
   );
   const machines = virtualMachines(processes).map(machine);
   const sandboxes = findSandboxes(processes, ({ cgroup }) => compoundIdOf(cgroup) !== null).flatMap(

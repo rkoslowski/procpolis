@@ -9,6 +9,7 @@ import { MODELS as RAILWAY_WORKS, placeRailwayWorks } from './railway-works';
 import { MODELS as COURTYARDS, placeCourtyards } from './courtyards';
 import { MODELS as BRANDENBURG_GATE, placeBrandenburgGate } from './brandenburg-gate';
 import { MODELS as ROTES_RATHAUS, placeRotesRathaus } from './rotes-rathaus';
+import { MODELS as POTSDAMER_PLATZ, placePotsdamerPlatz } from './potsdamer-platz';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
@@ -49,6 +50,7 @@ export const MODELS = {
   ...COURTYARDS,
   ...BRANDENBURG_GATE,
   ...ROTES_RATHAUS,
+  ...POTSDAMER_PLATZ,
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
@@ -104,6 +106,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   Compounds: plot(1.31, 0.22, 0.3),
   Workshop: plot(1.56, 0.24, 0.3),
   Storage: plot(1.83, 0.2, 0.3),
+  Software: plot(2.06, 0.4, 0.34),
   'Town hall': plot(-1.03, 0.35, 0.38),
 };
 /** Quarters with a landmark place everything themselves. The others stay blocks until they have one. */
@@ -118,6 +121,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   Compounds: placeCourtyards,
   Workshop: placeRailwayWorks,
   Storage: placeMetro,
+  Software: placePotsdamerPlatz,
   'Guest house': placeTacheles,
   Shipyard: placeWesthafen,
 };

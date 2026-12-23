@@ -26,17 +26,21 @@ export function flatpakOf(cgroup: string): string | null {
 }
 
 export function flatpakById(store: FactStore, id: string): FlatpakApp | null {
-  if (store.facts(FLATPAK_APPS, id).length === 0) {
-    return null;
-  }
+  return store.facts(FLATPAK_APPS, id).length === 0
+    ? null
+    : readFlatpak(store, FLATPAK_APPS, id, id);
+}
+
+/** An app with its permissions, from the facts about a running or an installed one. */
+export function readFlatpak(store: FactStore, group: string, item: string, id: string): FlatpakApp {
   const list = (key: string) => {
-    const text = store.text(FLATPAK_APPS, id, key) ?? '';
+    const text = store.text(group, item, key) ?? '';
     return text === '' ? [] : text.split(', ');
   };
   return {
     id,
-    runtime: store.text(FLATPAK_APPS, id, 'runtime') ?? '',
-    user: store.number(FLATPAK_APPS, id, 'user'),
+    runtime: store.text(group, item, 'runtime') ?? '',
+    user: store.number(group, item, 'user'),
     shared: list('shared'),
     sockets: list('sockets'),
     devices: list('devices'),
