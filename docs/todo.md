@@ -92,6 +92,11 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       label and the info panel.
     - One house for each real person. The other accounts, the groups of users and the services that don't run are in the
       info panel.
+  - Buildings of files
+    - Keep all eight kinds and the five sizes.
+    - Programs stay red brick, libraries become yellow brick, archives light concrete, so that they can be told apart
+      from far away.
+    - Towers begin at about 10 MB instead of 1 MB.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
