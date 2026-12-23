@@ -10,14 +10,14 @@ const NEXT = thing('next', { shade: 'info' });
 describe('placeWesthafen', () => {
   it.each([0, 1, 9])('has a place on its ground for %i of everything', (n) => {
     const sections = {
-      Images: [RUNS, NEXT, ...many('images', n, { shade: 'quiet' })],
+      Systems: [RUNS, NEXT, ...many('images', n, { shade: 'quiet' })],
     };
     expectSound(placeWesthafen(quarterOf(sections), GROUND), GROUND, sections);
   });
 
   it('puts the running image into the water, the next one on the slipway, and others into the dock', () => {
     const plan = placeWesthafen(
-      quarterOf({ Images: [NEXT, thing('old', { shade: 'quiet' }), RUNS] }),
+      quarterOf({ Systems: [NEXT, thing('old', { shade: 'quiet' }), RUNS] }),
       GROUND,
     );
     const front = (id: string) => plan.places.find((place) => place.id === id)?.box.z ?? 0;
@@ -29,13 +29,13 @@ describe('placeWesthafen', () => {
 
   it('leaves the boot menu to the info panel', () => {
     const plan = placeWesthafen(
-      quarterOf({ Images: [RUNS], 'Boot menu': many('boot', 2) }),
+      quarterOf({ Systems: [RUNS], 'Boot menu': many('boot', 2) }),
       GROUND,
     );
     expect(plan.places.filter(({ building }) => building !== null)).toHaveLength(1);
   });
 
   it('has nothing in the dock without old images', () => {
-    expect(modelsIn(placeWesthafen(quarterOf({ Images: [RUNS] }), GROUND), 'dock')).toEqual([]);
+    expect(modelsIn(placeWesthafen(quarterOf({ Systems: [RUNS] }), GROUND), 'dock')).toEqual([]);
   });
 });

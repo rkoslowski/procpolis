@@ -110,7 +110,7 @@ sensor-up extra="": _on-host (build "release" "procpolis-sensor")
 # Stop the sensor of the system and remove it and its user (host only, sudo)
 sensor-down: _on-host
     sudo systemctl stop procpolis-sensor || true # after a restart of the system, there is none
-    sudo /usr/bin/rm -rf {{ installed_sensor }} {{ system_unit }} {{ system_unit }}.d
+    sudo /usr/bin/rm -rf {{ parent_directory(installed_sensor) }} {{ system_unit }} {{ system_unit }}.d
     sudo systemctl daemon-reload
     if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
 

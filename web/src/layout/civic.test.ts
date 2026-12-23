@@ -5,9 +5,10 @@ import { FactStore, type FactGroup } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { activity, facts, mount, process } from '../store/testing';
 import { CENTER } from './center';
+import { placeWesthafen } from './westhafen';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
-import { thing } from './landmark-testing';
+import { modelsIn, plotOf, thing } from './landmark-testing';
 import { BLOCKS, type Crowd, type Home } from './people';
 import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
@@ -387,10 +388,12 @@ describe('planQuarters', () => {
     const store = storeWith(facts('boot', { 'this boot': { 'in all': 25, kernel: 2.9 } }));
     const shipyard = planQuarters(store).find(({ name }) => name === 'Shipyard');
     expect(shipyard?.summary).toBe('no images, only packages');
-    expect(shipyard?.sections[0]).toMatchObject({
-      name: 'System',
-      buildings: [{ name: 'This boot' }],
-    });
+    if (shipyard === undefined) {
+      throw new Error('no Shipyard');
+    }
+    // It still has its ship: the system that runs.
+    const plan = placeWesthafen(shipyard, plotOf('Shipyard'));
+    expect(modelsIn(plan, 'ship').map(({ place }) => place)).toEqual(['boot/this boot']);
   });
 
   it('gives AppArmor the flag where it does the job of SELinux', () => {

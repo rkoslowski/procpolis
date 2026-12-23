@@ -995,7 +995,7 @@ function shipyard(desk: Desk): Quarter {
       ? 'no images, only packages'
       : (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
     sections: [
-      { name: hasImages ? 'Images' : 'System', buildings: images },
+      { name: 'Systems', buildings: images },
       { name: 'Boot menu', buildings: entries },
     ],
   };
