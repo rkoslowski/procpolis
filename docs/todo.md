@@ -27,6 +27,11 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       close they walk on the forecourt.
     - One long office building (Paul-Löbe-Haus) replaces the blocks of the modules. A window per module: lit when
       something uses it, dark when it is only loaded, orange without a valid signature. The list is in its info panel.
+  - Gasometer
+    - Keep the tank with its rings, the ball, the small tank for swap on a disk, and all pump houses.
+    - Remove the brick tower with the bar. The label of the tank says how much is in use.
+    - Remove the yard: huge pages become a detail in the info panel.
+    - The chimney gets shorter, with a flame that flickers and looks like one.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
