@@ -14,7 +14,8 @@ import { FactStore } from './store/facts';
 import { FsStore, GROUND } from './store/fs-store';
 import type { Mount } from './store/mounts';
 import { LENSES, LensView } from './store/lens';
-import { columns, dir, facts, file, type Item } from './store/testing';
+import { ProcessStore } from './store/processes';
+import { activity, columns, dir, facts, file, process, rights, type Item } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
@@ -260,6 +261,38 @@ function madeUpKernel(calm: boolean): FactStore {
         'memory used': 0.7 * 2 ** 30,
       })),
     }),
+    facts('pci devices', {
+      ...items(5, 'bridge ', () => ({ kind: 'PCI bridge', driver: 'pcieport' })),
+      ...items(8, 'host ', () => ({ kind: 'Host bridge' })),
+      ...items(22, 'card ', (i) => ({
+        kind: 'Controller',
+        behind: `bridge ${String(i % 5)}`,
+        ...(i % 6 === 5 ? {} : { driver: 'driver' }),
+      })),
+    }),
+    facts('usb devices', {
+      ...items(4, 'usb', () => ({ kind: 'hub' })),
+      ...items(7, '1-', (i) => ({ behind: i > 4 ? '1-1' : `usb${String(i % 3)}`, driver: 'usb' })),
+    }),
+    facts(
+      'input devices',
+      items(18, 'event', (i) => ({ name: `Input ${String(i)}`, kind: 'keyboard' })),
+    ),
+    facts('cameras and microphones', {
+      video0: { kind: 'camera', name: 'Camera' },
+      pcm0: { kind: 'microphone', name: 'Microphone' },
+      pcm1: { kind: 'microphone', name: 'Headset' },
+    }),
+    facts('firmware updates', bad({ 'Bench UEFI': { version: '1.1', update: '1.2' } }, {})),
+    facts('containers', {
+      a1: { kind: 'distrobox', name: 'dev', image: 'fedora', 'own namespaces': 'mnt', user: 1000 },
+      b2: { kind: 'container', name: 'web', image: 'nginx', 'own namespaces': 'mnt', user: 1000 },
+      c3: { kind: 'container', name: 'risky', privileged: bad('yes', 'no'), user: 1000 },
+    }),
+    facts('flatpak apps', {
+      'org.example.Player': { runtime: 'org.example.Platform' },
+      'org.example.Chat': { runtime: 'org.example.Platform', sockets: bad('session-bus', '') },
+    }),
     facts('block devices', {
       nvme0n1: { kind: 'disk', size: 1024 * GIB, model: 'Bench SSD', medium: 'flash' },
       p1: { kind: 'partition', size: GIB, filesystem: 'vfat', on: 'nvme0n1' },
@@ -359,6 +392,32 @@ const MOUNTS = [
   };
 });
 
+/** Who lives in the compounds: containers, apps, a virtual machine, and sandboxes. */
+function madeUpPeople(): ProcessStore {
+  const homes = [
+    ...Array.from({ length: 14 }, () => '/user.slice/libpod-a1.scope'),
+    ...Array.from({ length: 4 }, () => '/user.slice/libpod-b2.scope'),
+    '/user.slice/libpod-c3.scope',
+    ...Array.from({ length: 6 }, () => '/user.slice/app-flatpak-org.example.Player-1.scope'),
+  ];
+  // The first namespaces are its own, the others those of the system.
+  const own = (count: number) =>
+    rights({ namespaces: Array.from({ length: 8 }, (_, i) => (i < count ? 100 * count + i : i)) });
+  const store = new ProcessStore();
+  store.apply(
+    [
+      process(1, { pid: 1, rights: own(0) }),
+      ...homes.map((cgroup, i) => process(100 + i, { cgroup })),
+      process(200, { name: 'qemu' }),
+      ...[1, 2, 3, 5, 6, 8].map((count) => process(300 + count, { rights: own(count) })),
+    ],
+    null,
+    null,
+    [activity(200, { virtualMachines: 1, virtualProcessors: 4 })],
+  );
+  return store;
+}
+
 /** Where the camera is for a landmark, and what it looks at, in shares of the city. */
 const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string]>> = {
   reichstag: ['-0.14,0.13,-0.4', '0,0.02,-0.72'],
@@ -368,6 +427,8 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   harbor: ['0.8,0.13,-0.36', '0.76,0.02,-0.7'],
   guests: ['0.94,0.12,-0.36', '0.94,0.02,-0.72'],
   storage: ['1.93,0.13,-0.34', '1.93,0.03,-0.68'],
+  workshop: ['1.68,0.16,-0.33', '1.68,0.02,-0.7'],
+  compounds: ['1.42,0.16,-0.33', '1.42,0.02,-0.7'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
@@ -399,7 +460,7 @@ if (landmark !== undefined) {
     planQuarters(
       madeUpKernel(calm),
       crowd,
-      undefined,
+      madeUpPeople(),
       undefined,
       undefined,
       denials.list(),

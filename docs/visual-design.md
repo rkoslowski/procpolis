@@ -181,8 +181,12 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| Podman containers, toolbox/distrobox, Flatpak apps and sandboxes, Namespace groups | Walled compounds, each with its processes; a toolbox has a gate open to your home |
-| Escape surface | A breach in the wall, in red |
+| Podman containers | A courtyard with a wall and a gate, in blue and white glazed brick. The more processes, the more windows to the yard are lit |
+| toolbox/distrobox | The same, but its gate stands open to your home, with a lit house over it |
+| Flatpak apps and sandboxes | The same in ocher and brown |
+| Escape surface | A breach in the wall with a red light behind it, and those yards stand in front. The lantern at the gate says it too: green, red, or blue when the settings can't be read |
+| Virtual machines | A house of its own behind high walls: a whole computer in the computer |
+| Namespace groups | Huts in front of the yards, with a panel of fence for each kind of namespace that is their own: eight panels leave no gap |
 
 ### Installed apps and images: what waits on the disk
 
@@ -199,10 +203,12 @@ Not built yet ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)); it come
 
 | Row | Looks like |
 | --- | --- |
-| PCI tree | Large machines on the factory floor, connected along their bridges |
-| USB tree, Input devices | Workbenches hanging on their hubs like branches |
-| Camera and microphone | A red recording light while in use |
-| Hotplug events | A new device rises with a glow; a removed one sinks and stays flat and gray |
+| PCI tree | Machines in the large hall, each with a cable to the bridge it is behind; bridges are low signal boxes. The halls have lost their roofs, so that you can look in. A green lamp: a driver runs it. Gray: none has taken it |
+| USB tree | Workbenches in the small hall, with a cable to their hub; the root of each bus is a reel of cable |
+| Input devices | Desks with levers and buttons |
+| Firmware updates | A parcel that waits in the yard |
+| Camera and microphone | In the yard in front of the halls, with a red light over them while a program has them open |
+| Hotplug events | A new device glows; of a removed one only its gray footprint stays for ten minutes |
 
 ### Storage: the disks
 
