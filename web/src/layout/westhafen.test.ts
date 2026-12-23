@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+
+import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { placeWesthafen } from './westhafen';
+
+const GROUND = { x: 0.69, z: -0.86, width: 0.14, depth: 0.3 };
+const RUNS = thing('running', { shade: 'good' });
+const NEXT = thing('next', { shade: 'info' });
+
+describe('placeWesthafen', () => {
+  it.each([0, 1, 9])('has a place on its ground for %i of everything', (n) => {
+    const sections = {
+      Images: [RUNS, NEXT, ...many('images', n, { shade: 'quiet' })],
+      'Boot menu': many('boot', n),
+      'Something new': [thing('else')],
+    };
+    expectSound(placeWesthafen(quarterOf(sections), GROUND), GROUND, sections);
+  });
+
+  it('puts the running image into the water, the next one on the slipway, and others into the dock', () => {
+    const plan = placeWesthafen(
+      quarterOf({ Images: [NEXT, thing('old', { shade: 'quiet' }), RUNS] }),
+      GROUND,
+    );
+    const front = (id: string) => plan.places.find((place) => place.id === id)?.box.z ?? 0;
+    expect(front('running')).toBeGreaterThan(front('next'));
+    expect(front('next')).toBeGreaterThan(front('old'));
+    expect(modelsIn(plan, 'shipLights').map(({ place }) => place)).toEqual(['running']);
+    expect(modelsIn(plan, 'slip', 'dock')).toHaveLength(2);
+  });
+
+  it('has nothing in the dock without old images', () => {
+    expect(modelsIn(placeWesthafen(quarterOf({ Images: [RUNS] }), GROUND), 'dock')).toEqual([]);
+  });
+});

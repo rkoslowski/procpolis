@@ -2,6 +2,8 @@ import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
 import { MODELS as CARILLON, placeCarillon } from './carillon';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
+import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
+import { MODELS as TACHELES, placeTacheles } from './tacheles';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
@@ -35,6 +37,8 @@ export const MODELS = {
   ...GASOMETER,
   ...TV_TOWER,
   ...CARILLON,
+  ...WESTHAFEN,
+  ...TACHELES,
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
@@ -99,6 +103,8 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
   'Bell tower': placeCarillon,
+  'Guest house': placeTacheles,
+  Shipyard: placeWesthafen,
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);

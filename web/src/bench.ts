@@ -259,6 +259,16 @@ function madeUpKernel(calm: boolean): FactStore {
         'memory used': 0.7 * 2 ** 30,
       })),
     }),
+    facts('images', {
+      now: { state: 'running', system: 'Bench', version: '44.2' },
+      soon: { state: 'starts next', system: 'Bench', version: '44.3' },
+      old: { state: 'kept', system: 'Bench', version: '44.1' },
+      ...(calm ? {} : { older: { state: 'kept', system: 'Bench', version: '43.9' } }),
+    }),
+    facts(
+      'boot entries',
+      items(3, 'entry ', (i) => ({ title: `Bench 44.${String(i)}` })),
+    ),
     facts('system calls', calls(0), 0n),
     ...rings(0),
     ...work(0),
@@ -324,11 +334,19 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   power: ['-0.4,0.15,-0.36', '-0.54,0.02,-0.72'],
   tower: ['0.42,0.3,-0.12', '0.57,0.11,-0.72'],
   memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
+  harbor: ['0.8,0.13,-0.36', '0.76,0.02,-0.7'],
+  guests: ['0.94,0.12,-0.36', '0.94,0.02,-0.72'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
 if (landmark !== undefined) {
-  const crowd = new Map([[BLOCKS.staff, Array.from({ length: 290 }, (_, i) => i + 1)]]);
+  const people = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+  const crowd = new Map([
+    [BLOCKS.staff, people(290)],
+    [BLOCKS.foreign, people(28)],
+    [BLOCKS.hidden, people(59)],
+    [BLOCKS.homeless, people(2)],
+  ]);
   const denials = new DenialStore();
   const calm = query.has('calm');
   denials.apply(

@@ -27,7 +27,7 @@ function carillon(b: Builder): void {
   // The house of the one who plays, below the bells.
   b.box([-11, 11], [9, 14], [-15, -3], granite);
   b.wall(
-    frame(-10, 9.4, -2.96),
+    frame(-10, 9.4, -2.7),
     [0, 20],
     [0, 4],
     Array.from({ length: 6 }, (_, i) => ({

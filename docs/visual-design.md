@@ -149,7 +149,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| ostree / composefs deployments, Boot entries | Ships: the running one in the water, the next one on the slipway, older ones in the dock |
+| ostree / composefs deployments, Boot entries | Ships: the running one in the water with lights on, the next one on the slipway, older ones gray in the dry dock. A line per boot entry on the board of the warehouse |
 
 ### Guest house: programs from elsewhere
 
@@ -157,8 +157,9 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| Deleted executables | A ruin: the program is gone, its people are still there |
-| (hidden, from elsewhere) | An inn with closed shutters, and one with foreign flags |
+| Deleted executables | A ruin: the program is gone, its people are still there. The more they are, the more windows are lit |
+| (from elsewhere) | An inn with foreign flags, lit in the same way |
+| (hidden) | A house with closed shutters. Only cracks of light tell how many live there |
 
 ### City gates: the network
 

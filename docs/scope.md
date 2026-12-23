@@ -104,7 +104,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
 | Run queue per CPU | R5 | Look | yes | A queue in front of each processor in the power station: how many wait, on average (`/proc/schedstat`) |
-| Deleted executables | M3 ride | Place | yes | A square of their own in the guest house |
+| Deleted executables | M3 ride | Place | yes | The ruin in the guest house |
 
 ## Memory (done 15, open 0, out 5)
 
@@ -354,7 +354,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 1 | The style and how it is built (ADR 0033) | Done |
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
-| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema, Gasometer, TV Tower and Carillon done |
+| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema, Gasometer, TV Tower, Carillon, Westhafen and Tacheles done |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Decided 2026-12-23 |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
 
