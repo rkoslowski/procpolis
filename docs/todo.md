@@ -4,6 +4,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
 
 - [ ] **Review every building and landmark**: which parts can look better, which can be simpler, and which can go and be
       only a detail in the info panel.
+      Landmark by landmark; what is decided is built after the round:
+  - Power station
+    - Keep the cooling towers, the steam and the brick halls. The turbine lies flat on the roof instead of standing up.
+    - Remove the coal wagons and their tracks, the load tower, the control room with its dials and the screens on the
+      lawn. What they show becomes a detail in the info panel.
+    - In their place: the power lines and a small substation with gray transformers. Both stand for the watts.
+    - Remove the cinema. Open: what stands for the graphics card instead.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
