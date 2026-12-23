@@ -497,7 +497,7 @@ function gasometer(desk: Desk): Quarter {
           'FilePmdMapped',
         ],
         sum(huge),
-        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the rings of the Gasometer.',
+        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. They are already counted in the rings of the Gasometer.',
       ),
       tank(
         'Empty',
@@ -511,6 +511,7 @@ function gasometer(desk: Desk): Quarter {
       building({
         id: 'memory/all',
         name: 'Main memory',
+        label: `${percent(used)} of ${formatSize(total)} in use`,
         height: 1,
         level: used,
         shade: used,

@@ -600,8 +600,8 @@ const MOUNTS = [
     parent: 0,
     point,
     source: `/dev/${device}`,
-    total: 0,
-    free: 0,
+    total: [GIB, 2 * GIB, 800 * GIB][id] ?? 0,
+    free: [GIB, GIB, 320 * GIB][id] ?? 0,
     available: 0,
   };
 });

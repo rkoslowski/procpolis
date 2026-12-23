@@ -54,6 +54,16 @@ describe('poseOf', () => {
     const heights = [0, 0.5, 0.9].map((phase) => middle(rise, phase)[1] ?? 0);
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
   });
+
+  it('keeps the foot of a flame where it is, and ends a round as it began', () => {
+    const flame = piece({ kind: 'flicker', pace: 1 });
+    const tips = [0, 0.1, 0.3, 0.6].map((phase) => {
+      expect(at(flame, phase, 0.5, 0, 0.5)).toEqual([11, 5, 21]);
+      return at(flame, phase, 0.5, 1, 0.5)[1];
+    });
+    expect(new Set(tips).size).toBe(4);
+    expect(at(flame, 1, 1, 1, 1)).toEqual(at(flame, 0, 1, 1, 1));
+  });
 });
 
 describe('Runners', () => {
@@ -86,7 +96,7 @@ describe('Runners', () => {
     const car = piece({ kind: 'drive', pace: 0.5, reach: 1 });
     runners.set([car]);
     run(runners, 200);
-    const light = { ...car, model: 'metroLight' as const };
+    const light = { ...car, model: 'locomotive' as const };
     runners.set([car, light]);
     expect(runners.phaseOf(light)).toBe(runners.phaseOf(car));
     runners.set([]);

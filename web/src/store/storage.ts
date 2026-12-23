@@ -86,3 +86,41 @@ function aboutContents(store: FactStore, mounts: readonly Mount[], device: strin
 export function describeBlock(store: FactStore, mounts: readonly Mount[], device: string): string {
   return [aboutKind(store, device), ...aboutContents(store, mounts, device)].join(' ');
 }
+
+/** How full a disk is, as far as anybody can know. */
+export interface Fullness {
+  /** In use in all filesystems on it, each counted once. Null if none is mounted. */
+  readonly used: number | null;
+  /** In partitions with something in it that is not mounted, so nobody knows how full they are. */
+  readonly unknown: number;
+}
+
+/** Adds up a device and everything made from it. */
+export function fullnessOf(
+  store: FactStore,
+  mounts: readonly Mount[],
+  device: string,
+  seen = new Set<string>(),
+): Fullness {
+  seen.add(device);
+  // One filesystem can be mounted in many places (the subvolumes of btrfs), always with the same numbers.
+  const [mount] = mountsOf(store, mounts, device).filter(({ total }) => total > 0);
+  if (mount !== undefined) {
+    return { used: Math.max(0, mount.total - mount.free), unknown: 0 };
+  }
+  // Part of a RAID counts on the first of its disks only.
+  const above = builtOn(store, device).filter(
+    (other) => !seen.has(other) && madeFrom(store, other)[0] === device,
+  );
+  if (above.length === 0) {
+    const filesystem = store.text(BLOCK, device, 'filesystem');
+    const isKnown = filesystem === null || filesystem === 'swap';
+    return { used: null, unknown: isKnown ? 0 : (store.number(BLOCK, device, 'size') ?? 0) };
+  }
+  const parts = above.map((other) => fullnessOf(store, mounts, other, seen));
+  const known = parts.flatMap(({ used }) => (used === null ? [] : [used]));
+  return {
+    used: known.length === 0 ? null : known.reduce((sum, used) => sum + used, 0),
+    unknown: parts.reduce((sum, { unknown }) => sum + unknown, 0),
+  };
+}

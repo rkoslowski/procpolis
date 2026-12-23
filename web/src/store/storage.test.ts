@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FactStore } from './facts';
-import { builtOn, describeBlock, madeFrom, mountsOf } from './storage';
+import { builtOn, describeBlock, fullnessOf, madeFrom, mountsOf } from './storage';
 import { facts, mount } from './testing';
 
 describe('the storage stack', () => {
@@ -64,5 +64,51 @@ describe('the storage stack', () => {
       'A software RAID made from vda1 and vda3: they hold copies of the same data, or share it out. No filesystem that udev recognizes.',
     );
     expect(describeBlock(store, [], 'zram0')).toContain('swap space');
+  });
+});
+
+describe('fullnessOf', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('block devices', {
+      sda: { kind: 'disk', size: 1000 },
+      sda1: { kind: 'partition', on: 'sda', size: 100, filesystem: 'ext4' },
+      sda2: { kind: 'partition', on: 'sda', size: 700, filesystem: 'crypto_LUKS' },
+      sda3: { kind: 'partition', on: 'sda', size: 200, filesystem: 'ntfs' },
+      luks: { kind: 'encrypted', on: 'sda2', size: 700, filesystem: 'btrfs' },
+      sdb: { kind: 'disk', size: 500 },
+      sdc: { kind: 'disk', size: 500 },
+      md0: { kind: 'RAID (raid1)', on: 'sdb, sdc', size: 500, filesystem: 'xfs' },
+      sdd: { kind: 'disk', size: 500 },
+      sr0: { kind: 'disk', size: 0 },
+      loopy: { kind: 'mapped', on: 'loopy', size: 5 },
+    }),
+  ]);
+  const at = (id: number, point: string, device: string, total: number, free: number) => ({
+    ...mount(id, 1, point, 'any'),
+    source: `/dev/${device}`,
+    total,
+    free,
+  });
+  const mounts = [
+    at(2, '/boot', 'sda1', 100, 60),
+    at(3, '/', 'luks', 690, 90),
+    at(4, '/home', 'luks', 690, 90),
+    at(5, '/data', 'md0', 500, 100),
+  ];
+  const of = (device: string) => fullnessOf(store, mounts, device);
+
+  it('counts each filesystem once, also through encryption', () => {
+    expect(of('sda')).toEqual({ used: 40 + 600, unknown: 200 });
+  });
+
+  it('counts a RAID on the first of its disks only', () => {
+    expect(of('sdb')).toEqual({ used: 400, unknown: 0 });
+    expect(of('sdc')).toEqual({ used: null, unknown: 0 });
+  });
+
+  it('knows nothing about a disk without anything mounted, and ends with a device made from itself', () => {
+    expect(of('sdd')).toEqual({ used: null, unknown: 0 });
+    expect(of('loopy')).toEqual({ used: null, unknown: 0 });
   });
 });

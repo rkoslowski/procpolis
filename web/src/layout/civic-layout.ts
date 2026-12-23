@@ -5,7 +5,7 @@ import { MODELS as FIRE_STATION, placeFireStation } from './fire-station';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
 import { MODELS as TACHELES, placeTacheles } from './tacheles';
-import { MODELS as METRO, placeMetro } from './metro';
+import { MODELS as ROUNDHOUSE, placeRoundhouses } from './roundhouse';
 import { MODELS as RAILWAY_WORKS, placeRailwayWorks } from './railway-works';
 import { MODELS as COURTYARDS, placeCourtyards } from './courtyards';
 import { MODELS as BRANDENBURG_GATE, placeBrandenburgGate } from './brandenburg-gate';
@@ -47,7 +47,7 @@ export const MODELS = {
   ...FIRE_STATION,
   ...WESTHAFEN,
   ...TACHELES,
-  ...METRO,
+  ...ROUNDHOUSE,
   ...RAILWAY_WORKS,
   ...COURTYARDS,
   ...BRANDENBURG_GATE,
@@ -60,9 +60,9 @@ export type LandmarkModel = keyof typeof MODELS;
 export interface Move {
   /**
    * spin: turns like a wheel. turn: like a turntable. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
-   * the back, again and again. rise: up like a puff of smoke, again and again. blink: its light goes on and off.
+   * the back, again and again. rise: up like a puff of smoke, again and again. flicker: like a flame. blink: its light goes on and off.
    */
-  readonly kind: 'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
+  readonly kind: 'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'flicker' | 'blink';
   /** Rounds per second. */
   readonly pace: number;
   /** How far: in radians for a swing, or else in units of the city. */
@@ -114,7 +114,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'City gates': placeBrandenburgGate,
   Compounds: placeCourtyards,
   Workshop: placeRailwayWorks,
-  Storage: placeMetro,
+  Storage: placeRoundhouses,
   Software: placePotsdamerPlatz,
   'Guest house': placeTacheles,
   Shipyard: placeWesthafen,

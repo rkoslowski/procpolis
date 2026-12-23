@@ -239,6 +239,30 @@ export function ball(b: Builder, [x, y, z]: P3, radius: number, m: Paint): void 
   }
 }
 
+/** A tube along z. Unlike a turned body, it lies. */
+export function tube(b: Builder, y: number, [z0, r0]: P2, [z1, r1]: P2, m: Paint): void {
+  const n = b.detailed ? 16 : 8;
+  const at = (k: number, r: number, z: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [Math.cos(a) * r, y + Math.sin(a) * r, z];
+  };
+  const [flat, slope] = [z0 - z1, r1 - r0];
+  const length = Math.hypot(flat, slope) || 1;
+  const normal = (k: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [(Math.cos(a) * flat) / length, (Math.sin(a) * flat) / length, slope / length];
+  };
+  for (let k = 0; k < n; k++) {
+    b.quad(
+      [at(k, r0, z0), at(k + 1, r0, z0), at(k + 1, r1, z1), at(k, r1, z1)],
+      m,
+      undefined,
+      undefined,
+      [normal(k), normal(k + 1), normal(k + 1), normal(k)],
+    );
+  }
+}
+
 /** For what shines in the color of a share: a bright surface would wash it out. */
 export const LAMP = paint(Surface.Paint, '#2a2622');
 

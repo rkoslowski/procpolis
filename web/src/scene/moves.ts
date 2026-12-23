@@ -72,6 +72,7 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
   let [x, y, z, size, angle] = [0, 0, 0, 1, lean];
   let around = turn;
   let pivot = box.height / 2;
+  let [wide, high] = [1, 1];
   switch (move?.kind) {
     case 'spin':
       angle -= 2 * Math.PI * phase;
@@ -95,12 +96,20 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
       size = YOUNG + (1 - YOUNG) * Math.min(1, phase / FADES);
       size *= Math.min(1, (1 - phase) / (1 - FADES));
       break;
+    case 'flicker':
+      // Whole numbers of waves, so that a round ends as it began.
+      high = 1 + 0.16 * wave + 0.1 * Math.sin(6 * Math.PI * phase + 1);
+      wide = 1 - 0.09 * wave + 0.07 * Math.sin(10 * Math.PI * phase);
+      angle += 0.07 * Math.sin(4 * Math.PI * phase);
+      pivot = 0;
+      break;
     default: // it stands still, or only its light changes
   }
   size = Math.max(size, 1e-3); // a matrix of zeros can't be turned around for the light
   // The unit cube around its pivot, turned, then to where it stands.
-  matrix.makeScale(box.width * size, box.height * size, box.depth * size);
-  matrix.setPosition((-box.width / 2) * size, -pivot * size, (-box.depth / 2) * size);
+  const [w, h, d] = [box.width * size * wide, box.height * size * high, box.depth * size * wide];
+  matrix.makeScale(w, h, d);
+  matrix.setPosition(-w / 2, -pivot * size, -d / 2);
   matrix.premultiply(step.makeRotationZ(angle).setPosition(x, pivot + y, z));
   return matrix.premultiply(
     step.makeRotationY(around).setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),

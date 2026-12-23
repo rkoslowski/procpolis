@@ -1,17 +1,7 @@
 import type { CivicPlan, LandmarkModel } from './civic-layout';
-import {
-  cells,
-  inSteps,
-  litOf,
-  PLINTH,
-  METER,
-  planOn,
-  room,
-  type Size,
-  type Span,
-} from './landmark';
+import { cells, inSteps, METER, PLINTH, planOn, room, type Size, type Span } from './landmark';
 import type { Building, Quarter } from './quarter';
-import type { Box, Rect } from './treemap';
+import type { Rect } from './treemap';
 
 // The Schöneberg Gasometer (ADR 0033, docs/visual-design.md): all memory is one gas holder. Its tank is a telescope of
 // rings, one for each use of memory, that rise in the frame. This says where each thing stands and which model it
@@ -19,7 +9,7 @@ import type { Box, Rect } from './treemap';
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
-  gasSite: [122, 14, 166],
+  gasSite: [122, 14, 148],
   gasFrame: [67, 80, 67],
   liftKernel: [58, 10, 58],
   liftDrivers: [58, 10, 58],
@@ -28,21 +18,16 @@ export const MODELS = {
   liftGlass: [58, 10, 58],
   liftRim: [59, 0.7, 59],
   liftRoof: [58, 4, 58],
-  scale: [8, 80, 5],
-  scaleBar: [2.4, 68, 0.3],
   ball: [18, 21, 18],
   ballGauge: [3.4, 15, 1.2],
   ballBar: [1.5, 13, 0.3],
   holder: [26, 19, 26],
   holderBell: [20, 12, 20],
-  yard: [32, 16, 22],
-  block: [8.6, 4.2, 8.6],
   pumpHouse: [9.4, 8, 11],
   pipe: [4, 5, 24],
   flow: [4, 4, 22],
-  flare: [6, 46, 6],
-  flame: [6, 11, 6],
-  gasShed: [6, 4, 6],
+  flare: [7, 24, 7],
+  flame: [6, 12, 6],
 } as const satisfies Record<string, Size>;
 
 /** The rings of the tank, from the ground up. What the kernel can give away at once is on top, and of glass. */
@@ -55,18 +40,14 @@ const LIFTS: readonly (readonly [id: string, model: LandmarkModel & keyof typeof
 ];
 /** Where the rings begin and where they would end if all memory was in use. */
 export const TANK: Span = [5, 73];
-/** Places for blocks in the yard. */
-export const YARD = { columns: 3, rows: 2, layers: 3, apart: 9.6, high: 4.6 } as const;
 
 const TANK_Z = -109;
-const SCALE = { x: 44, z: -88 } as const;
 const PUMPS_X: Span = [-59, 59];
 const PUMPS_Z = -60;
-const SWAP_X: Span = [-58, -4];
-const YARD_X = 32;
+const SWAP_X: Span = [-46, 22];
 const FRONT_Z: Span = [-44, -4];
 /** In front, where the tank doesn't hide it. */
-const FLARE = { x: 55, z: -30 } as const;
+const FLARE = { x: 44, z: -26 } as const;
 /** Pumps that take something out of memory. The others bring something in. */
 const OUTWARD: ReadonlySet<string> = new Set([
   'paging/pgpgout',
@@ -77,9 +58,7 @@ const OUTWARD: ReadonlySet<string> = new Set([
 const KILLED = 'paging/oom_kill';
 
 export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
-  const { plan, middle, front, around, put, open, placeRest } = planOn(quarter, ground, MODELS);
-  const others: { readonly building: Building; readonly place: (b: Building, box: Box) => void }[] =
-    [];
+  const { plan, middle, front, around, put, open } = planOn(quarter, ground, MODELS);
   put('gasSite', null, [0, -PLINTH, -ground.depth / METER / 2]);
 
   // --- the tank: a ring for each use, as high as its share of all memory ---
@@ -95,19 +74,9 @@ export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
     put('gasFrame', all ?? null, [0, 0, TANK_Z]);
   }
   if (all !== undefined) {
-    const [wide, high, deep] = MODELS.scale;
-    memory.place(all, around(SCALE.x, SCALE.z, wide, [0, high], deep), {
-      also: [around(0, TANK_Z, MODELS.gasFrame[0], [TANK[1], MODELS.gasFrame[1]])],
-    });
-    put('scale', all, [SCALE.x, 0, SCALE.z]);
-    const used = inSteps(all.level ?? 0);
-    if (used > 0) {
-      put('scaleBar', all, [SCALE.x, TANK[0], SCALE.z + deep / 2 - 0.1], {
-        high: MODELS.scaleBar[1] * used,
-        tint: all.shade,
-        lit: true,
-      });
-    }
+    // The walk around the top of the frame. Its label says how much is in use.
+    const [wide, high] = MODELS.gasFrame;
+    memory.place(all, around(0, TANK_Z, wide, [TANK[1], high]));
   }
   const lifts = LIFTS.flatMap(([id, model]) => {
     const building = takeOut(id);
@@ -148,26 +117,6 @@ export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
       label: { x: middle, y: (PLINTH + (low + TANK[1]) / 2) * METER, z: front + TANK_Z * METER },
     });
   }
-
-  // --- the yard: memory in large blocks ---
-  const huge = takeOut('memory/Huge pages');
-  if (huge !== undefined) {
-    const z = (FRONT_Z[0] + FRONT_Z[1]) / 2;
-    const [wide, high, deep] = MODELS.yard;
-    memory.place(huge, around(YARD_X, z, wide, [0, high], deep));
-    put('yard', huge, [YARD_X, 0, z]);
-    const { columns, rows, layers, apart, high: layer } = YARD;
-    for (let k = 0; k < litOf(huge.level ?? 0, columns * rows * layers); k++) {
-      const column = k % columns;
-      const row = Math.floor(k / columns) % rows;
-      put('block', huge, [
-        YARD_X + (column - (columns - 1) / 2) * apart,
-        0.5 + Math.floor(k / columns / rows) * layer,
-        z + (row - (rows - 1) / 2) * apart,
-      ]);
-    }
-  }
-  others.push(...[...left.values()].map((building) => ({ building, place: memory.place })));
 
   // --- swap: compressed in a ball, as gas under pressure is, or in a small gas holder for a disk ---
   const swap = open('Swap', SWAP_X, FRONT_Z);
@@ -234,10 +183,12 @@ export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
     paging.place(building, around(FLARE.x, FLARE.z, wide, [0, high]));
     put('flare', building, [FLARE.x, 0, FLARE.z]);
     if (building.shade !== 'quiet') {
-      put('flame', building, [FLARE.x, high - 0.5, FLARE.z], { tint: 'alarm', lit: true });
+      put('flame', building, [FLARE.x, high - 0.4, FLARE.z], {
+        lit: true,
+        move: { kind: 'flicker', pace: 0.7 },
+      });
     }
   }
 
-  placeRest('gasShed', others, [-59, 59], [-163, -146]);
   return plan;
 }

@@ -39,8 +39,8 @@ const NORTH: readonly (readonly Plot[])[] = [
 ];
 const SOUTH: readonly (readonly Plot[])[] = [
   [
-    ['Gasometer', 122, 166],
-    ['Storage', 111, 166],
+    ['Gasometer', 122, 148],
+    ['Storage', 112, 112],
   ],
   [['City gates', 133, 166]],
   [

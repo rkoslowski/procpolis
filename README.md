@@ -21,7 +21,7 @@ Behind the files stands the rest of the system, as landmarks of Berlin: the powe
 (graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
 stronger), the Gasometer (memory), the TV Tower (temperatures, fans), the Westhafen (system images), the Tacheles (programs
 from elsewhere), the Brandenburg Gate (the network), the Hackesche Höfe (containers and sandboxes), the old railway works (devices), a
-station of the U-Bahn (disks), Potsdamer Platz with a village of shipping containers (installed Flatpak apps and container images, as
+roundhouse per disk, Potsdamer Platz with a village of shipping containers (installed Flatpak apps and container images, as
 high as the disk space they use) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten
 seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
 

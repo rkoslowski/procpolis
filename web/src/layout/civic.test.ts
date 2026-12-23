@@ -341,12 +341,21 @@ describe('planQuarters', () => {
       [],
       undefined,
       [],
-      [{ ...mount(4, 2, '/boot', 'ext4'), source: '/dev/vda1' }],
+      [
+        {
+          ...mount(4, 2, '/boot', 'ext4'),
+          source: '/dev/vda1',
+          total: 1e9,
+          free: 5e8,
+        },
+      ],
     ).find(({ name }) => name === 'Storage');
     expect(quarter?.summary).toBe('1 disk, 1.9 GiB');
     const [disks, others] = quarter?.sections ?? [];
     const [disk] = disks?.buildings ?? [];
     expect(disk?.name).toBe('Example SSD');
+    expect(disk?.label).toBe('1.9 GiB disk, 25% full');
+    expect(disk?.level).toBeCloseTo(0.25);
     expect(disk?.inside?.map(({ summary }) => summary)).toEqual([
       'partition, 953.7 MiB, ext4, at /boot',
       'partition, 953.7 MiB',
@@ -355,7 +364,7 @@ describe('planQuarters', () => {
     expect(others?.buildings.map(({ id }) => id)).toEqual(['block devices/zram0']);
   });
 
-  it('says how much is read from a disk and written to it, and that a train stands for almost nothing', () => {
+  it('says how much is read from a disk and written to it, and that a turntable stands for almost nothing', () => {
     const store = storeWith(facts('block devices', { sda: { kind: 'disk', size: 2 ** 30 } }));
     const total = (read: number, written: number, at: bigint) =>
       facts('disk traffic', { sda: { read, written } }, at);
@@ -363,7 +372,7 @@ describe('planQuarters', () => {
     store.apply([total(0, 0, 0n)]);
     expect(disk().pace).toBe(0);
     store.apply([total(3 * 2 ** 20, 2 ** 20, 1_000_000_000n)]);
-    expect(disk().summary).toBe('disk, 1.0 GiB, 4.0 MiB/s');
+    expect(disk().summary).toBe('not mounted, disk, 1.0 GiB, 4.0 MiB/s');
     expect(disk().pace).toBeCloseTo(0.6, 1);
     store.apply([total(3 * 2 ** 20 + 500, 2 ** 20, 2_000_000_000n)]);
     expect(disk().pace).toBe(0);

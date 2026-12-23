@@ -1,5 +1,5 @@
 import { PLINTH } from '../../layout/landmark';
-import { MODELS, YARD } from '../../layout/gasometer';
+import { MODELS } from '../../layout/gasometer';
 import {
   frame,
   paint,
@@ -11,17 +11,7 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import {
-  ball,
-  LAMP,
-  ledge,
-  onCircle,
-  P,
-  stack,
-  storeys,
-  wallsOf,
-  type LandmarkBuild,
-} from './parts';
+import { ball, LAMP, onCircle, P, storeys, tube, wallsOf, type LandmarkBuild } from './parts';
 
 // The Schöneberg Gasometer: a frame of 24 columns, and in it a tank whose rings slide out of each other like a
 // telescope. Around it what else a gasworks has. Which model means what is decided in layout/gasometer.ts, which
@@ -36,7 +26,6 @@ const white = paint(Surface.Paint, '#e9e8e3');
 const cream = paint(Surface.Paint, '#dcd6c4');
 const dark = paint(Surface.Paint, '#1b1d1f');
 const red = paint(Surface.Paint, '#b23327');
-const glow = paint(Surface.Paint, '#ffd9a0');
 const water = paint(Surface.Pane, '#2f4a52');
 
 /** Columns in a circle, tied together by rings, with crosses between them. */
@@ -219,24 +208,6 @@ function liftRoof(b: Builder): void {
   }
 }
 
-/** The stairs to the top, with a slot that says how much memory is in use. */
-function scale(b: Builder): void {
-  const block = { x: [-3.6, 3.6], z: [-4.6, -0.2] } as const;
-  b.box(block.x, [0, 78], block.z, brick, P.roofing);
-  ledge(b, block, 78, 0.9, 0.3, stone, P.roofing);
-  b.box([-1.5, 1.5], [78.9, 79.9], [-3.6, -1.2], P.zinc);
-  const f = frame(0, 0, -0.2);
-  b.block(f, [-1.6, 1.6], [4.6, 73.4], [0, 0.07], stone);
-  b.face(f, -1.2, 1.2, 5, 73, 0.1, dark);
-  // A mark for every tenth, longer ones for a quarter, a half and three quarters.
-  for (let i = 1; i < 10; i++) {
-    b.block(f, [1.6, 2.4], [4.9 + i * 6.8, 5.1 + i * 6.8], [0, 0.12], white);
-  }
-  for (const y of [22, 39, 56]) {
-    b.block(f, [-3.4, 3.4], [y - 0.15, y + 0.15], [0, 0.19], white);
-  }
-}
-
 const bar =
   ([wide, high]: readonly number[]): ((b: Builder) => void) =>
   (b) => {
@@ -344,41 +315,6 @@ function holderBell(b: Builder): void {
   );
 }
 
-// ---------- huge pages ----------
-
-/** A slab with a crane over it. Lines show where blocks can lie. */
-function yard(b: Builder): void {
-  const [mid, half] = [-11, 15.6];
-  b.box([-half, half], [0, 0.5], [-21.6, -0.4], concrete);
-  const { columns, rows, apart } = YARD;
-  for (let i = 0; b.detailed && i < columns * rows; i++) {
-    const x = ((i % columns) - (columns - 1) / 2) * apart;
-    const z = mid + (Math.floor(i / columns) - (rows - 1) / 2) * apart;
-    b.box([x - 4.4, x + 4.4], [0.5, 0.53], [z - 4.4, z + 4.4], paint(Surface.Slabs, '#8f8a7e'));
-  }
-  const yellow = paint(Surface.Paint, '#d9a92e');
-  for (const x of [-half + 0.4, half - 0.4]) {
-    for (const z of [-20.8, -1.2]) {
-      b.strut([x, 0.4, z], [x, 14.6, z + (z < mid ? 3 : -3)], 0.6, yellow);
-    }
-    b.box([x - 0.35, x + 0.35], [14.2, 15], [-18.5, -3.5], yellow);
-  }
-  for (const z of [mid - 1, mid + 1]) {
-    b.box([-half, half], [14.8, 15.8], [z - 0.35, z + 0.35], yellow);
-  }
-  b.box([4, 7], [13.8, 14.8], [mid - 1.6, mid + 1.6], P.iron);
-}
-
-function block(b: Builder): void {
-  b.box([-4.2, 4.2], [0, 4.1], [-8.5, -0.1], concrete);
-  // The knobs that hold the next layer.
-  for (const x of [-2, 2]) {
-    for (const z of [-6.3, -2.3]) {
-      b.box([x - 0.6, x + 0.6], [4.1, 4.2], [z - 0.6, z + 0.6], stone);
-    }
-  }
-}
-
 // ---------- the pumps ----------
 
 function pumpHouse(b: Builder): void {
@@ -406,30 +342,6 @@ function pumpHouse(b: Builder): void {
   );
 }
 
-/** A tube along z. Unlike a turned body, it lies. */
-function tube(b: Builder, y: number, [z0, r0]: P2, [z1, r1]: P2, m: Paint): void {
-  const n = b.detailed ? 16 : 8;
-  const at = (k: number, r: number, z: number): P3 => {
-    const a = (2 * Math.PI * k) / n;
-    return [Math.cos(a) * r, y + Math.sin(a) * r, z];
-  };
-  const [flat, slope] = [z0 - z1, r1 - r0];
-  const length = Math.hypot(flat, slope) || 1;
-  const normal = (k: number): P3 => {
-    const a = (2 * Math.PI * k) / n;
-    return [(Math.cos(a) * flat) / length, (Math.sin(a) * flat) / length, slope / length];
-  };
-  for (let k = 0; k < n; k++) {
-    b.quad(
-      [at(k, r0, z0), at(k + 1, r0, z0), at(k + 1, r1, z1), at(k, r1, z1)],
-      m,
-      undefined,
-      undefined,
-      [normal(k), normal(k + 1), normal(k + 1), normal(k)],
-    );
-  }
-}
-
 function pipe(b: Builder): void {
   const y = 2.9;
   tube(b, y, [-0.2, 1.1], [-23.9, 1.1], rail);
@@ -453,26 +365,71 @@ function flow(b: Builder): void {
   }
 }
 
-/** Where a gasworks burns what it can't keep. */
+/** Where a gasworks burns what it can't keep: a short pipe with a wide mouth. */
 function flare(b: Builder): void {
-  b.box([-2.8, 2.8], [0, 1.2], [-5.8, -0.2], concrete);
-  stack(b, 0, -3, 45.8, 1.3, iron, red);
+  const [, high, deep] = MODELS.flare;
+  const z = -deep / 2;
+  b.box([-3.2, 3.2], [0, 1.2], [-deep + 0.3, -0.3], concrete);
+  b.lathe(
+    [0, z],
+    [
+      [1.1, 1.2],
+      [1, high - 4],
+      [1.9, high - 1],
+      [1.9, high - 0.2],
+      [1.4, high - 0.3],
+      [0, high - 1.2],
+    ],
+    20,
+    iron,
+    0,
+    10,
+  );
+  for (const y of [high - 7, high - 1.6]) {
+    b.lathe(
+      [0, z],
+      [
+        [y < high - 5 ? 1.12 : 1.95, y],
+        [y < high - 5 ? 1.12 : 1.95, y + 0.9],
+      ],
+      20,
+      red,
+      0,
+      10,
+    );
+  }
   for (let i = 0; i < 3; i++) {
     const a = (i * 2 * Math.PI) / 3;
-    b.strut(onCircle(-3, 2.7, a, 1), onCircle(-3, 0.9, a, 26), 0.3, rail);
+    b.strut(onCircle(z, 2.9, a, 1), onCircle(z, 1, a, high * 0.6), 0.26, rail);
   }
 }
 
+/** A flame: tongues that lean into each other, red outside and yellow inside. */
 function flame(b: Builder): void {
-  const profile = (r: number, high: number): P2[] => [
-    [0.5 * r, 0],
-    [r, high * 0.28],
-    [0.75 * r, high * 0.55],
-    [0, high],
-  ];
-  b.lathe([0, -3], profile(2.2, 10.8), 14, glow);
-  b.lathe([1, -2.4], profile(1.2, 7), 10, glow);
-  b.lathe([-1, -3.6], profile(1.3, 8), 10, glow);
+  const [, high, deep] = MODELS.flame;
+  const tongue = (x: number, z: number, r: number, tall: number, lean: number, m: Paint): void => {
+    const rows = b.detailed ? 9 : 5;
+    const n = b.detailed ? 14 : 8;
+    const at = (k: number, i: number): P3 => {
+      const t = k / rows;
+      // Narrow at the bottom, widest at a quarter, and a tip that bends.
+      const wide = r * Math.sin(Math.PI * Math.min(1, 0.16 + 0.84 * t ** 0.62)) ** 0.8;
+      const a = (2 * Math.PI * i) / n;
+      const bend = lean * t * t + Math.sin(t * 5) * 0.16 * r;
+      return [x + bend + Math.cos(a) * wide, t * tall, z - deep / 2 + Math.sin(a) * wide];
+    };
+    for (let k = 0; k < rows; k++) {
+      for (let i = 0; i < n; i++) {
+        b.quad([at(k, i + 1), at(k, i), at(k + 1, i), at(k + 1, i + 1)], m);
+      }
+    }
+  };
+  tongue(0, -0.5, 1.9, high - 0.2, 0.7, paint(Surface.Paint, '#e8431b'));
+  tongue(-1.1, 0.1, 1.15, high * 0.62, -0.7, paint(Surface.Paint, '#f0641f'));
+  tongue(1.2, 0.2, 1.1, high * 0.55, 0.8, paint(Surface.Paint, '#f0641f'));
+  // In front of the others, or it would be hidden inside them.
+  tongue(0, 1.1, 1.05, high * 0.5, 0.3, paint(Surface.Paint, '#ffb52e'));
+  tongue(0, 1.7, 0.6, high * 0.3, 0.1, paint(Surface.Paint, '#ffe9a8'));
 }
 
 // ---------- the ground ----------
@@ -488,8 +445,9 @@ function gasSite(b: Builder, r: Random): void {
     [-depth + 0.5, -75],
     paint(Surface.Gravel, '#8a857a'),
   );
-  b.box([-59, -3], [PLINTH, PLINTH + 0.12], [-45, -3], P.lawn);
-  b.box([-59, -3], [PLINTH, PLINTH + 0.16], [-25.2, -22.8], P.path);
+  b.box([-59, 59], [PLINTH, PLINTH + 0.12], [-45, -3], P.lawn);
+  b.box([-59, 59], [PLINTH, PLINTH + 0.16], [-25.2, -22.8], P.path);
+  b.box([39, 49], [PLINTH, PLINTH + 0.18], [-31, -21], paint(Surface.Gravel, '#8a857a'));
   // The pipe between the pumps and the tank.
   const y = PLINTH + 2.5;
   const main = b.detailed ? 14 : 8;
@@ -506,17 +464,14 @@ function gasSite(b: Builder, r: Random): void {
   for (const x of [-20, 20]) {
     b.box([x - 1.2, x + 1.2], [y - 1.2, y + 1.2], [-86, -73.6], rail);
   }
-  for (let i = 0; i < 4; i++) {
-    tree(b, r, -56, -88 - i * 14, 9 + r() * 2.5, PLINTH);
-    tree(b, r, -43.5, -146 - (i % 2) * 7, 8 + r() * 2.5, PLINTH);
-  }
   for (let i = 0; i < 3; i++) {
-    tree(b, r, 55, -100 - i * 12, 9 + r() * 2, PLINTH);
+    for (const s of [-1, 1]) {
+      tree(b, r, s * 54, -92 - i * 20, 9 + r() * 2.5, PLINTH);
+    }
   }
-}
-
-function shed(b: Builder): void {
-  b.box([-2.8, 2.8], [0, 3.6], [-5.8, -0.2], brick, P.zinc);
+  for (const x of [-54, 31, 56]) {
+    tree(b, r, x, -10, 7 + r() * 2, PLINTH);
+  }
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
@@ -529,19 +484,14 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   liftGlass: { build: glassLift, made: 'milk' },
   liftRim: { build: liftRim },
   liftRoof: { build: liftRoof },
-  scale: { build: scale },
-  scaleBar: { build: bar(MODELS.scaleBar) },
   ball: { build: pressureBall },
   ballGauge: { build: ballGauge },
   ballBar: { build: bar(MODELS.ballBar) },
   holder: { build: holder },
   holderBell: { build: holderBell },
-  yard: { build: yard },
-  block: { build: block },
   pumpHouse: { build: pumpHouse },
   pipe: { build: pipe },
   flow: { build: flow },
   flare: { build: flare },
   flame: { build: flame },
-  gasShed: { build: shed },
 };

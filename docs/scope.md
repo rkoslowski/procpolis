@@ -64,7 +64,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
 | Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
-| Block devices | R4 | Place | yes | The quarter Storage, east of the workshop: each disk the tunnel of a U-Bahn station cut open, with its partitions as halls above it, and above those what is mapped from them (LUKS, LVM, RAID); zram and loop devices as cars in the yard. From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Gray: nothing mounted. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which drives its train |
+| Block devices | R4 | Place | yes | The quarter Storage: a roundhouse for each disk, with a locomotive for each 10% that is full; its partitions, and what is mapped from them (LUKS, LVM, RAID), zram and loop devices are details (ADR 0035). From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which turns its turntable |
 | btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the device in the storage stack: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
@@ -122,7 +122,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Buddy allocator | R5 | Detail | yes | On "Empty", the space above the rings: free blocks by size, over all zones (`/proc/buddyinfo`) |
 | Zones and NUMA nodes | Out |  |  | One NUMA node on the target machine |
 | Slab caches | R5 | Detail | yes | On the ring "Kernel": the ten largest caches (`/proc/slabinfo`, root only, read with `CAP_DAC_READ_SEARCH`) |
-| Huge pages and THP | M2 ride | Place | yes | Gasometer; the mode is at the keep |
+| Huge pages and THP | M2 ride | Detail | yes | In the info panel of the Gasometer (ADR 0035); the mode is at the Reichstag |
 | KSM | Out |  |  | Normally inactive on Fedora desktops |
 | Paging activity | M2 ride | Place | yes | Gasometer, the pumps |
 | Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |

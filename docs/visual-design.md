@@ -123,12 +123,12 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| System totals, Kernel memory, Kernel memory use | Rings as high as their share, from below: kernel (slate), drivers (sand), programs (red), shared memory (ochre). On their lid stands a ring of milk glass: copies of files, which the kernel can give away at once. The empty frame above is empty memory. A scale on the brick tower beside it says how much is in use, from blue to red |
+| System totals, Kernel memory, Kernel memory use | Rings as high as their share, from below: kernel (slate), drivers (sand), programs (red), shared memory (ochre). On their lid stands a ring of milk glass: copies of files, which the kernel can give away at once. The empty frame above is empty memory. The label on the frame says how much is in use |
 | What the kernel counts nowhere | The ring "Drivers": what remains when all other parts are counted, mostly memory of a graphics chip without its own |
-| Huge pages and THP | A yard with room for 18 large blocks, one for each 18th of all memory |
+| Huge pages and THP | Only in the info panel |
 | Swap, zram and swap | zram is a ball, because gas under pressure is kept in balls, with a scale; swap on a disk is a small gas holder that rises |
 | Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. They travel along the pipe, the more is moved the faster |
-| Programs that the kernel ended because memory ran out | A flare, which burns while it happens |
+| Programs that the kernel ended because memory ran out | A flare, whose flame flickers while it happens |
 
 ### TV Tower: temperatures and fans
 
@@ -234,15 +234,14 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 ### Storage: the disks
 
-**Berlin model:** a U-Bahn station cut open, one level per layer. Encryption is a vault door, like that of the club Tresor.
+**Berlin model:** the roundhouses of the railway, as in Pankow and Schöneweide. One roundhouse per disk; more than four share them.
 
 | Row | Looks like |
 | --- | --- |
-| Block devices, Storage devices | A cut through the ground, one level per layer: the disk is the tunnel at the bottom, its partitions the halls above it, LUKS or LVM above those. Half of the width is shared out by size, the other half evenly, so that small partitions can be seen. Lamps are on in what is used |
-| Disk traffic | The train in the tunnel: it drives to and fro with its lights on while the disk is read or written, the more the faster. Below 1 KiB per second it stands, dark |
-| LUKS | The wall in front of an encrypted partition with its vault door: open when unlocked, closed when not. The hall above it, with its lockers, is the readable side |
-| Mounts, btrfs subvolumes | A lit shaft up to an entrance with a blue U on the street, where the files are. Which subvolumes, the inspector says |
-| zram, loop devices | Cars in the yard in front of the cut, because they are no disks. A removed device is a flat trolley |
+| Block devices, Storage devices | Ten stalls of brick in a circle around a turntable, and a track that leads in. The label says how large the disk is and how full |
+| Disk usage | A steam locomotive looks out of a stall for each 10% that is full. Counted are all filesystems on the disk that are mounted, each once, also through encryption. What is not mounted is unknown, and the label says how much that is |
+| Disk traffic | The turntable: it turns while the disk is read or written, the more the faster. Below 1 KiB per second it stands |
+| Partitions, LUKS, LVM, mounts, btrfs subvolumes, zram, loop devices | Only in the info panel, from the disk to what is made from it |
 
 ### Town hall: who belongs together
 
