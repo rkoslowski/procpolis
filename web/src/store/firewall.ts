@@ -28,16 +28,26 @@ export function openingsOf(text: string): Opening[] {
 const isOpen = (store: FactStore, zone: string): boolean =>
   store.text(FIREWALL, zone, 'target') === 'ACCEPT';
 
+/** Why nothing is known about the rules of the firewall, or null if they are known. */
+export function whyUnknown(store: FactStore): string | null {
+  const zones = store.items(FIREWALL);
+  if (zones.length === 0) {
+    return 'firewalld doesn’t run';
+  }
+  return zones.some((zone) => store.text(FIREWALL, zone, 'rules') === 'hidden')
+    ? 'firewalld shows its rules only to an administrator'
+    : null;
+}
+
 /**
- * The zones that let others in to this port, or null if no firewall is known (firewalld doesn't
- * run). shortcut: any zone in use counts, not only the zone of the interface a packet comes in
+ * The zones that let others in to this port, or null if the rules aren't known. shortcut: any zone in use counts, not only the zone of the interface a packet comes in
  * on; precise once a door knows its interface, which a socket on every address doesn't have.
  */
 export function zonesLettingIn(store: FactStore, tcp: boolean, port: number): string[] | null {
-  const zones = store.items(FIREWALL);
-  if (zones.length === 0) {
+  if (whyUnknown(store) !== null) {
     return null;
   }
+  const zones = store.items(FIREWALL);
   const protocol = tcp ? 'tcp' : 'udp';
   return zones.filter(
     (zone) =>
@@ -62,6 +72,9 @@ export const isWide = (store: FactStore, zone: string): boolean =>
 
 /** One sentence about a zone, for the reader who has never heard of zones. */
 export function describeZone(store: FactStore, zone: string): string {
+  if (store.text(FIREWALL, zone, 'rules') === 'hidden') {
+    return 'A zone of the firewall: its rules for some of the networks. This system shows them only to an administrator, as server editions do.';
+  }
   const interfaces = store.text(FIREWALL, zone, 'interfaces') ?? '';
   const where =
     store.text(FIREWALL, zone, 'default') === 'yes'

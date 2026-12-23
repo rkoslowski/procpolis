@@ -589,6 +589,10 @@ void firewall_facts(const Firewall& firewall, FactList& facts) {
         if (zone.is_default) {
             facts.text(item, "default", "yes");
         }
+        if (zone.is_hidden) {
+            facts.text(item, "rules", "hidden");
+            continue;
+        }
         facts.text(item, "target", zone.target);
         facts.text(item, "interfaces", joined(zone.interfaces));
         facts.text(item, "sources", joined(zone.sources));
@@ -902,12 +906,14 @@ std::expected<Firewall, std::error_code> Bus::firewall() const {
     for (const auto& name : names) {
         auto reply = call_running(bus_, kFirewall, kFirewallPath, kFirewallZone, "getZoneSettings2",
                                   name.c_str());
-        if (!reply) {
-            continue; // removed in between
-        }
         FirewallZone zone;
         zone.name = name;
         zone.is_default = name == fallback;
+        if (!reply) {
+            zone.is_hidden = true; // or removed in between, then the next round knows
+            firewall.zones.push_back(std::move(zone));
+            continue;
+        }
         if (auto read = read_dictionary(reply->get(), kZoneSettings, std::move(zone))) {
             firewall.zones.push_back(std::move(*read));
         }
