@@ -8,7 +8,7 @@ A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one 
 world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
 browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
 
-**Status: M1 to M4 are done: the filesystem, the state of the system, everyone who lives in it and every program that starts, as a live city.** The server scans real directory trees (323,000 entries in about a
+**Status: all data is there, and the city has its looks. What is left for v1 is replay in the browser and a public demo.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
 deleted files show up within a tenth of a second. Besides the normal one, five views color the city: running programs, kind of file,
@@ -17,7 +17,10 @@ known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
-Behind the files stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
+Larger folders have streets with lamps between their parts, free ground is a park, and woods surround the city. A million files still
+run at about 60 frames per second on an integrated graphics card.
+
+In the middle, on both banks of the Spree, stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
 (graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
 stronger), the Gasometer (memory), the TV Tower (temperatures, fans), a shipyard (system images), the Tacheles (programs
 from elsewhere), the Brandenburg Gate (the network), a container terminal (containers, sandboxes, container images), the old railway works (devices), a
@@ -25,8 +28,8 @@ roundhouse per disk, Potsdamer Platz (installed Flatpak apps, as
 high as the disk space they use) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten
 seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
 
-Every process belongs to the building of its program, and a click on the building lists them. Kernel threads are the staff of the
-Reichstag, and processes whose program has no building, such as those in containers, are at the container terminal or in the Tacheles. The collector consists of two programs now: a sensor that reads the system, and a
+Every process belongs to the building of its program, and a click on the building lists them. The more of them run, the more windows are lit, and the harder they
+work, the warmer the light. Kernel threads light the windows of the Reichstag, and processes whose program has no building, such as those in containers, are at the container terminal or in the Tacheles. The collector consists of two programs now: a sensor that reads the system, and a
 server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
 
 The town hall shows who belongs together: control groups (systemd units and apps), sandboxes and users. A process's
@@ -35,7 +38,7 @@ about a process, for example full rights without a sandbox, or a program that wa
 
 A build becomes a storm: the building of each program that starts lights up in blue, and in
 red if it fails. Small eBPF programs in the kernel report every start and every end, also of compilers
-that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
+that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The info panel of the town
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the doors of the Reichstag show how many
 system calls go through them, and with `just sensor-up files`, files light up while a process writes to them.
 
@@ -45,10 +48,10 @@ Gallery, with a red-lit gap for each program that can be reached from outside. E
 drives through the gate while data flows. The Unix sockets of the desktop (the display, the message bus) meet in a market hall.
 
 Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
-shows what SELinux refused, one building per broken rule, and how many records of each type came.
+shows what SELinux refused, and how many records of each type came.
 
-All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md)). The [building plan](docs/plan-new-center.md) says
-what changes next.
+All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md),
+[ADR 0035](docs/adr/0035-a-center-on-the-spree.md)).
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).

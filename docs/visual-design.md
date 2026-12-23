@@ -19,8 +19,8 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
 | Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes, and warmer light the harder they work: from soft yellow to bright orange. At night the light falls on the street, so it shows from far away too |
 | Glow, for a moment | Something just happened | On the edge of the roof and on the street. Blue: started; white: changed; red: failed, which stays for ten seconds and isn't covered by the others |
-| Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
-| Motion | Flow: work, data, traffic. The more, the faster; what stands still has nothing to do | Turbines turn with the clock rate, trains drive while a disk is read or written, lights run along the roads to the network |
+| Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash |
+| Motion | Flow: work, data, traffic. The more, the faster; what stands still has nothing to do | Turbines turn with the clock rate, the turntable of a disk turns while it is read or written, vans drive through the gate while a program sends |
 | Ring | What is selected | A white ring around the building of the selected process |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 

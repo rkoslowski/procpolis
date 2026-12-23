@@ -122,7 +122,7 @@ Details that need care:
 - **Around the city:** meadows and woods that fade out in the haze.
 - **Risk:** trees and lamps must not cost more the more files there are. They get a fixed budget, like the detailed models today.
 
-### Step 13: measure and clean up
+### ✓ Step 13: measure and clean up
 
 - Measure 400,000 and 1,000,000 files, and repair what became slow.
 - Look at every landmark once by day and once at night, and once in Firefox.
