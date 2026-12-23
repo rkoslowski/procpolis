@@ -42,6 +42,16 @@ describe('the kit', () => {
 });
 
 describe('the landmarks', () => {
+  it('has no two models with the same name', () => {
+    // They are merged into one table, where the second one would replace the first.
+    const plans = import.meta.glob<{ MODELS?: object }>('../../layout/*.ts', { eager: true });
+    const names = Object.entries(plans).flatMap(([path, { MODELS: own }]) =>
+      own === undefined || path.endsWith('/civic-layout.ts') ? [] : Object.keys(own),
+    );
+    expect(names.length).toBeGreaterThan(100);
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+  });
+
   it.each(Object.keys(MODELS) as LandmarkModel[])('fits %s into its box', (model) => {
     for (const detailed of [false, true]) {
       const { geometry, triangles } = buildLandmark(model, detailed);

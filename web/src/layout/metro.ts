@@ -22,7 +22,7 @@ export const MODELS = {
   tunnelBay: [8, 14, 30],
   hallBay: [8, 14, 30],
   vaultBay: [8, 14, 30],
-  hallLight: [8, 14, 30],
+  stationLight: [8, 14, 30],
   soil: [10, 10, 30],
   metroCar: [17, 6.4, 5.4],
   metroLight: [17, 6.4, 5.4],
@@ -100,7 +100,7 @@ export function placeMetro(quarter: Quarter, ground: Rect): CivicPlan {
         const box = boxAt(span, [low, top], z);
         fill(level === 0 ? 'tunnelBay' : isEncrypted(device) ? 'vaultBay' : 'hallBay', device, box);
         if (isUsed(device)) {
-          fill('hallLight', device, box, { tint: 'light', lit: true });
+          fill('stationLight', device, box, { tint: 'light', lit: true });
         }
       }
       const scale = high / LEVEL;

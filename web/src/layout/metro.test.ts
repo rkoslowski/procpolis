@@ -44,6 +44,6 @@ describe('placeMetro', () => {
     const swap = device('swap', { filesystem: 'swap' });
     const all = plan(device('disk', { kind: 'disk' }, [UNLOCKED, unused, swap]));
     expect(modelsIn(all, 'metroStairs').map(({ place }) => place)).toEqual(['files']);
-    expect(modelsIn(all, 'hallLight').map(({ place }) => place)).not.toContain('unused');
+    expect(modelsIn(all, 'stationLight').map(({ place }) => place)).not.toContain('unused');
   });
 });

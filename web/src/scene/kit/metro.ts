@@ -101,7 +101,7 @@ function vaultBay(b: Builder): void {
 }
 
 /** Lamps along the ceiling, and the light they throw on the wall. */
-function hallLight(b: Builder): void {
+function stationLight(b: Builder): void {
   for (const z of [-3, -14]) {
     b.box([-HALF + 0.8, HALF - 0.8], [LEVEL - 1.7, LEVEL - 1.1], [z - 0.5, z + 0.5], LAMP);
   }
@@ -287,7 +287,7 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   tunnelBay: { build: tunnelBay },
   hallBay: { build: hallBay },
   vaultBay: { build: vaultBay },
-  hallLight: { build: hallLight },
+  stationLight: { build: stationLight },
   soil: { build: soil },
   metroCar: { build: metroCar },
   metroLight: { build: metroLight },
