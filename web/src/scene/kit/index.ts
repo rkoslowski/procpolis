@@ -13,6 +13,7 @@ import { PARKS } from './park';
 import type { LandmarkBuild, Model } from './parts';
 import { LANDMARKS as WESTHAFEN } from './westhafen';
 import { LANDMARKS as TACHELES } from './tacheles';
+import { LANDMARKS as METRO } from './metro';
 import { LANDMARKS as POWER_STATION } from './power-station';
 import { LANDMARKS as REICHSTAG } from './reichstag';
 import { SILOS } from './silo';
@@ -37,6 +38,7 @@ const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...GASOMETER,
   ...TV_TOWER,
   ...CARILLON,
+  ...METRO,
   ...TACHELES,
   ...WESTHAFEN,
 };

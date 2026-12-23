@@ -12,6 +12,7 @@ import { BLOCKS } from './layout/people';
 import { DenialStore } from './store/denials';
 import { FactStore } from './store/facts';
 import { FsStore, GROUND } from './store/fs-store';
+import type { Mount } from './store/mounts';
 import { LENSES, LensView } from './store/lens';
 import { columns, dir, facts, file, type Item } from './store/testing';
 
@@ -259,6 +260,18 @@ function madeUpKernel(calm: boolean): FactStore {
         'memory used': 0.7 * 2 ** 30,
       })),
     }),
+    facts('block devices', {
+      nvme0n1: { kind: 'disk', size: 1024 * GIB, model: 'Bench SSD', medium: 'flash' },
+      p1: { kind: 'partition', size: GIB, filesystem: 'vfat', on: 'nvme0n1' },
+      p2: { kind: 'partition', size: 2 * GIB, filesystem: 'ext4', on: 'nvme0n1' },
+      p3: { kind: 'partition', size: 800 * GIB, filesystem: 'crypto_LUKS', on: 'nvme0n1' },
+      luks: { kind: 'encrypted (LUKS)', size: 800 * GIB, filesystem: 'btrfs', on: 'p3' },
+      p4: { kind: 'partition', size: 200 * GIB, filesystem: 'crypto_LUKS', on: 'nvme0n1' },
+      sda: { kind: 'disk', size: 64 * GIB, model: 'Bench stick' },
+      sda1: { kind: 'partition', size: 64 * GIB, filesystem: 'exfat', on: 'sda' },
+      zram0: { kind: 'compressed memory', size: 8 * GIB, filesystem: 'swap' },
+      loop0: { kind: 'loop', size: GIB },
+    }),
     facts('images', {
       now: { state: 'running', system: 'Bench', version: '44.2' },
       soon: { state: 'starts next', system: 'Bench', version: '44.3' },
@@ -328,6 +341,24 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
+const MOUNTS = [
+  ['/boot/efi', 'p1'],
+  ['/boot', 'p2'],
+  ['/', 'luks'],
+].map(([point = '', device = ''], id): Mount => {
+  const none = { root: '/', fsType: '', options: '', readOnly: false, fsReadOnly: false };
+  return {
+    ...none,
+    id,
+    parent: 0,
+    point,
+    source: `/dev/${device}`,
+    total: 0,
+    free: 0,
+    available: 0,
+  };
+});
+
 /** Where the camera is for a landmark, and what it looks at, in shares of the city. */
 const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string]>> = {
   reichstag: ['-0.14,0.13,-0.4', '0,0.02,-0.72'],
@@ -336,6 +367,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
   harbor: ['0.8,0.13,-0.36', '0.76,0.02,-0.7'],
   guests: ['0.94,0.12,-0.36', '0.94,0.02,-0.72'],
+  storage: ['1.93,0.13,-0.34', '1.93,0.03,-0.68'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
@@ -364,7 +396,15 @@ if (landmark !== undefined) {
     })),
   );
   const plan = placeQuarters(
-    planQuarters(madeUpKernel(calm), crowd, undefined, undefined, undefined, denials.list()),
+    planQuarters(
+      madeUpKernel(calm),
+      crowd,
+      undefined,
+      undefined,
+      undefined,
+      denials.list(),
+      MOUNTS,
+    ),
   );
   city.showPlaces(plan);
   // &from=x,y,z and &to=x,y,z in shares of the city.

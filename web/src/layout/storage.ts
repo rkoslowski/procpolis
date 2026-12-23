@@ -4,9 +4,9 @@ import { formatSize } from '../ui/format';
 import { cameAndWent, vanished } from './hotplug';
 import { building, logarithmic, type Building, type Desk, type Quarter } from './quarter';
 
-// The storage stack (track R4, ADR 0028): each disk is a plate, and what is made from it stands
-// on it: partitions, then encryption or logical volumes, then the filesystem's mounts in the
-// summary. Plain blocks until all data is there (ADR 0023). Pure TypeScript, no DOM, no Three.js.
+// The storage stack (track R4, ADR 0028): each disk carries what is made from it, which lies
+// above it: partitions, then encryption or logical volumes, then the mounts of the filesystem in the
+// summary. How it looks is decided in metro.ts. Pure TypeScript, no DOM, no Three.js.
 
 /** The size that makes a building as tall as it gets: 16 TiB. */
 const LARGEST = 2 ** 44;
@@ -59,7 +59,7 @@ export function storage(desk: Desk, mounts: readonly Mount[] = []): Quarter {
       {
         name: 'Disks',
         about:
-          'Each disk is a plate; on it stand its partitions, and on those what is made from them. Gray: holds nothing that is mounted.',
+          'Each disk is a tunnel; above it lie its partitions, and above those what is made from them. Dark: holds nothing that is mounted.',
         buildings: build(disks),
         weight: Math.max(disks.length * 3, 3),
       },

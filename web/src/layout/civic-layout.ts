@@ -4,6 +4,7 @@ import { MODELS as CARILLON, placeCarillon } from './carillon';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
 import { MODELS as TACHELES, placeTacheles } from './tacheles';
+import { MODELS as METRO, placeMetro } from './metro';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
@@ -39,6 +40,7 @@ export const MODELS = {
   ...CARILLON,
   ...WESTHAFEN,
   ...TACHELES,
+  ...METRO,
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
@@ -103,6 +105,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
   'Bell tower': placeCarillon,
+  Storage: placeMetro,
   'Guest house': placeTacheles,
   Shipyard: placeWesthafen,
 };

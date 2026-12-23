@@ -210,8 +210,10 @@ Not built yet ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)); it come
 
 | Row | Looks like |
 | --- | --- |
-| Block devices, Storage devices | A stack of layers under the city: disk, partitions, the LUKS layer with a lock, btrfs, subvolumes |
-| btrfs subvolumes | Pillars that carry the mounts above |
+| Block devices, Storage devices | A cut through the ground, one level per layer: the disk is the tunnel at the bottom, its partitions the halls above it, LUKS or LVM above those. Half of the width is shared out by size, the other half evenly, so that small partitions can be seen. Lamps are on in what is used |
+| LUKS | The wall in front of an encrypted partition with its vault door: open when unlocked, closed when not. The hall above it, with its lockers, is the readable side |
+| Mounts, btrfs subvolumes | A lit shaft up to an entrance with a blue U on the street, where the files are. Which subvolumes, the inspector says |
+| zram, loop devices | Cars in the yard in front of the cut, because they are no disks. A removed device is a flat trolley |
 
 ### Town hall: who belongs together
 
