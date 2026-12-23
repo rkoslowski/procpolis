@@ -7,7 +7,9 @@ import type { Figure } from './layout/figures';
 import { CityLayout } from './layout/treemap';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
+import { METER } from './layout/landmark';
 import { planQuarters } from './layout/civic';
+import { PLOTS } from './layout/center';
 import { placeQuarters } from './layout/civic-layout';
 import { BLOCKS } from './layout/people';
 import { DenialStore } from './store/denials';
@@ -528,9 +530,9 @@ function madeUpSoftware(calm: boolean): ReturnType<typeof facts>[] {
 function makeStore(): FsStore {
   const r = random(7);
   const store = new FsStore();
-  const folders = [1];
-  let batch: Item[] = [dir(1, 0, '/made-up')];
-  let id = 1;
+  const folders = [1, 2];
+  let batch: Item[] = [dir(1, 0, '/usr'), dir(2, 0, '/home/made-up')];
+  let id = 2;
   while (id < wanted) {
     const parent = folders[Math.floor(r() ** 1.5 * folders.length)] ?? 1;
     folders.push(++id);
@@ -689,21 +691,23 @@ function madeUpPeople(): ProcessStore {
   return store;
 }
 
-/** Where the camera is for a landmark, and what it looks at, in shares of the city. */
-const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string]>> = {
-  reichstag: ['-0.14,0.13,-0.4', '0,0.02,-0.72'],
-  power: ['-0.4,0.15,-0.36', '-0.54,0.02,-0.72'],
-  tower: ['0.42,0.3,-0.12', '0.57,0.11,-0.72'],
-  memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
-  harbor: ['0.8,0.13,-0.36', '0.76,0.02,-0.7'],
-  guests: ['0.94,0.12,-0.36', '0.94,0.02,-0.72'],
-  storage: ['1.93,0.13,-0.34', '1.93,0.03,-0.68'],
-  workshop: ['1.68,0.16,-0.33', '1.68,0.02,-0.7'],
-  compounds: ['1.42,0.16,-0.33', '1.42,0.02,-0.7'],
-  gates: ['1.16,0.17,-0.32', '1.16,0.02,-0.72'],
-  software: ['2.27,0.26,-0.22', '2.27,0.03,-0.74'],
-  town: ['-0.855,0.24,-0.26', '-0.855,0.02,-0.76'],
-  bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
+/** The landmark of a view, or null for the whole center: low as at the start, or from above. */
+const LANDMARK_VIEWS: Readonly<Record<string, string | null>> = {
+  center: null,
+  high: null,
+  reichstag: 'Reichstag',
+  power: 'Power station',
+  tower: 'TV Tower',
+  memory: 'Gasometer',
+  harbor: 'Shipyard',
+  guests: 'Guest house',
+  storage: 'Storage',
+  workshop: 'Workshop',
+  compounds: 'Compounds',
+  gates: 'City gates',
+  software: 'Software',
+  town: 'Town hall',
+  bells: 'Bell tower',
 };
 const landmark = LANDMARK_VIEWS[view];
 if (landmark !== undefined) {
@@ -742,15 +746,29 @@ if (landmark !== undefined) {
     ),
   );
   city.showPlaces(plan);
-  // &from=x,y,z and &to=x,y,z in shares of the city.
-  const vector = (name: string, otherwise: string): THREE.Vector3 => {
-    const [x = 0, y = 0, z = 0] = (query.get(name) ?? otherwise).split(',').map(Number);
-    return new THREE.Vector3(x, y, z).multiplyScalar(layout.side);
+  // &from=x,y,z and &to=x,y,z in meters, from the middle of the front of the plot.
+  const plot = PLOTS[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
+  const wide = Math.max(plot.width, plot.depth) / METER;
+  const front = new THREE.Vector3(plot.x + plot.width / 2, 0, plot.z + plot.depth);
+  const vector = (name: string, ...otherwise: number[]): THREE.Vector3 => {
+    const [x = 0, y = 0, z = 0] = query.get(name)?.split(',').map(Number) ?? otherwise;
+    return new THREE.Vector3(x, y, z).multiplyScalar(METER).add(front);
   };
-  city.lookFrom(vector('from', landmark[0]), vector('to', landmark[1]));
+  if (landmark !== null || query.has('from')) {
+    city.lookFrom(
+      vector('from', -0.35 * wide, 0.5 * wide, 0.75 * wide),
+      vector('to', 0, 8, -0.45 * wide),
+    );
+  } else if (view === 'high') {
+    city.lookFrom(new THREE.Vector3(0, 620, 330), new THREE.Vector3(0, 0, -10));
+  }
 } else if (view === 'kinds') {
   const s = layout.side;
-  city.lookFrom(new THREE.Vector3(0, s * 0.42, s * 0.78), new THREE.Vector3(0, 0, -s * 0.06));
+  const z = layout.halves.own.z + layout.halves.own.depth / 2;
+  city.lookFrom(
+    new THREE.Vector3(0, s * 0.42, z + s * 0.78),
+    new THREE.Vector3(0, 0, z - s * 0.06),
+  );
 } else if (view === 'close') {
   // A house of text in the middle stage near the middle of the city, with its neighbors.
   let best = GROUND;

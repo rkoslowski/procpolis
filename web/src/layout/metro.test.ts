@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, factsOf, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, factsOf, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { placeMetro } from './metro';
 import type { Building } from './quarter';
 
-const GROUND = { x: 1.83, z: -0.86, width: 0.2, depth: 0.3 };
+const GROUND = plotOf('Storage');
 const device = (id: string, facts: Record<string, string>, inside?: Building[]): Building =>
   thing(id, { facts: factsOf(facts), shade: 'plain', ...(inside && { inside }) });
 const plan = (...disks: Building[]) => placeMetro(quarterOf({ Disks: disks }), GROUND);

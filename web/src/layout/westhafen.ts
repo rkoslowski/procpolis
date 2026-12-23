@@ -1,3 +1,4 @@
+import { WATER } from './center';
 import type { CivicPlan } from './civic-layout';
 import { METER, PLINTH, planOn, type Size, type Span } from './landmark';
 import type { Building, Quarter } from './quarter';
@@ -7,8 +8,7 @@ import type { Rect } from './treemap';
 // runs. This says where each thing stands and which model it has; scene/kit/westhafen.ts builds the models. In meters,
 // see landmark.ts. Pure TypeScript, no DOM and no Three.js.
 
-/** How far the water lies below the quay, and how deep a ship goes. */
-export const WATER = 1.5;
+/** How deep a ship goes. */
 const DRAFT = 1.8;
 
 /** The models, with their width, height and depth. */

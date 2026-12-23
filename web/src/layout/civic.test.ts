@@ -4,8 +4,10 @@ import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type FactGroup } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { activity, facts, mount, process } from '../store/testing';
+import { CENTER } from './center';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
+import { thing } from './landmark-testing';
 import { BLOCKS, type Crowd, type Home } from './people';
 import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
@@ -449,17 +451,83 @@ describe('placeQuarters', () => {
     expect(planQuarters(new FactStore())).toEqual([]); // an old recording without processes
   });
 
-  it('keeps buildings inside their quarter, behind the files, and apart from each other', () => {
+  it('keeps buildings inside their quarter, in the center, and apart from each other', () => {
     expect(buildings.length).toBeGreaterThan(200);
     for (const { box, quarter } of buildings) {
       const ground = quarters.find((place) => place.quarter === quarter);
       expect(ground !== undefined && contains(ground.box, box)).toBe(true);
-      expect(box.z + box.depth).toBeLessThan(-0.5);
+      expect(contains({ ...CENTER, base: 0, height: Infinity }, box)).toBe(true);
     }
     const pairs = (all: readonly Place[]) =>
       all.flatMap((a, i) => all.slice(i + 1).filter((b) => touch(a.box, b.box)));
     expect(pairs(quarters)).toEqual([]);
     expect(pairs(solid)).toEqual([]);
+  });
+
+  it('lists what has no place as a detail of its landmark, and nobody can click on it', () => {
+    const quarter: Quarter = {
+      name: 'Reichstag',
+      about: '',
+      summary: '',
+      sections: [{ name: 'Lost', buildings: [thing('a', { inside: [thing('b')] })] }],
+    };
+    const plan = placeQuarters(planQuarters(storeWith(...SYSTEM)).concat(quarter));
+    const all = buildingsOf(planQuarters(storeWith(...SYSTEM))).map(({ id }) => id);
+    const ids = plan.places.map(({ id }) => id);
+    expect(all.filter((id) => ids.filter((other) => other === id).length !== 1)).toEqual([]);
+    expect(ids).toEqual(expect.arrayContaining(['a', 'b']));
+
+    const detail = plan.places.find(({ id }) => id === 'b');
+    const box = { x: 0, z: 0, width: 1, depth: 1, base: 0, height: 1 };
+    const ray = { origin: { x: 0.5, y: 5, z: 0.5 }, direction: { x: 0, y: -1, z: 0 } };
+    const only = (isDetail: boolean) =>
+      pickPlace(
+        { places: detail === undefined ? [] : [{ ...detail, box, isDetail }], pieces: [] },
+        ray,
+      )?.place.id;
+    expect([only(false), only(true)]).toEqual(['b', undefined]);
+  });
+
+  it('has a park for each landmark without data', () => {
+    const bare = placeQuarters(
+      planQuarters(
+        storeWith(
+          facts('processors', { '': { online: '0' } }),
+          facts('cpu', { '': times(1, 1), cpu0: times(1, 1) }),
+          facts('memory', { '': { MemTotal: 1000, MemAvailable: 250, MemFree: 100 } }),
+        ),
+      ),
+    );
+    const parks = new Set(
+      bare.pieces.filter(({ model }) => model === 'pocketPark').map(({ quarter }) => quarter),
+    );
+    const built = new Set(bare.places.map(({ quarter }) => quarter.name));
+    expect(built).toContain('Power station');
+    expect(built).toContain('Gasometer');
+    for (const name of ['Storage', 'TV Tower', 'Software', 'Workshop', 'City gates']) {
+      expect(parks).toContain(name);
+    }
+    expect([...parks].filter((name) => built.has(name))).toEqual([]);
+  });
+
+  it('finds room for 128 processors', () => {
+    const cores = Array.from({ length: 128 }, (_, i) => `cpu${String(i)}`);
+    const plan = placeQuarters(
+      planQuarters(
+        storeWith(
+          facts('processors', {
+            '': { online: '0-127' },
+            ...Object.fromEntries(cores.map((name, i) => [name, { core: i >> 1 }])),
+          }),
+          facts('cpu', {
+            '': times(1, 1),
+            ...Object.fromEntries(cores.map((c) => [c, times(1, 1)])),
+          }),
+        ),
+      ),
+    );
+    const ids = new Set(plan.places.map(({ id }) => id));
+    expect(cores.filter((name) => !ids.has(`cpu/${name}`))).toEqual([]);
   });
 
   it('puts control groups on the plate of the group they are in', () => {
@@ -494,7 +562,7 @@ describe('placeQuarters', () => {
       const { x, z, width, depth, base, height } = place.box;
       const ray = {
         // From close by, because the dome is over the roof.
-        origin: { x: x + width / 2, y: base + height + 1e-6, z: z + depth / 2 },
+        origin: { x: x + width / 2, y: base + height + 1e-3, z: z + depth / 2 },
         direction: { x: 0, y: -1, z: 0 },
       };
       expect(pickPlace({ places, pieces: [] }, ray)?.place.id).toBe(place.id);

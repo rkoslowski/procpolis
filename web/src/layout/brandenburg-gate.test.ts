@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { placeBrandenburgGate } from './brandenburg-gate';
-import { expectSound, factsOf, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, factsOf, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 
-const GROUND = { x: 1.04, z: -0.86, width: 0.24, depth: 0.3 };
+const GROUND = plotOf('City gates');
 const plan = (sections: Parameters<typeof quarterOf>[0]) =>
   placeBrandenburgGate(quarterOf(sections), GROUND);
 const wifi = (signal: number) =>

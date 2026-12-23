@@ -1,13 +1,13 @@
 import type { CivicPlan, LandmarkModel, Piece, Place } from './civic-layout';
-import { clamp, type Building, type Quarter, type Section } from './quarter';
+import { building, clamp, type Building, type Quarter, type Section } from './quarter';
 import type { Box, Rect } from './treemap';
 
 // Tools to place the things of a quarter with a landmark (ADR 0033). In meters, at the size of real buildings:
 // x from the middle, y up from the top of the ground, z from its front, so it is negative. Pure TypeScript, no
 // DOM and no Three.js.
 
-/** One meter, in sides of the city. */
-export const METER = 0.0018;
+/** One meter, in units of the city: the same for landmarks and for the houses of the files (ADR 0035). */
+export const METER = 0.5;
 /** Thickness of the ground, in meters. */
 export const PLINTH = 2.2;
 
@@ -65,6 +65,45 @@ export function numberOf({ facts }: Building, group: string, key: string): numbe
   return typeof value === 'number' ? value : null;
 }
 
+/**
+ * At most `most` buildings: with more of them, one stands for several neighbors, and its name says so. Those it stands for
+ * get no place, so they become details, and its links lead to them.
+ */
+export function bundled(buildings: readonly Building[], most: number): readonly Building[] {
+  if (buildings.length <= most) {
+    return buildings;
+  }
+  const each = Math.ceil(buildings.length / most);
+  return Array.from({ length: Math.ceil(buildings.length / each) }, (_, i) => {
+    const members = buildings.slice(i * each, (i + 1) * each);
+    const [first] = members;
+    if (first === undefined || members.length === 1) {
+      return first ?? building({ id: '', name: '', height: 0, summary: '', facts: [] });
+    }
+    const mean = (of: (one: Building) => number): number =>
+      members.reduce((sum, one) => sum + of(one), 0) / members.length;
+    const shades = members.map(({ shade }) => shade);
+    const heat = mean(({ shade }) => (typeof shade === 'number' ? shade : 0));
+    return building({
+      id: `${first.id} and more`,
+      name: `${first.name} to ${members.at(-1)?.name ?? ''}`,
+      height: Math.max(...members.map(({ height }) => height)),
+      level: members.every(({ level }) => level === null) ? null : mean(({ level }) => level ?? 0),
+      pace: mean(({ pace }) => pace ?? 0),
+      shade: shades.includes('weak')
+        ? 'weak'
+        : typeof first.shade === 'number'
+          ? heat
+          : first.shade,
+      summary: `${String(members.length)} together`,
+      about: `There are more of them than fit here, so this stands for ${String(members.length)}. ${first.about}`,
+      facts: [],
+      people: members.flatMap(({ people }) => people ?? []),
+      links: members.map(({ id }) => id),
+    });
+  });
+}
+
 type More = Pick<Place, 'also' | 'label'>;
 export type PlaceIt = (building: Building, box: Box, more?: More) => void;
 
@@ -112,7 +151,7 @@ export function planOn<M extends LandmarkModel>(
       ...rest,
     });
   };
-  /** The same for a box that is known already, in sides of the city. */
+  /** The same for a box that is known already, in units of the city. */
   const fill = (
     model: M,
     building: Building | null,

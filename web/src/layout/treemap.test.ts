@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsStore, GROUND } from '../store/fs-store';
 import { columns, dir, file, type Item } from '../store/testing';
+import { CENTER } from './center';
 import { buildingHeight, CityLayout, pickRow, type Boxes } from './treemap';
 
 /** Lays out a store from scratch. */
@@ -101,6 +102,44 @@ describe('CityLayout', () => {
         }
       }
     }
+  });
+
+  it('puts the system behind the center and everything else in front of it', () => {
+    const roots = [
+      '/usr',
+      '/tmp',
+      '/dev/shm',
+      '/',
+      '/var/home/me',
+      '/home/me',
+      '/run/media/me/disk',
+      '/data',
+    ];
+    const store = storeWith(
+      roots.flatMap((path, i) => [dir(i + 1, 0, path), file(100 + i, i + 1, 1)]),
+    );
+    const layout = fresh(store);
+    const behind = roots.filter((_, i) => box(layout, i * 2 + 1).front <= CENTER.z);
+    const before = roots.filter((_, i) => box(layout, i * 2 + 1).z >= CENTER.z + CENTER.depth);
+    expect(behind).toEqual(['/usr', '/tmp', '/dev/shm', '/']);
+    expect(before).toEqual(['/var/home/me', '/home/me', '/run/media/me/disk', '/data']);
+  });
+
+  it('moves nothing of one half when the other grows, as long as the city stays as wide', () => {
+    const items = [dir(1, 0, '/usr'), dir(2, 0, '/home/me')];
+    const files = (from: number, count: number, parent: number) =>
+      Array.from({ length: count }, (_, i) => file(from + i, parent, 1));
+    const store = storeWith([...items, ...files(10, 60, 1), ...files(100, 10, 2)]);
+    const layout = fresh(store);
+    store.takeTouched();
+    const { side } = layout;
+    const before = box(layout, 1);
+    const depth = layout.halves.own.depth;
+    store.applyCreates(columns(files(200, 20, 2)));
+    layout.update(store, store.takeTouched());
+    expect(layout.side).toBe(side);
+    expect(layout.halves.own.depth).toBeGreaterThan(depth);
+    expect(box(layout, 1)).toEqual(before);
   });
 
   it('gives the same city whatever the arrival order', () => {
@@ -227,19 +266,21 @@ describe('pickRow', () => {
       top: layout.base.map((base, row) => base + at(layout.height, row)),
       children: (parent) => (parent === GROUND ? rows : []),
     };
+    // All of its roots are the user's own, so they lie in front of the center.
+    const middle = layout.halves.own.z + layout.halves.own.depth / 2;
     let hits = 0;
     for (let i = 0; i < 2000; i++) {
       const origin = {
         x: (random() - 0.5) * 2 * layout.side,
         y: 80 + random() * 200,
-        z: (random() - 0.5) * 2 * layout.side,
+        z: middle + (random() - 0.5) * 2 * layout.side,
       };
       const ray = {
         origin,
         direction: {
           x: (random() - 0.5) * layout.side - origin.x,
           y: -origin.y,
-          z: (random() - 0.5) * layout.side - origin.z,
+          z: middle + (random() - 0.5) * layout.side - origin.z,
         },
       };
       const found = pickRow(layout, ray);

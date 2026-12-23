@@ -5,8 +5,9 @@ import { MODELS, pickPlace, type LandmarkModel } from './civic-layout';
 import { METER } from './landmark';
 import { building, type Building, type Quarter, type Shade } from './quarter';
 import { placeTvTower } from './tv-tower';
+import { plotOf } from './landmark-testing';
 
-const GROUND = { x: 0.48, z: -0.86, width: 0.18, depth: 0.3 };
+const GROUND = plotOf('TV Tower');
 
 const thing = (
   id: string,

@@ -5,8 +5,9 @@ import { placeGasometer, TANK } from './gasometer';
 import { METER, PLINTH } from './landmark';
 import { building, type Building, type Quarter, type Shade } from './quarter';
 import type { Box } from './treemap';
+import { plotOf } from './landmark-testing';
 
-const GROUND = { x: 0.23, z: -0.86, width: 0.22, depth: 0.3 };
+const GROUND = plotOf('Gasometer');
 
 const thing = (id: string, level: number | null = null, shade: Shade = 'info'): Building =>
   building({ id, name: id, summary: '', height: 0.5, shade, facts: [], level });
@@ -107,7 +108,7 @@ describe('placeGasometer', () => {
     const built = plan({ Memory: memory(0.3, 0.4, 0.05, 0.1, 0.05, 0.1) });
     for (const name of PARTS) {
       const { x, width, base, height } = boxOf(built, `memory/${name}`);
-      const origin = { x: x + width / 2, y: base + height / 2, z: 0 };
+      const origin = { x: x + width / 2, y: base + height / 2, z: 1000 };
       const hit = pickPlace(built, { origin, direction: { x: 0, y: 0, z: -1 } });
       expect(hit?.place.id).toBe(`memory/${name}`);
     }
@@ -143,7 +144,9 @@ describe('placeGasometer', () => {
     const built = plan({ Swap: [thing('swap//dev/zram0', 0.5, 0.5), thing('swap//dev/sda3', 0)] });
     expect(models(built, 'ball').map(({ place }) => place)).toEqual(['swap//dev/zram0']);
     expect(models(built, 'holder').map(({ place }) => place)).toEqual(['swap//dev/sda3']);
-    expect(models(built, 'ballBar')[0]?.box.height).toBeCloseTo(6.5 * METER);
+    const bar = models(built, 'ballBar')[0]?.box;
+    const [wide, high] = MODELS.ballBar;
+    expect((bar?.height ?? 0) / (bar?.width ?? 1)).toBeCloseTo((0.5 * high) / wide);
   });
 
   it('shows which way the pumps work, and nothing for those that rest', () => {

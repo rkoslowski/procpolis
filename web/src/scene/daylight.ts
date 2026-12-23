@@ -56,6 +56,7 @@ export class Daylight {
     renderer.shadowMap.autoUpdate = false;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    this.land.position.y = -1.5; // well below the lowest folders, or they would flicker from far away
     this.group.add(this.sun, this.sun.target, this.fill, this.sky, this.land);
 
     const ground = new THREE.Mesh(
@@ -140,7 +141,6 @@ export class Daylight {
   resize(extent: number): void {
     this.fog.density = 0.3 / extent;
     this.land.scale.setScalar(extent * 12);
-    this.land.position.y = -extent / 500;
   }
 
   /**

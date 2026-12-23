@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { BLOCKS } from './people';
 import { placeTacheles } from './tacheles';
 
-const GROUND = { x: 0.86, z: -0.86, width: 0.16, depth: 0.3 };
+const GROUND = plotOf('Guest house');
 const guests = (height: number) =>
   [BLOCKS.foreign, BLOCKS.hidden, BLOCKS.homeless].map((id) =>
     thing(id, { height, shade: height > 0 ? 'info' : 'quiet' }),

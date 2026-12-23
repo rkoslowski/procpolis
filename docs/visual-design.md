@@ -26,6 +26,19 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 ## 2. Quarter by quarter (Place and Look rows)
 
+### The center on the Spree
+
+All landmarks stand in the middle of the city, on both banks of the Spree ([ADR 0035](adr/0035-a-center-on-the-spree.md)). Behind it lie
+the files of the system, in front of it all others. One meter of a landmark is as long as one of a house.
+
+| Bank | From west to east |
+| --- | --- |
+| North | Power (Power station, and next to it the interrupts); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, compounds) |
+| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Software, Workshop, Guest house) |
+
+A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
+and its label says so.
+
 ### The districts: the files
 
 | Row | Looks like |

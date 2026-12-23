@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 
+import { PLOTS } from './center';
 import { MODELS, type CivicPlan, type LandmarkModel, type Piece } from './civic-layout';
 import { building, type Building, type GroupedFact, type Quarter } from './quarter';
 import type { Box, Rect } from './treemap';
@@ -8,6 +9,14 @@ import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 // Tools for the tests of the quarters with a landmark.
 
 type Sections = Readonly<Record<string, readonly Building[]>>;
+
+export function plotOf(name: string): Rect {
+  const plot = PLOTS[name];
+  if (plot === undefined) {
+    throw new Error(`no plot for ${name}`);
+  }
+  return plot;
+}
 
 export const factsOf = (values: Readonly<Record<string, number | string>>): GroupedFact[] =>
   Object.entries(values).map(([key, value]) => ({
@@ -49,11 +58,11 @@ const touch = (a: Box, b: Box): boolean =>
 /** Everything has one place, on its ground and apart from the others, and all models exist. */
 export function expectSound({ places, pieces }: CivicPlan, ground: Rect, sections: Sections): void {
   const buildings = places.filter((place) => place.building !== null);
-  expect(buildings.map(({ id }) => id).sort()).toEqual(
-    flat(Object.values(sections).flat())
-      .map(({ id }) => id)
-      .sort(),
-  );
+  const ids = buildings.map(({ id }) => id);
+  expect(ids.length).toBe(new Set(ids).size);
+  // Those without a place become details, see placeQuarters.
+  const all = new Set(flat(Object.values(sections).flat()).map(({ id }) => id));
+  expect(ids.filter((id) => !all.has(id))).toEqual([]);
   for (const { box, also = [] } of places) {
     for (const one of [box, ...also]) {
       expect(one.width * one.depth * one.height).toBeGreaterThan(0);

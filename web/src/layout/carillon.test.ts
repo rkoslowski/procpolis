@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { placeCarillon } from './carillon';
-import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 
-const GROUND = { x: -0.4, z: -0.86, width: 0.17, depth: 0.3 };
+const GROUND = plotOf('Bell tower');
 
 describe('placeCarillon', () => {
   it.each([0, 1, 13, 200])('has a place on its ground for %i of everything', (n) => {

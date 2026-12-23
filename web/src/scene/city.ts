@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
 import { Building, buildingOf } from '../layout/buildings';
+import { BANK, CENTER, groundOf } from '../layout/center';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
 import type { Figure } from '../layout/figures';
 import { METER } from '../layout/landmark';
@@ -24,6 +25,7 @@ import { Lawns } from './lawns';
 import { Roads } from './roads';
 import { Shine } from './shine';
 import { Models } from './models';
+import { Pieces } from './pieces';
 
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
 const LABEL_INTERVAL_MS = 200;
@@ -35,8 +37,12 @@ const LENS_OTHER = new THREE.Color(0x8d8f94);
 const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
-/** A meter among the files. The quarters have their own: they are far larger, to be seen from everywhere. */
-const FILE_METER = 0.5;
+/** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
+const SKYLINE = 200;
+/** How long the river is, compared with the city: it ends in the haze. */
+const RIVER_REACHES = 5;
+/** From this far away, the center has one name instead of one for each landmark. */
+const ONE_NAME_FROM = 1500;
 /** How far the camera stays away from a figure, compared with how tall it is. */
 const FIGURE_VIEW = 11;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
@@ -101,6 +107,8 @@ export class City {
   private modelsStale = true;
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
+  /** The river, the streets and the trees between the landmarks. */
+  private readonly ground = new Pieces();
   private labelsDue = 0;
   private mesh: THREE.InstancedMesh | null = null;
   private layout: CityLayout | null = null;
@@ -148,7 +156,7 @@ export class City {
     });
     this.outline.visible = false;
     this.beam.visible = false;
-    this.scene.add(this.outline, this.beam, this.landmarks.group);
+    this.scene.add(this.outline, this.beam, this.landmarks.group, this.ground.group);
     this.scene.add(
       this.models.group,
       this.lawns.group,
@@ -157,7 +165,7 @@ export class City {
       this.roads.group,
     );
     this.daylight.resize(this.extent);
-    this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
+    this.fitCamera(); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
       this.resize();
@@ -185,7 +193,6 @@ export class City {
     }
     if (layout.side !== this.side) {
       this.side = layout.side;
-      this.landmarks.group.scale.setScalar(this.extent);
       this.fitCamera();
     }
     const capacity = this.mesh?.instanceMatrix.count ?? 0;
@@ -252,7 +259,7 @@ export class City {
 
   private readonly homeBox: HomeBox = (home) => {
     const box = this.boxOf(home);
-    return box && { box, meter: typeof home === 'string' ? METER * this.extent : FILE_METER };
+    return box && { box, meter: METER };
   };
 
   /** Shows the roads from what is selected. */
@@ -298,7 +305,7 @@ export class City {
   private boxOf(spot: Spot): Box | null {
     if (typeof spot === 'string') {
       const place = this.landmarks.find(spot);
-      return place === undefined ? null : this.landmarks.worldBox(place);
+      return place?.box ?? null;
     }
     const box = this.layout === null ? null : boxOf(this.layout, spot);
     return box === null || box.width === 0 ? null : box;
@@ -310,7 +317,7 @@ export class City {
     const place = typeof spot === 'string' ? this.landmarks.find(spot) : undefined;
     const isFlat =
       typeof spot === 'string'
-        ? place !== undefined && isGround(place)
+        ? place !== undefined && (isGround(place) || place.isDetail === true)
         : this.store?.kinds[spot] === EntityKind.Dir;
     if (isFlat) {
       return size * 1.5; // fills the view
@@ -350,7 +357,14 @@ export class City {
       return;
     }
     // A quarter with a landmark has to fit up to the top of its tallest tower.
-    const skyline = typeof spot === 'string' ? this.landmarks.skyline(spot) : 0;
+    const place = typeof spot === 'string' ? this.landmarks.find(spot) : undefined;
+    // A detail stands nowhere, so its landmark is what to look at.
+    const skyline =
+      place === undefined
+        ? 0
+        : this.landmarks.skyline(
+            place.isDetail === true ? `quarter/${place.quarter.name}` : place.id,
+          );
     const distance =
       skyline > 0
         ? Math.hypot(box.width, box.depth, skyline) /
@@ -418,15 +432,19 @@ export class City {
 
   /** The names for quarters, their sections and their buildings. */
   private nameables(): Nameable[] {
-    return this.landmarks.places.map((place): Nameable => {
-      const { x, z, width, depth, base, height } = this.landmarks.worldBox(place);
+    if (this.camera.position.length() > ONE_NAME_FROM) {
+      return [{ at: new THREE.Vector3(0, BANK, 0), width: Infinity, name: () => 'Center' }];
+    }
+    const places = this.landmarks.places.filter(({ isDetail }) => isDetail !== true);
+    return places.map((place): Nameable => {
       const { quarter, section, building, label } = place;
-      const scale = this.landmarks.group.scale.x;
+      const { x, z, width, depth, base, height } = place.box;
       return building === null || isGround(place)
         ? {
             // In front of what stands on it.
             at: new THREE.Vector3(x + width / 2, base, z + depth),
-            width,
+            // The names of the landmarks come first.
+            width: section === null ? width * 3 : width,
             name: () =>
               building === null ? (section?.name ?? quarter.name) : displayName(building.name, 40),
           }
@@ -434,7 +452,7 @@ export class City {
             at:
               label === undefined
                 ? new THREE.Vector3(x + width / 2, base + height, z + depth / 2)
-                : new THREE.Vector3(label.x, label.y, label.z).multiplyScalar(scale),
+                : new THREE.Vector3(label.x, label.y, label.z),
             width: width * 2, // a building is narrower than its name
             name: () => displayName(building.name, 40),
           };
@@ -581,6 +599,7 @@ export class City {
       this.modelsDue = now + MODEL_INTERVAL_MS;
     }
     this.landmarks.look(this.camera);
+    shadows = this.ground.setDetailed(this.camera.position.y < SKYLINE) || shadows;
     if (shadows || this.landmarks.shadowsStale) {
       this.landmarks.shadowsStale = false;
       this.renderer.shadowMap.needsUpdate = true;
@@ -653,6 +672,7 @@ export class City {
       this.landmarks.animate(now);
       this.fly(now);
       this.controls.update();
+      this.fitRange();
       this.camera.updateMatrixWorld();
       this.chooseModels(now);
       this.figures.animate(now, this.camera, this.canvas.clientHeight, this.homeBox);
@@ -683,22 +703,33 @@ export class City {
 
   /** The size of the city, for everything that is measured by it. */
   private get extent(): number {
-    return Math.max(40, this.side);
+    return Math.max(CENTER.width, this.side + CENTER.depth);
   }
 
   /** Adapts the view to the size of the city, which can grow during a scan. */
   private fitCamera(): void {
-    const distance = this.extent;
-    // The city may be 50 or 10,000 units across, so the view range follows its size.
-    this.camera.near = distance / 5000;
-    this.camera.far = distance * 6;
-    this.camera.updateProjectionMatrix();
-    this.daylight.resize(distance);
-    this.controls.maxDistance = distance * 3;
+    const { extent } = this;
+    this.daylight.resize(extent);
+    this.ground.show(groundOf(extent * RIVER_REACHES), () => null);
+    this.controls.maxDistance = extent * 3;
     if (!this.cameraMoved) {
-      // From the front edge of the files to the top of the TV Tower behind them.
-      this.controls.target.set(0, 0, distance * -0.155);
-      this.camera.position.set(0, distance, distance * 1.02);
+      // Low over the files in front, with all landmarks in view.
+      this.controls.target.set(0, 0, -20);
+      this.camera.position.set(0, 210, 430);
+    }
+  }
+
+  /**
+   * What the camera can see, from near to far. The city may be 600 or 10,000 units across. The further away the
+   * near end is, the smaller the steps in which depth can be told apart, so it moves up with the camera.
+   */
+  private fitRange(): void {
+    const near = Math.max(0.5, (this.camera.position.y - SKYLINE) / 2);
+    const far = this.extent * 6;
+    if (near !== this.camera.near || far !== this.camera.far) {
+      this.camera.near = near;
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
     }
   }
 

@@ -42,6 +42,6 @@ scene, so it never moves, however the files grow.
 - From high above, the center is a spot of one kilometer in a city of many. So the camera starts over it, and its name can be read
   from everywhere.
 - The sensor, the server and the protocol don't change. Old recordings play in the new city.
-- The layout knows which roots belong to the system: by their path, with `/home`, `/var/home`, `/root`, `/mnt` and `/media` as the
-  exceptions.
+- The layout knows which roots belong to the system: by the first folder of their path. `/var/home`, `/run/media` and whatever
+  it doesn't know count as the user's own.
 - The figures of processes and their code are gone.

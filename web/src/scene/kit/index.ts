@@ -4,6 +4,7 @@ import { Building } from '../../layout/buildings';
 import { MODELS as SIZES, type LandmarkModel } from '../../layout/civic-layout';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
+import { LANDMARKS as CENTER } from './center';
 import { LANDMARKS as CARILLON } from './carillon';
 import { LANDMARKS as GASOMETER } from './gasometer';
 import { HOUSES } from './house';
@@ -38,6 +39,7 @@ const MODELS: Partial<Record<Building, readonly Model[]>> = {
 };
 
 const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
+  ...CENTER,
   ...REICHSTAG,
   ...POWER_STATION,
   ...GASOMETER,

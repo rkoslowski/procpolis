@@ -40,7 +40,7 @@ Everything else depends on these steps, so they come first. After them, the old 
   layout does not change") and amends ADR 0029 (what a compound looks like) and ADR 0034 (runtimes lose their buildings, images
   move to the container terminal). What runs still has a place of its own there.
 
-### Step 2: things that are only in the info panel
+### ✓ Step 2: things that are only in the info panel
 
 - A place can be a **detail**: it has a name, facts and processes like any other, but no box of its own. The list of its
   landmark shows it, a click opens its facts, and the marker and the camera go to the landmark.
@@ -48,7 +48,7 @@ Everything else depends on these steps, so they come first. After them, the old 
   its landmark. The alternative, a text block written by hand for each, would need new code every time.
 - Touches `layout/civic-layout.ts`, `layout/landmark.ts`, `scene/landmarks.ts`, `ui/places.ts`.
 
-### Step 3: true scale, in the middle
+### ✓ Step 3: true scale, in the middle
 
 - One meter of a landmark is as long as one of a house: `METER` becomes a constant length, no longer a share of the city. The TV Tower
   gets its real 368 m.
@@ -61,7 +61,7 @@ Everything else depends on these steps, so they come first. After them, the old 
   file still moves no other folder, no folder reaches into the strip, plots don't overlap, picking works in the new places.
 - **Risk:** the largest step. In a city 14 km wide the center is small, so labels, level of detail and the range of the camera need care.
 
-### Step 4: nothing is broken, nothing is too much
+### ✓ Step 4: nothing is broken, nothing is too much
 
 - A landmark without data is not built. A small park takes its plot.
 - One helper for limits: with more things than fit, one model stands for several, and the label says so.

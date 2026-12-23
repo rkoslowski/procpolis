@@ -44,7 +44,10 @@ describe('the kit', () => {
 describe('the landmarks', () => {
   it('has no two models with the same name', () => {
     // They are merged into one table, where the second one would replace the first.
-    const plans = import.meta.glob<{ MODELS?: object }>('../../layout/*.ts', { eager: true });
+    const plans = import.meta.glob<{ MODELS?: object }>(
+      ['../../layout/*.ts', '!../../layout/*.test.ts'],
+      { eager: true },
+    );
     const names = Object.entries(plans).flatMap(([path, { MODELS: own }]) =>
       own === undefined || path.endsWith('/civic-layout.ts') ? [] : Object.keys(own),
     );

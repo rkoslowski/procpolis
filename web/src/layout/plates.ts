@@ -1,15 +1,15 @@
 import type { Building } from './quarter';
 import { split, type Box, type Rect } from './treemap';
 
-// Buildings in a grid, and plates with others on them next to it, as control groups lie in each other. All lengths
-// are shares of the side of the city. Pure TypeScript, no DOM and no Three.js.
+// Buildings in a grid, and plates with others on them next to it, as control groups lie in each other. Pure TypeScript,
+// no DOM and no Three.js.
 
 /** Thickness of a plate. */
-export const PLATE = 0.002;
-export const GAP = 0.003;
+export const PLATE = 0.5;
+export const GAP = 0.8;
 /** Share of its cell a building covers, and the widest it gets. */
 const FOOTPRINT = 0.7;
-const WIDEST = 0.05;
+const WIDEST = 14;
 
 export const shrink = ({ x, z, width, depth }: Rect, by: number): Rect => ({
   x: x + by,
