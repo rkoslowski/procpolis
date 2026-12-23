@@ -137,10 +137,11 @@ Details that need care:
 - First a test with a very large home. ADR 0033 measured 43 frames per second over a district with a million files. If that is
   too slow, only the part of the city in the picture is sent to the graphics card.
 
-### Step 15: two virtual machines
+### ✓ Step 15: two virtual machines
 
 - The whole city in normal Fedora and in Ubuntu, with and without `just sensor-up`. Fix what breaks, and list what is missing there.
 - Whether the programs built on Fedora start on Ubuntu at all is open. If not, the way to install them needs a decision, and an ADR.
+- Done 2026-12-23. They start on Ubuntu 26.04, not on 24.04. What is missing where: [Other systems](dev-setup.md#other-systems).
 
 ## When it is pushed
 

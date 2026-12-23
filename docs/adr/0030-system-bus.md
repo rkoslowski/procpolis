@@ -83,6 +83,9 @@ files begin with "This is private data. Do not parse." The bus is its promise; t
   (`getServiceSettings2`); about 40 ms, since firewalld is written in Python. firewalld can be started by the bus on
   demand, so these calls are sent with auto-start off: asking never starts a firewall that someone stopped. Without
   firewalld the group is empty, and the browser says that nothing is known about a firewall, not that there is none.
+  Server editions of Fedora show the zones to everyone but their rules only to an administrator (polkit, found 2026-12-23).
+  There the zone says "rules: hidden", and no door counts as closed. Reading firewalld's files as root instead was not
+  taken: the administrator of that system decided who may know.
 - rpm-ostree is not asked (2026-12-20): its daemon starts on demand and ends when idle, so a question every 10
   seconds would keep it running for nothing. Its origin files (`/ostree/deploy/*/deploy/*.origin`), which anyone may
   read, say which packages each image adds or removes. fwupd will be asked over the bus, with its own decision about

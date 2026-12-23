@@ -53,3 +53,5 @@ checks that the sensor says so.
 - A denial names a process and a file. Like command lines, they reach only whoever holds the token, and recordings.
 - Inside a container, or with `audit=0`, the city says that it can't see denials.
 - The audit daemon is not affected: it still gets every record.
+- AppArmor writes its denials as records of the same type (2026-12-23, seen on Ubuntu 26.04). They become the same event:
+  the profile stands for who asked, the path or the right for what it asked for. Nothing in the protocol changed.

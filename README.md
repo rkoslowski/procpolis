@@ -82,7 +82,9 @@ and the security model is in the [threat model](docs/security/threat-model.md).
 ## Running it
 
 Procpolis is developed on Fedora (Bluefin). The toolchain lives in a Fedora 44 distrobox, the
-server runs on the host. Requirements on the host: `podman`, `distrobox` and `just`.
+server runs on the host. Requirements on the host: `podman`, `distrobox` and `just`. The programs also run on other
+systems with systemd that are at least as new, such as Ubuntu 26.04
+([what is different there](docs/dev-setup.md#other-systems)).
 
 ```sh
 just devbox        # build the toolchain image and create the distrobox (once)
