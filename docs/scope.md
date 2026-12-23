@@ -71,7 +71,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
 | Live file I/O | R6 | Look | yes | Look: a file glows while a process reads or writes it, and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
 | File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
-| Swap | M2 ride | Place | yes | Reservoir |
+| Swap | M2 ride | Place | yes | Gasometer |
 | Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
 | Hidden files and dirs | Out |  |  | The name says it; the lens is gone (ADR 0028) |
 
@@ -110,7 +110,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| System totals | M2 ride | Place | yes | Reservoir: how much is used for what |
+| System totals | M2 ride | Place | yes | Gasometer: a ring for each use, with one for what the kernel counts nowhere (drivers, mostly graphics) |
 | Per-process usage | M3 ride | Look | yes | RSS, in the list and the inspector; PSS stays out (255 ms per pass) |
 | Memory map | R5 | Detail | yes | A summary per process: its own memory, files and shared memory in RAM; the size of its stack, its code and that of its libraries (`/proc/PID/status`); not every region |
 | Shared libraries | R5 | Look | yes | The lens "Running programs" also lights libraries in use; who uses them in the inspector of the library. From `/proc/PID/maps`, read when a process starts, some seconds later, and every two minutes. Not those inside containers; tunnels with M6 |
@@ -119,17 +119,17 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | memfd and anonymous files | M3 ride | Detail | yes | Counted per process, from the links in `/proc/PID/fd` |
 | Virtual to physical mapping | Out |  |  | Root, large, abstract (ADR 0028) |
 | Physical page map | Out |  |  | Needs `CAP_SYS_ADMIN`, declined on 2026-12-18 (ADR 0028) |
-| Buddy allocator | R5 | Detail | yes | On the tank "Empty": free blocks by size, over all zones (`/proc/buddyinfo`) |
+| Buddy allocator | R5 | Detail | yes | On "Empty", the space above the rings: free blocks by size, over all zones (`/proc/buddyinfo`) |
 | Zones and NUMA nodes | Out |  |  | One NUMA node on the target machine |
-| Slab caches | R5 | Detail | yes | On the tank "Kernel": the ten largest caches (`/proc/slabinfo`, root only, read with `CAP_DAC_READ_SEARCH`) |
-| Huge pages and THP | M2 ride | Place | yes | Reservoir; the mode is at the keep |
+| Slab caches | R5 | Detail | yes | On the ring "Kernel": the ten largest caches (`/proc/slabinfo`, root only, read with `CAP_DAC_READ_SEARCH`) |
+| Huge pages and THP | M2 ride | Place | yes | Gasometer; the mode is at the keep |
 | KSM | Out |  |  | Normally inactive on Fedora desktops |
-| Paging activity | M2 ride | Place | yes | Reservoir, the pumps |
+| Paging activity | M2 ride | Place | yes | Gasometer, the pumps |
 | Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |
-| zram and swap | M2 ride | Place | yes | Reservoir: stored, compressed, and the memory it takes |
+| zram and swap | M2 ride | Place | yes | Gasometer: stored, compressed, and the memory it takes |
 | Memory pressure | M2 ride | Look | yes | Power station, the control room |
 | OOM kills | R6 | Look | yes | Look: the building of the ended program glows purple, and it gets a building among the crashes; its inspector says when (eBPF, `mark_victim`, ADR 0032). Systemd-oomd's reasons are in the journal (R3) |
-| Kernel memory | M2 ride | Place | yes | Reservoir, one tank |
+| Kernel memory | M2 ride | Place | yes | Gasometer, the lowest ring |
 
 ## systemd, services and boot (done 15, open 0, out 3)
 
@@ -283,7 +283,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Crashes and oopses | R3 | Detail | yes | On the keep: how many crash reports the kernel saved in pstore (still in `/sys/fs/pstore`, or kept by systemd-pstore in `/var/lib/systemd/pstore`), and whether the last was a panic or an oops, and when. From the header of each report's first part ("Panic#1 Part1"), so a crash counts once; the rest of the log stays unread. Root-only, read with `CAP_DAC_READ_SEARCH` |
 | Livepatches | M2 ride | Place | yes | Reichstag, a scaffold each. Tested with made-up files only: no patch was at hand |
 | Entropy and RNG | Out |  |  | Since kernel 5.18 there is no entropy count worth showing |
-| Kernel memory use | M2 ride | Place | yes | Reservoir. The largest slab caches as a detail in R5 |
+| Kernel memory use | M2 ride | Place | yes | Gasometer. The largest slab caches as a detail in R5 |
 | Loaded firmware | R4 | Detail | yes | Detail on the device: disks, USB devices, GPU; the mainboard's on the Secure Boot tower. A block in the workshop per update that fwupd found, asked only while fwupd runs (it is never started) |
 
 ## Hardware and devices (done 17, open 0, out 4)
@@ -354,7 +354,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 1 | The style and how it is built (ADR 0033) | Done |
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
-| 4 | The landmarks, one quarter at a time | Reichstag, power station and cinema done |
+| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema and Gasometer done |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Decided 2026-12-23 |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
 

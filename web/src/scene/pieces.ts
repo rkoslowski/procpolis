@@ -17,6 +17,15 @@ const SEE_THROUGH = {
     side: THREE.DoubleSide,
     transparent: true,
   }),
+  // Milk glass: the panes of the Gasometer have to be seen through its frame.
+  milk: new THREE.MeshStandardMaterial({
+    color: 0xe6f1f0,
+    depthWrite: false,
+    opacity: 0.42,
+    roughness: 0.25,
+    side: THREE.DoubleSide,
+    transparent: true,
+  }),
   steam: new THREE.MeshLambertMaterial({
     color: 0xf4f6f7,
     depthWrite: false,

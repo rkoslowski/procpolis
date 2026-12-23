@@ -30,7 +30,7 @@ export interface Model {
 export interface LandmarkBuild {
   readonly build: (b: Builder, r: Random) => void;
   /** By default, the surfaces of the house material. */
-  readonly made?: 'glass' | 'steam';
+  readonly made?: 'glass' | 'milk' | 'steam';
 }
 
 export const P = {
@@ -218,6 +218,23 @@ export function stack(
         16,
         band,
       );
+    }
+  }
+}
+
+/** A ball that is smooth all around, unlike a turned body. */
+export function ball(b: Builder, [x, y, z]: P3, radius: number, m: Paint): void {
+  const [around, rings] = b.detailed ? [18, 10] : [10, 6];
+  const normal = (i: number, k: number): P3 => {
+    const a = (2 * Math.PI * i) / around;
+    const up = -Math.PI / 2 + (Math.PI * k) / rings;
+    return [Math.sin(a) * Math.cos(up), Math.sin(up), Math.cos(a) * Math.cos(up)];
+  };
+  const at = ([nx, ny, nz]: P3): P3 => [x + nx * radius, y + ny * radius, z + nz * radius];
+  for (let k = 0; k < rings; k++) {
+    for (let i = 0; i < around; i++) {
+      const n = [normal(i, k), normal(i + 1, k), normal(i + 1, k + 1), normal(i, k + 1)] as const;
+      b.quad([at(n[0]), at(n[1]), at(n[2]), at(n[3])], m, undefined, undefined, n);
     }
   }
 }

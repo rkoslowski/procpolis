@@ -11,7 +11,7 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ledge, P, storeys, wallsOf, type Grid, type LandmarkBuild } from './parts';
+import { ball, ledge, P, storeys, wallsOf, type Grid, type LandmarkBuild } from './parts';
 
 // The power station with its cooling towers, and the cinema in front of it, in the style of Kino International in
 // the Karl-Marx-Allee. Which model means what is decided in layout/power-station.ts, which also has their sizes.
@@ -125,23 +125,6 @@ function coolingTower(b: Builder): void {
   }
 }
 
-/** A ball that is smooth all around, unlike a turned body. */
-function puff(b: Builder, [x, y, z]: P3, radius: number): void {
-  const [around, rings] = b.detailed ? [18, 10] : [10, 6];
-  const normal = (i: number, k: number): P3 => {
-    const a = (2 * Math.PI * i) / around;
-    const up = -Math.PI / 2 + (Math.PI * k) / rings;
-    return [Math.sin(a) * Math.cos(up), Math.sin(up), Math.cos(a) * Math.cos(up)];
-  };
-  const at = ([nx, ny, nz]: P3): P3 => [x + nx * radius, y + ny * radius, z + nz * radius];
-  for (let k = 0; k < rings; k++) {
-    for (let i = 0; i < around; i++) {
-      const n = [normal(i, k), normal(i + 1, k), normal(i + 1, k + 1), normal(i, k + 1)] as const;
-      b.quad([at(n[0]), at(n[1]), at(n[2]), at(n[3])], white, undefined, undefined, n);
-    }
-  }
-}
-
 /** Puffs that grow and drift as they rise. Its material is see-through. */
 function steam(b: Builder, r: Random): void {
   const n = 14;
@@ -149,7 +132,7 @@ function steam(b: Builder, r: Random): void {
     const share = i / (n - 1);
     const radius = 4 + 2.6 * share + r() * 1.2;
     const [x, z] = [(r() - 0.5) * (3 + 7 * share), (r() - 0.5) * (3 + 6 * share)];
-    puff(b, [-2 + share * 5 + x, 4.2 + share * 21.5, -13 + z], radius);
+    ball(b, [-2 + share * 5 + x, 4.2 + share * 21.5, -13 + z], radius, white);
   }
 }
 

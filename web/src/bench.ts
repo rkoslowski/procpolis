@@ -18,7 +18,7 @@ import { columns, dir, facts, file, type Item } from './store/testing';
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
-// processors (&threads=16) and graphics cards (&gpus=1). &calm leaves out the problems.
+// processors (&threads=16) and graphics cards (&gpus=1), and view=memory its memory. &calm leaves out the problems.
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
@@ -64,6 +64,7 @@ function everyKind(): FsStore {
   return store;
 }
 
+const GIB = 2 ** 30;
 /** A kernel with something of everything to see. `calm` leaves out the problems. */
 function madeUpKernel(calm: boolean): FactStore {
   const bad = <T>(problem: T, fine: T): T => (calm ? fine : problem);
@@ -99,6 +100,20 @@ function madeUpKernel(calm: boolean): FactStore {
       BigInt(reading) * 1_000_000_000n,
     ),
   ];
+  const moved = { pgpgin: 90_000, pgpgout: 4_000, pswpin: bad(900, 0), pswpout: bad(20_000, 0) };
+  const cleaned = { pgfault: 400_000, pgmajfault: 12, pgsteal_kswapd: bad(50_000, 0) };
+  const paging = (reading: number) =>
+    facts(
+      'paging',
+      {
+        '': Object.fromEntries(
+          Object.entries({ ...moved, ...cleaned, pgsteal_direct: bad(700, 0), oom_kill: bad(1, 0) })
+            // Counters since the start.
+            .map(([key, rate]) => [key, reading * rate]),
+        ),
+      },
+      BigInt(reading) * 1_000_000_000n,
+    );
   const calls = (reading: number) =>
     Object.fromEntries(
       ['files', 'data', 'waiting', 'memory', 'processes', 'signals', 'network', 'rights', 'time']
@@ -163,6 +178,23 @@ function madeUpKernel(calm: boolean): FactStore {
       io: { 'some avg10': bad(31, 1) },
       irq: { 'full avg10': 0.4 },
     }),
+    facts('memory', {
+      '': {
+        MemTotal: 30 * GIB,
+        MemAvailable: bad(3, 19) * GIB,
+        MemFree: bad(1, 11) * GIB,
+        AnonPages: bad(17, 6) * GIB,
+        Cached: bad(5, 9) * GIB,
+        Shmem: bad(2, 0.5) * GIB,
+        Slab: 2 * GIB,
+        PageTables: 0.2 * GIB,
+        AnonHugePages: bad(9, 1) * GIB,
+      },
+    }),
+    facts('swap', {
+      '/dev/zram0': { size: 8 * GIB, used: bad(5.5, 0) * GIB },
+      ...(calm ? {} : { '/dev/sda3': { size: 16 * GIB, used: 7 * GIB } }),
+    }),
     facts('gpus', {
       ...items(Number(query.get('gpus') ?? 1), 'card', (i) => ({
         device: `0000:c${String(i)}:00.0`,
@@ -174,8 +206,9 @@ function madeUpKernel(calm: boolean): FactStore {
     }),
     facts('system calls', calls(0), 0n),
     ...work(0),
+    paging(0),
   ]);
-  store.apply([facts('system calls', calls(1), 1_000_000_000n), ...work(1)]);
+  store.apply([facts('system calls', calls(1), 1_000_000_000n), ...work(1), paging(1)]);
   return store;
 }
 
@@ -224,7 +257,14 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
-if (view === 'reichstag' || view === 'power') {
+/** Where the camera is for a landmark, and what it looks at, in shares of the city. */
+const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string]>> = {
+  reichstag: ['-0.14,0.13,-0.4', '0,0.02,-0.72'],
+  power: ['-0.4,0.15,-0.36', '-0.54,0.02,-0.72'],
+  memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
+};
+const landmark = LANDMARK_VIEWS[view];
+if (landmark !== undefined) {
   const crowd = new Map([[BLOCKS.staff, Array.from({ length: 290 }, (_, i) => i + 1)]]);
   const denials = new DenialStore();
   const calm = query.has('calm');
@@ -251,10 +291,7 @@ if (view === 'reichstag' || view === 'power') {
     const [x = 0, y = 0, z = 0] = (query.get(name) ?? otherwise).split(',').map(Number);
     return new THREE.Vector3(x, y, z).multiplyScalar(layout.side);
   };
-  city.lookFrom(
-    vector('from', view === 'power' ? '-0.4,0.15,-0.36' : '-0.14,0.13,-0.4'),
-    vector('to', view === 'power' ? '-0.54,0.02,-0.72' : '0,0.02,-0.72'),
-  );
+  city.lookFrom(vector('from', landmark[0]), vector('to', landmark[1]));
 } else if (view === 'kinds') {
   const s = layout.side;
   city.lookFrom(new THREE.Vector3(0, s * 0.42, s * 0.78), new THREE.Vector3(0, 0, -s * 0.06));

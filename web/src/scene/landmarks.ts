@@ -34,6 +34,8 @@ const FLAT = 5e-4;
 const EMPTY: CivicPlan = { places: [], pieces: [] };
 /** Light behind an open door, and what calls for help. */
 const LIGHTS = { light: new THREE.Color('#ffb84d'), alarm: new THREE.Color('#ff1a08') };
+/** What shines is darker to begin with, or the light would wash out its color. */
+const SHINING = 0.28;
 /** Models show their small parts when the camera is closer than this, in sides of the city. */
 const DETAILED_WITHIN = 0.5;
 
@@ -202,7 +204,7 @@ export class Landmarks {
     if (tint === 'light' || tint === 'alarm') {
       color.copy(LIGHTS[tint]);
     } else if (typeof tint === 'number') {
-      heat(color, tint);
+      heat(color, tint, lit === true ? SHINING : undefined);
     } else {
       color.setHex(COLORS[tint]);
     }

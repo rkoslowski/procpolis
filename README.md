@@ -19,7 +19,7 @@ ended with.
 
 Behind the files stand six quarters with the state of the system: the power station
 (processors that fill up as they get busy), the bell tower (interrupts), the Reichstag (the kernel, its modules and
-its protections, each explained and marked if it could be stronger), the reservoir (memory), the weather station
+its protections, each explained and marked if it could be stronger), the Gasometer (memory), the weather station
 (temperatures, fans, battery) and the shipyard (system images). Settings and sensors are read every ten seconds, all
 else every second. The [city map](docs/city-map.md) says where
 everything else will go.

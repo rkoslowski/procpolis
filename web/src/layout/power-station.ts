@@ -1,5 +1,16 @@
 import type { CivicPlan } from './civic-layout';
-import { cells, METER, PLINTH, planOn, room, type Size, type Span } from './landmark';
+import {
+  cells,
+  IDLE,
+  litOf,
+  METER,
+  numberOf,
+  PLINTH,
+  planOn,
+  room,
+  type Size,
+  type Span,
+} from './landmark';
 import { clamp, type Building, type Quarter } from './quarter';
 import type { Box, Rect } from './treemap';
 
@@ -56,19 +67,6 @@ const CONTROL_ROOM = 32;
 const LOAD_TOWER = -5;
 const PYLONS: Span = [-54, -18];
 const MOST_WAGONS = 4;
-/** Less than this is not worth a lit window. */
-const IDLE = 0.02;
-
-/** A number among the facts of a building. */
-function numberOf({ facts }: Building, group: string, key: string): number | null {
-  const value = facts.find((fact) => fact.group === group && fact.key === key)?.value;
-  return typeof value === 'number' ? value : null;
-}
-
-/** How many of `count` are lit or filled. The first one as soon as there is anything. */
-const litOf = (share: number, count: number): number =>
-  share < IDLE ? 0 : Math.max(1, Math.round(clamp(share) * count));
-
 /** The columns that leave the most room for each, and how large it can be. */
 function gridFor(count: number, wide: number, deep: number): { columns: number; scale: number } {
   let best = { columns: 1, scale: 0 };

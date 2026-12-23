@@ -87,16 +87,19 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Energy use | Power lines glow, from blue to red with the watts, one stretch per meter |
 | GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, and as many of the twelve posters hang as memory is in use. A card without a GPU of its own (DisplayLink) is an open-air screen |
 
-### Reservoir: memory
+### Gasometer: memory
 
-**Berlin model:** the Schöneberg Gasometer. Its tank rises and sinks in the steel frame as memory fills and empties.
+**Berlin model:** the Schöneberg Gasometer. The tank of a real one is a telescope of rings that rise in the steel frame. Here, each
+ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| System totals, Kernel memory, Kernel memory use | Gas holders, risen as far as they are full: programs, cache, kernel, empty |
-| Huge pages and THP | A tank with big blocks instead of water |
-| Swap, zram and swap | A tank set into the ground; zram's water is denser (compressed) |
-| Paging activity | Pumps between the tanks turn with the pages moved |
+| System totals, Kernel memory, Kernel memory use | Rings as high as their share, from below: kernel (slate), drivers (sand), programs (red), shared memory (ochre). On their lid stands a ring of milk glass: copies of files, which the kernel can give away at once. The empty frame above is empty memory. A scale on the brick tower beside it says how much is in use, from blue to red |
+| What the kernel counts nowhere | The ring "Drivers": what remains when all other parts are counted, mostly memory of a graphics chip without its own |
+| Huge pages and THP | A yard with room for 18 large blocks, one for each 18th of all memory |
+| Swap, zram and swap | zram is a ball, because gas under pressure is kept in balls, with a scale; swap on a disk is a small gas holder that rises |
+| Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. Moving parts come with motion |
+| Programs that the kernel ended because memory ran out | A flare, which burns while it happens |
 
 ### Bell tower: interrupts
 

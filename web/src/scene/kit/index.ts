@@ -4,6 +4,7 @@ import { Building } from '../../layout/buildings';
 import { MODELS as SIZES, type LandmarkModel } from '../../layout/civic-layout';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
+import { LANDMARKS as GASOMETER } from './gasometer';
 import { HOUSES } from './house';
 import { KIOSKS } from './kiosk';
 import { COHOUSING, OFFICES, SLABS } from './modern';
@@ -29,6 +30,7 @@ const MODELS: Partial<Record<Building, readonly Model[]>> = {
 const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...REICHSTAG,
   ...POWER_STATION,
+  ...GASOMETER,
 };
 
 export const hasModel = (building: Building): boolean => MODELS[building] !== undefined;

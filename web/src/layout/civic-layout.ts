@@ -1,4 +1,5 @@
 import type { Building, Quarter, Section, Shade } from './quarter';
+import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { hitBox, split, type Box, type Ray, type Rect } from './treemap';
@@ -25,7 +26,7 @@ export interface Place {
 }
 
 /** The models of all landmarks, with their width, height and depth in meters. */
-export const MODELS = { ...REICHSTAG, ...POWER_STATION } as const;
+export const MODELS = { ...REICHSTAG, ...POWER_STATION, ...GASOMETER } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
 /** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
@@ -72,7 +73,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
   'Power station': plot(-0.65, 0.22, 0.38),
   'Bell tower': plot(-0.4, 0.17, 0.3),
   Reichstag: plot(-0.2, 0.4, 0.38),
-  Reservoir: plot(0.23, 0.22, 0.3),
+  Gasometer: plot(0.23, 0.22, 0.3),
   'Weather station': plot(0.48, 0.18, 0.3),
   Shipyard: plot(0.69, 0.14, 0.3),
   'Guest house': plot(0.86, 0.16, 0.3),
@@ -86,6 +87,7 @@ const PLOTS: Readonly<Record<string, Rect>> = {
 const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => CivicPlan>> = {
   Reichstag: placeReichstag,
   'Power station': placePowerStation,
+  Gasometer: placeGasometer,
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);

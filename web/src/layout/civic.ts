@@ -350,7 +350,7 @@ function bellTower(desk: Desk): Quarter {
   };
 }
 
-function reservoir(desk: Desk): Quarter {
+function gasometer(desk: Desk): Quarter {
   const { store } = desk;
   const memory = (key: string): number => desk.number('memory', '', key);
   const total = Math.max(1, memory('MemTotal'));
@@ -377,6 +377,8 @@ function reservoir(desk: Desk): Quarter {
   if (store.group('memory') !== undefined) {
     // Without the stacks of the kernel (KernelStack): they are part of VmallocUsed.
     const kernel = ['Slab', 'PageTables', 'SecPageTables', 'VmallocUsed', 'Percpu'];
+    // What is in none of the parts. The kernel counts it nowhere, so it is what remains.
+    const uses = ['AnonPages', 'Cached', 'Buffers', ...kernel, 'MemFree'];
     const huge = ['AnonHugePages', 'ShmemHugePages', 'FileHugePages', 'Hugetlb'];
     const parts = [
       tank(
@@ -412,6 +414,12 @@ function reservoir(desk: Desk): Quarter {
           ),
       ),
       tank(
+        'Drivers',
+        [],
+        Math.max(0, memory('MemTotal') - sum(uses)),
+        'What is left when all other parts are counted, because the kernel has no number for it: memory that drivers took for themselves, above all for a graphics chip without memory of its own, and what compressed swap (zram) needs.',
+      ),
+      tank(
         'Huge pages',
         [
           ...huge,
@@ -424,7 +432,7 @@ function reservoir(desk: Desk): Quarter {
           'FilePmdMapped',
         ],
         sum(huge),
-        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the other tanks.',
+        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the rings of the Gasometer.',
       ),
       tank(
         'Empty',
@@ -516,12 +524,17 @@ function reservoir(desk: Desk): Quarter {
     },
   );
   return {
-    name: 'Reservoir',
+    name: 'Gasometer',
     about: 'The memory, and what flows in and out.',
     summary: `${percent(used)} of ${formatSize(total)} in use`,
     sections: [
-      { name: 'Memory', buildings: tanks, weight: 12 },
-      { name: 'Swap', buildings: swap, weight: 3 },
+      {
+        name: 'Memory',
+        about:
+          'Everything the memory is used for, as rings of one tank, from below: the kernel, drivers, programs and shared memory. The ring of glass holds copies of files, which the kernel can give away at once. Above it, memory is empty.',
+        buildings: tanks,
+      },
+      { name: 'Swap', buildings: swap },
       { name: 'Pumps', buildings: pumps },
     ],
   };
@@ -986,7 +999,7 @@ export function planQuarters(
     (d: Desk) => powerStation(d, processes),
     bellTower,
     (d: Desk) => reichstag(d, crowd, refusals, processes),
-    reservoir,
+    gasometer,
     weatherStation,
     shipyard,
     guestHouse,

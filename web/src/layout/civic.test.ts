@@ -223,10 +223,11 @@ describe('planQuarters', () => {
     ]);
   });
 
-  it('fills the tanks of the reservoir', () => {
+  it('fills the rings of the Gasometer', () => {
     const store = storeWith(...SYSTEM);
     expect(find(store, 'memory/all').level).toBeCloseTo(0.75);
     expect(find(store, 'memory/Files kept ready').level).toBeCloseTo(0.25); // without shared memory
+    expect(find(store, 'memory/Drivers').level).toBeCloseTo(0.6); // what no other part explains
     expect(find(store, 'swap//dev/zram0').level).toBeCloseTo(0.1);
     expect(find(store, 'power/BAT0').level).toBeCloseTo(0.8);
   });
@@ -472,7 +473,8 @@ describe('placeQuarters', () => {
   });
 
   it('finds a building from above', () => {
-    for (const place of solid) {
+    // The rings of the Gasometer lie on each other.
+    for (const place of solid.filter(({ section }) => section?.name !== 'Memory')) {
       const { x, z, width, depth, base, height } = place.box;
       const ray = {
         // From close by, because the dome is over the roof.

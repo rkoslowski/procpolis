@@ -1,5 +1,5 @@
 import type { CivicPlan, LandmarkModel, Piece, Place } from './civic-layout';
-import type { Building, Quarter, Section } from './quarter';
+import { clamp, type Building, type Quarter, type Section } from './quarter';
 import type { Box, Rect } from './treemap';
 
 // Tools to place the things of a quarter with a landmark (ADR 0033). In meters, at the size of real buildings:
@@ -42,6 +42,18 @@ export function room(places: readonly (readonly [number, number])[], most: numbe
     }
   }
   return least;
+}
+
+/** Less than this is not worth a lit window. */
+export const IDLE = 0.02;
+/** How many of `count` are lit or filled. The first one as soon as there is anything. */
+export const litOf = (share: number, count: number): number =>
+  share < IDLE ? 0 : Math.max(1, Math.round(clamp(share) * count));
+
+/** A number among the facts of a building. */
+export function numberOf({ facts }: Building, group: string, key: string): number | null {
+  const value = facts.find((fact) => fact.group === group && fact.key === key)?.value;
+  return typeof value === 'number' ? value : null;
 }
 
 type More = Pick<Place, 'also' | 'label'>;
