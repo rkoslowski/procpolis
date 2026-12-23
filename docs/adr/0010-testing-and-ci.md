@@ -4,7 +4,8 @@
 - Status: Accepted. [ADR 0014](0014-recordings.md) compares states as text, not as a hash.
   Amended 2026-12-16: on PRs, `fuzz.yml` runs every target for one minute instead of the changed ones
   for five. Finding out which targets a change reaches (a shared header reaches all) would be more
-  code than it saves minutes
+  code than it saves minutes. Amended 2026-12-23: the nights share four and a half hours equally
+  between all targets instead of 30 minutes each, which no longer fitted into the job's five hours
 
 ## Context
 
