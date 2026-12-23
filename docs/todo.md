@@ -120,6 +120,12 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - The Spree with a few bridges between the landmarks and the files.
     - Don't build a different ground per filesystem ("Color by" shows it), nor a gauge and cracks for a full disk (the
       roundhouse shows it).
+  - Glow
+    - Three colors are left. White: the file was changed or written to. Blue: the program started. Red: something went
+      wrong, out of memory included.
+    - Remove the glows for a normal end and for reading.
+    - It appears quickly and fades out softly. Red stays for about ten seconds.
+    - The light is on the edges of the roof and on the street around it, so that the building stays visible.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
