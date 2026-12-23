@@ -148,4 +148,11 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     (Reichstag, Town hall, the TV Tower in between), storage (Gasometer, roundhouses), harbor on the river (Shipyard,
     Container terminal), programs (Apps, Workshop, Tacheles). The City gates are at the end of the main street, where the
     road leaves the center.
-- [ ] **Discuss: would it work on other machines?**
+- [x] **Discuss: would it work on other machines?** So far it only really ran on one computer. Linux with systemd only.
+  - A landmark without any data isn't built. A small park takes its place.
+  - Each landmark has a limit. With more than 16 cores, for example, a cooling tower stands for several, and the label
+    says so.
+  - The solar field says "load unknown" for a graphics card that doesn't report it (Intel, NVIDIA).
+  - The folder with the user's own files is a setting, with the home folder as the default. Test a very large one first.
+  - Once the new look is built, run the whole city in two virtual machines, normal Fedora and Ubuntu, and fix what
+    breaks.
