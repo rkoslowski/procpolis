@@ -3,6 +3,9 @@
 #include <procpolis/sources/fact_parsers.hpp>
 #include <procpolis/sources/system_root.hpp>
 
+#include <optional>
+#include <string>
+
 namespace procpolis::sources {
 
 /// Every PCI device: what it is (from udev's hardware database), its driver and the module of
@@ -13,7 +16,11 @@ void read_pci_devices(const SystemRoot& root, FactList& facts);
 /// and the hub it hangs on. Not its serial number, which says who owns it rather than what it is.
 void read_usb_devices(const SystemRoot& root, FactList& facts);
 
-/// Every block device with a size: disks, their partitions, what is mapped on top of them
+/// The size of a block device (its folder in sysfs), in sectors of 512 bytes. Nothing if there is
+/// nothing in it: a loop device that nobody uses, or a CD drive without a disc.
+[[nodiscard]] std::optional<double> filled_sectors(const SystemRoot& root, const std::string& path);
+
+/// Every block device with something in it: disks, their partitions, what is mapped on top of them
 /// (encryption, logical volumes, RAID), zram and loop devices. What each one is, its size, what it
 /// is made from, the filesystem on it, and for btrfs the subvolumes that are mounted. A disk also
 /// gets its model and the PCI device it hangs on. No SMART data: that needs raw access to the disk.
