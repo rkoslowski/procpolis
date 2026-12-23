@@ -45,6 +45,11 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - The boot menu becomes a detail in the info panel. The large warehouse becomes a small, low shed.
     - Keep one crane, next to the ramp.
     - The labels say what a ship is: "Running", "After the next restart", "Previous". The version is in the info panel.
+  - Guest house: less important, so keep it simple
+    - It is called "Tacheles". Keep the ruin; its label says what to do: "5 programs need a restart".
+    - One small hostel next to the ruin replaces the inn and the house with the shutters. Its info panel lists both
+      groups: programs from elsewhere and hidden ones.
+    - Remove the bent sculptures and the colored circle. The wall stays plain.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
