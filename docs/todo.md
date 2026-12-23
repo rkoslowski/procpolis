@@ -113,6 +113,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Folders grow in smaller steps, so that at most about a fifth of a folder is free.
     - Simple groups of trees can be seen from far away too.
     - The largest parks get paths and a pond, like the Tiergarten. Small ones stay a lawn with a tree or two.
+  - Ground
+    - Keep folders as steps: the deeper a folder, the higher its ground.
+    - The gaps between large folders become streets with asphalt, white lines and lamps. Small folders keep the paving.
+    - Meadows and woods around the city, which fade out in the haze.
+    - The Spree with a few bridges between the landmarks and the files.
+    - Don't build a different ground per filesystem ("Color by" shows it), nor a gauge and cracks for a full disk (the
+      roundhouse shows it).
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
