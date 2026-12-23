@@ -8,6 +8,7 @@ import { describeVictims, inspectFilesInUse, inspectSignals, inspectUsers } from
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { figuresOf } from './layout/figures';
 import { homeOf, processOf, sortPeople } from './layout/people';
+import { roadsFrom, type Road } from './layout/roads';
 import { programOf, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
@@ -56,6 +57,7 @@ import {
   summarize,
 } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
+import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -218,16 +220,33 @@ function run(token: string, status: StatusLine): void {
     }
     return typeof id === 'number' ? rowOf(id) : id;
   };
+  const roadsOfSelected = (): Road[] => {
+    const home = whereIs(selected);
+    if (home === null || selected === null) {
+      return [];
+    }
+    const process = processOf(selected);
+    const people =
+      process !== null
+        ? [process]
+        : ((typeof home === 'string' ? findPlace(home)?.building?.people : crowd.get(home)) ?? []);
+    const file = typeof selected === 'number' ? selected : null;
+    return roadsFrom({ home, people, file }, processes, store, sockets, seconds());
+  };
   const showSelected = (): void => {
     const found = study(selected);
     if (found === null) {
       selected = null;
       city.select(null);
       inspector.hide();
+      city.showRoads([]);
       return;
     }
     city.select(whereIs(selected), processOf(selected));
     inspector.show(found.title, found.facts);
+    const roads = roadsOfSelected();
+    city.showRoads(roads);
+    showRoads(element('inspector-roads', HTMLElement), roads);
     if (!nearby.busy) {
       nearby.show(found.nearby());
     }

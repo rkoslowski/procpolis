@@ -6,6 +6,7 @@ import { isGround, type CivicPlan } from '../layout/civic-layout';
 import type { Figure } from '../layout/figures';
 import { METER } from '../layout/landmark';
 import { personSpot } from '../layout/people';
+import type { Road } from '../layout/roads';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
 import { clearView } from '../layout/viewpoint';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
@@ -20,6 +21,7 @@ import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
 import { Figures, type HomeBox } from './figures';
 import { Lawns } from './lawns';
+import { Roads } from './roads';
 import { Shine } from './shine';
 import { Models } from './models';
 
@@ -85,6 +87,10 @@ export class City {
   private readonly models = new Models();
   private readonly shine = new Shine();
   private readonly figures = new Figures();
+  private readonly roads = new Roads();
+  private readonly roadStart = new THREE.Vector3();
+  /** The process that is selected, if it is one. */
+  private person: number | null = null;
   private readonly lawns = new Lawns(this.openBox, this.material);
   private readonly daylight: Daylight;
   /** Which building each row has. */
@@ -143,7 +149,13 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
-    this.scene.add(this.models.group, this.lawns.group, this.shine.group, this.figures.group);
+    this.scene.add(
+      this.models.group,
+      this.lawns.group,
+      this.shine.group,
+      this.figures.group,
+      this.roads.group,
+    );
     this.daylight.resize(this.extent);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
@@ -243,6 +255,21 @@ export class City {
     return box && { box, meter: typeof home === 'string' ? METER * this.extent : FILE_METER };
   };
 
+  /** Shows the roads from what is selected. */
+  showRoads(roads: readonly Road[]): void {
+    const from = this.selected === null ? null : this.boxOf(this.selected);
+    this.roads.show(roads, from, (to) => this.boxOf(to));
+  }
+
+  /** Where the roads begin: at the figure that is selected, or on the roof. */
+  private startOfRoads(): THREE.Vector3 | null {
+    const figure = this.person === null ? null : this.figures.boxOf(this.person, this.homeBox);
+    const box = figure ?? (this.selected === null ? null : this.boxOf(this.selected));
+    return (
+      box && this.roadStart.set(box.x + box.width / 2, box.base + box.height, box.z + box.depth / 2)
+    );
+  }
+
   /** Changes the time of day, from 0 to 24. */
   setHour(hour: number): void {
     this.daylight.setHour(hour);
@@ -262,6 +289,7 @@ export class City {
   /** Marks something, or nothing, and the figure of a process that lives there. */
   select(spot: Spot | null, process: number | null = null): void {
     this.selected = spot;
+    this.person = process;
     this.figures.mark(process);
     this.placeMarker();
   }
@@ -628,6 +656,7 @@ export class City {
       this.camera.updateMatrixWorld();
       this.chooseModels(now);
       this.figures.animate(now, this.camera, this.canvas.clientHeight, this.homeBox);
+      this.roads.animate(now, this.startOfRoads(), this.camera, this.canvas.clientHeight);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);

@@ -79,7 +79,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Process list | M3 | Place | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023) |
+| Process list | M3 | Place | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023), and again since M6, step 6, once the camera is close |
 | Process tree | M3 | Detail | yes | Parent and children in the inspector; a click goes there |
 | Threads | M3 | Detail | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
 | Command line, cwd, root | M3 | Detail | yes | Command lines are redacted in public recordings |
@@ -113,7 +113,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | System totals | M2 ride | Place | yes | Gasometer: a ring for each use, with one for what the kernel counts nowhere (drivers, mostly graphics) |
 | Per-process usage | M3 ride | Look | yes | RSS, in the list and the inspector; PSS stays out (255 ms per pass) |
 | Memory map | R5 | Detail | yes | A summary per process: its own memory, files and shared memory in RAM; the size of its stack, its code and that of its libraries (`/proc/PID/status`); not every region |
-| Shared libraries | R5 | Look | yes | The lens "Running programs" also lights libraries in use; who uses them in the inspector of the library. From `/proc/PID/maps`, read when a process starts, some seconds later, and every two minutes. Not those inside containers; tunnels with M6 |
+| Shared libraries | R5 | Look | yes | The lens "Running programs" also lights libraries in use; who uses them in the inspector of the library. From `/proc/PID/maps`, read when a process starts, some seconds later, and every two minutes. Not those inside containers. Roads to the libraries of what is selected since M6, step 6 |
 | Region details | Out |  |  | Too deep; the memory map summary says enough (ADR 0028) |
 | Writable and executable regions | R5 | Detail | yes | How many there are, in the inspector and the safety check, from the same maps |
 | memfd and anonymous files | M3 ride | Detail | yes | Counted per process, from the links in `/proc/PID/fd` |
@@ -246,7 +246,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads with M6 (ADR 0028). Which end reads is left out |
+| Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads from the selected process since M6, step 6 (ADR 0028). Which end reads is left out |
 | Named pipes (FIFOs) | M1 ride | Detail | yes | File type from `statx`. Who uses one is not shown: in `/proc/PID/fd` it is a path, not `pipe:[…]` |
 | Unix domain sockets | M5 | Place | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
 | D-Bus system bus | R3 | Detail | yes | The well-known names a process owns (org.freedesktop.NetworkManager, ...), in its inspector; asked of the broker every 10 seconds, with systemd's units (ADR 0030). Not the unique names every connection has, nor who talks to whom |
@@ -346,8 +346,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 ## Visual pass (M6, not inventory rows)
 
 The style is Berlin (ADR 0033); what each row looks like is in [visual-design.md](visual-design.md). Collected here so nothing is lost:
-figures for processes, lines from the kernel to the programs it starts, fog and bloom, night mode,
-materials and building shapes, smooth growth and movement, a better opening camera.
+lines from the kernel to the programs it starts, fog and bloom, smooth growth and movement, a better opening camera.
 
 | Step | Content | State |
 | --- | --- | --- |
@@ -356,7 +355,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
-| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows |
+| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows, a figure per process up close, roads from what is selected |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

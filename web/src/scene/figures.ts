@@ -182,7 +182,7 @@ if (!isShown()) transformed = vec3(0.0);`,
         // The color of the instance is that of its clothes, so skin and boxes keep their own.
         /* glsl */ `#include <color_vertex>
 #ifdef USE_INSTANCING_COLOR
-if (color.r + color.g + color.b < 2.9 || vPart > ${String(Part.RightArm)}) vColor.rgb = color;
+if (color.r + color.g + color.b < 2.9 || int(part + 0.5) > ${String(Part.RightArm)}) vColor.rgb = color;
 #endif`,
       );
     shader.fragmentShader = shader.fragmentShader

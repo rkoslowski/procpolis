@@ -20,8 +20,8 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes. At night their light falls on the street, so it shows from far away too |
 | Glow, for a moment | Something just happened | Blue: started; green: ended well; red: failed; purple: ended for lack of memory; white: changed |
 | Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
-| Motion | Flow: work, data, traffic | Turbines turn with the clock rate, roads carry traffic |
-| Figures | Processes, the inhabitants | They stand on the roof or in front of their program's building |
+| Motion | Flow: work, data, traffic | Turbines turn with the clock rate, lights run along the roads to the network |
+| Figures | Processes, the inhabitants | They walk or sit in front of their program's building, once the camera is close |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
 ## 2. Quarter by quarter (Place and Look rows)
@@ -43,7 +43,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | File change events | White glow |
 | Live file I/O | Glow: blue-green while read, orange while written (`just sensor-up files`) |
 | Lifecycle events, exit codes | The program's building glows: blue at a start, green or red at the end |
-| Shared libraries | Lens "Running programs": warehouses lit while in use; roads to their users come with motion (below) |
+| Shared libraries | Lens "Running programs": warehouses lit while in use; roads to their users when the library is selected |
 | OOM kills | Purple glow and a mark |
 | Page cache residency | (Maybe) lit windows, if a way is found |
 
@@ -64,13 +64,24 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 | Row | Looks like |
 | --- | --- |
-| Process list | Small figures on and around the building of their program; many processes become a crowd |
-| State | Figure's pose or color: running walks, sleeping sits, stuck on the disk (D) stands still with a red dot |
-| Zombies and orphans | Gray, see-through figures |
-| CPU usage | How fast a figure moves, and how bright the windows behind it are |
-| I/O counters | Figures carry boxes when they use the disk |
-| Per-process usage (memory) | Size of the figure |
-| Per-process traffic live | A small antenna that flickers with traffic |
+| Process list | A figure per process in front of the building of its program, up to 60 at one building. Only drawn once the camera is close. Clothes mean nothing. The selected one has a white ring |
+| State | Works: walks around the building. Waits: sits. Stuck on the disk (D): stands with a red dot above the head. Stopped: stands |
+| Zombies and orphans | Gray, see-through figures: ended but not collected yet, or left behind by their session |
+| CPU usage | How fast a figure walks; it starts to walk at 1% of a processor |
+| I/O counters | A box in the arms while it reads from or writes to a disk |
+| Per-process usage (memory) | Taller with more memory |
+| Per-process traffic live | An antenna with a flickering tip while it has TCP traffic |
+
+**Roads** lead from the selected process, building or connection to everything it is connected with, high over the houses:
+
+| Color | Leads to |
+| --- | --- |
+| Orange, wide | The network: its connection at the City gates. Lights run along two lanes, one out and one in, more of them for more bytes; a dark lane is silent |
+| Yellow | Whoever holds another end of its pipes |
+| Turquoise | Whoever is at the other end of its local sockets, or of a TCP connection that never leaves this computer |
+| Pink, thin | The libraries it has loaded, at most 80 drawn; from a library to everyone who uses it |
+
+Only the network has lights, because only for TCP does the kernel say how much flows. The legend in the inspector counts all of them.
 
 ### Power station: processors and load
 
@@ -174,7 +185,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Connections | A van each on the street behind the gate, with a load as high as what it carried; gray when it is closing |
 | Firewall | A toll house in front of the gate for each zone. Its bar is up when it lets in nearly everything |
 | Unix domain sockets, Wayland clients | A market behind the gate, where clients meet their server (display, message bus): the more are connected, the larger the stall |
-| Connections, Anonymous pipes (motion) | Roads with moving lights: out through a gate for the network, between buildings for pipes and local sockets |
+| Connections, Anonymous pipes (motion) | Roads from what is selected, see "Inhabitants" |
 
 ### Compounds: containers and sandboxes
 
@@ -266,11 +277,9 @@ layout (sections, small charts, links between things), but no building changes f
 - Hardware: CPU caches, driver and module, IOMMU groups, TPM.
 - Time: package changes.
 
-## 4. Open questions, for the step in which they matter
+## 4. Questions that are settled
 
-1. Figures for processes: always, or only when you zoom in? (Up close only is much cheaper.)
-2. Roads between processes (pipes, sockets, libraries): all of them, or only for what is selected? All of them can turn the
-   city into spaghetti.
-
-Settled: day and night both, with a control for the time of day. It starts at 15:00 and says nothing about the system;
-"Like the clock" makes it follow the real time.
+- Figures for processes appear only up close (2026-12-23): from far away they would be smaller than a pixel.
+- Roads only for what is selected (2026-12-23): all of them would turn the city into spaghetti.
+- Day and night both, with a control for the time of day. It starts at 15:00 and says nothing about the system;
+  "Like the clock" makes it follow the real time.
