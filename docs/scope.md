@@ -356,7 +356,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
-| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
+| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

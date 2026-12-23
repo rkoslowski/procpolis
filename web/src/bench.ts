@@ -560,6 +560,18 @@ if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
 }
 
+// &hour=22 for the night. Every fourth program runs, some of them many times.
+city.setHour(Number(query.get('hour') ?? 15));
+{
+  const people = new Map<number, number>();
+  for (let row = 1; row < store.rowCount; row++) {
+    if (buildingOf(store, row) === Building.Program && row % 4 === 0) {
+      people.set(row, 1 + (row % 7) ** 2);
+    }
+  }
+  city.showPeople(people);
+}
+
 const MOUNTS = [
   ['/boot/efi', 'p1'],
   ['/boot', 'p2'],

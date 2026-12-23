@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 import type { LandmarkModel, Piece } from '../layout/civic-layout';
 import { buildLandmark } from './kit';
-import { houseMaterial } from './kit/material';
+import { DAY, houseMaterial } from './kit/material';
 
 /** Color and strength for the attribute `state` of the house material: over 1, it shines. */
 export type Tint = readonly [color: THREE.Color, strength: number];
@@ -37,9 +37,11 @@ const SEE_THROUGH = {
 
 // Puffs of steam have no edge: they fade where their surface turns away.
 SEE_THROUGH.steam.onBeforeCompile = (shader) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
+  shader.uniforms.day = DAY;
+  shader.fragmentShader = `uniform float day;\n${shader.fragmentShader}`.replace(
     '#include <opaque_fragment>',
     `diffuseColor.a *= smoothstep(0.05, 0.95, dot(normal, normalize(vViewPosition)));
+outgoingLight *= mix(0.25, 1.0, day);
 #include <opaque_fragment>`,
   );
 };

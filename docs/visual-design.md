@@ -17,7 +17,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
 | Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
-| Lit windows | Activity going on inside, now | A program with running processes has lit windows |
+| Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes. At night their light falls on the street, so it shows from far away too |
 | Glow, for a moment | Something just happened | Blue: started; green: ended well; red: failed; purple: ended for lack of memory; white: changed |
 | Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
 | Motion | Flow: work, data, traffic | Turbines turn with the clock rate, roads carry traffic |
@@ -121,7 +121,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with motion |
 | Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
 | Power and battery | A battery of ten slices, lit as far as it is charged, orange when nearly empty. A charger per socket, green and with a cable when plugged in |
-| (whole city) | Heat haze and a warmer light when hot, daylight or night as you choose: with step 6 |
+| (whole city) | Heat haze and a warmer light when hot, with step 6. Daylight or night as you choose: the panel "Time of day" |
 
 ### Reichstag: the kernel and its protections
 
@@ -272,4 +272,5 @@ layout (sections, small charts, links between things), but no building changes f
 2. Roads between processes (pipes, sockets, libraries): all of them, or only for what is selected? All of them can turn the
    city into spaghetti.
 
-Settled: day and night both, with a control for the time of day.
+Settled: day and night both, with a control for the time of day. It starts at 15:00 and says nothing about the system;
+"Like the clock" makes it follow the real time.

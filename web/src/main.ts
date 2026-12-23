@@ -39,6 +39,7 @@ import {
   type ProgramKey,
   type Pulses,
 } from './store/programs';
+import { Clock } from './ui/clock';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
@@ -93,6 +94,14 @@ function run(token: string, status: StatusLine): void {
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
   const city = new City(canvas, element('labels', HTMLDivElement));
+  const clock = new Clock(
+    element('hour', HTMLInputElement),
+    element('hour-text', HTMLOutputElement),
+    element('hour-now', HTMLInputElement),
+    (hour) => {
+      city.setHour(hour);
+    },
+  );
   const log = new ChangeLog(MAX_CHANGES);
   let layout = new CityLayout();
   let mounts: readonly Mount[] = [];
@@ -389,6 +398,13 @@ function run(token: string, status: StatusLine): void {
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
+    city.showPeople(
+      new Map(
+        [...crowd].flatMap(([home, people]) =>
+          typeof home === 'number' ? [[home, people.length] as const] : [],
+        ),
+      ),
+    );
     plan = placeQuarters(
       planQuarters(
         facts,
@@ -461,6 +477,7 @@ function run(token: string, status: StatusLine): void {
     }
     if (connected && now >= panelsDue) {
       updatePanels();
+      clock.refresh();
       panelsDue = now + PANEL_INTERVAL_MS;
     }
   });

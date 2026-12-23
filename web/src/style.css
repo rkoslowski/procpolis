@@ -172,6 +172,19 @@ small {
   display: none;
 }
 
+#light-panel {
+  flex: none;
+}
+
+#light-panel label {
+  display: block;
+}
+
+#hour {
+  display: block;
+  width: 100%;
+}
+
 .note {
   margin: 6px 0 0;
   opacity: 0.7;

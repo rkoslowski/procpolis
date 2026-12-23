@@ -11,10 +11,11 @@ import { NONE, type LensView } from '../store/lens';
 import { Daylight } from './daylight';
 import { GLOW_MS, GLOWS, type Glow } from './glows';
 import { LENS_COLORS } from './heat';
-import { boxMaterial, FAR_WALLS, PAINTED } from './kit/material';
+import { boxMaterial, FAR_WALLS, LIT_LEVEL, LIT_LEVELS, litShare, PAINTED } from './kit/material';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
 import { Lawns } from './lawns';
+import { Shine } from './shine';
 import { Models } from './models';
 
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
@@ -72,6 +73,7 @@ export class City {
   private readonly openBox = withoutBottom(this.unitBox);
   private readonly material = boxMaterial();
   private readonly models = new Models();
+  private readonly shine = new Shine();
   private readonly lawns = new Lawns(this.openBox, this.material);
   private readonly daylight: Daylight;
   /** Which building each row has. */
@@ -89,6 +91,8 @@ export class City {
   private readonly color = new THREE.Color();
   /** When each lit building goes back to normal, soonest first. */
   private readonly glows = new Map<number, { readonly until: number; readonly glow: Glow }>();
+  /** How many windows are lit, as a level from 1, of the buildings whose program is running. */
+  private lights: ReadonlyMap<number, number> = new Map();
   /** Attributes that the next frame uploads completely. */
   private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
   private side = 0;
@@ -128,7 +132,7 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
-    this.scene.add(this.models.group, this.lawns.group);
+    this.scene.add(this.models.group, this.lawns.group, this.shine.group);
     this.daylight.resize(this.extent);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
@@ -154,6 +158,7 @@ export class City {
     this.modelsStale = true;
     if (layout !== previous || changed.length > 0) {
       this.lawns.show(layout);
+      this.shine.show(layout, this.lights);
     }
     if (layout.side !== this.side) {
       this.side = layout.side;
@@ -197,6 +202,29 @@ export class City {
       this.writeColor(mesh, row);
     }
     this.uploadColors(mesh, drawn);
+  }
+
+  /** Lights windows where somebody is: `people` says how many processes run the program of a row. */
+  showPeople(people: ReadonlyMap<number, number>): void {
+    const before = this.lights;
+    // One more window for twice as many. All are lit from 64 on.
+    this.lights = new Map(
+      [...people].map(([row, count]) => [
+        row,
+        Math.min(LIT_LEVELS - 1, 1 + Math.round(Math.log2(Math.max(1, count)))),
+      ]),
+    );
+    const rows = new Set([...before.keys(), ...this.lights.keys()]);
+    const changed = [...rows].filter((row) => before.get(row) !== this.lights.get(row));
+    this.recolor(changed);
+    if (changed.length > 0 && this.layout !== null) {
+      this.shine.show(this.layout, this.lights);
+    }
+  }
+
+  /** Changes the time of day, from 0 to 24. */
+  setHour(hour: number): void {
+    this.daylight.setHour(hour);
   }
 
   /** Shows the quarters next to the files. */
@@ -419,6 +447,9 @@ export class City {
     return this.buildings[row] === Building.Folder ? null : LENS_OTHER;
   };
 
+  /** The share of lit windows of a row. */
+  private readonly litOf = (row: number): number => litShare(this.lights.get(row) ?? 0);
+
   private writeColor(mesh: THREE.InstancedMesh, row: number): void {
     const building = this.buildings[row] ?? Building.Unknown;
     const paint = this.paintOf(row);
@@ -432,14 +463,15 @@ export class City {
     if (mesh.instanceColor !== null) {
       this.color.toArray(mesh.instanceColor.array, row * 3);
     }
-    mesh.geometry.getAttribute('look').setX(row, paint === null ? building : building + PAINTED);
+    const look = building + (paint === null ? 0 : PAINTED);
+    mesh.geometry.getAttribute('look').setX(row, look + LIT_LEVEL * (this.lights.get(row) ?? 0));
   }
 
   private uploadColors(mesh: THREE.InstancedMesh, rows: readonly number[]): void {
     this.upload(mesh.instanceColor, rows);
     this.upload(mesh.geometry.getAttribute('look') as THREE.InstancedBufferAttribute, rows);
     if (rows.some((row) => this.models.has(row))) {
-      this.models.repaint(this.paintOf);
+      this.models.repaint(this.paintOf, this.litOf);
     }
   }
 
@@ -454,7 +486,14 @@ export class City {
     if (now >= this.modelsDue && (moved || this.modelsStale)) {
       this.chosenFrom.copy(this.camera.matrixWorld);
       const height = this.canvas.clientHeight;
-      const swapped = this.models.choose(layout, this.buildings, this.camera, height, this.paintOf);
+      const swapped = this.models.choose(
+        layout,
+        this.buildings,
+        this.camera,
+        height,
+        this.paintOf,
+        this.litOf,
+      );
       for (const row of swapped) {
         this.writeBox(mesh, row);
       }

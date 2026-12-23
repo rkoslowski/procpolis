@@ -67,6 +67,7 @@ export class Models {
     camera: THREE.PerspectiveCamera,
     screenHeight: number,
     paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
   ): number[] {
     const candidates = this.near(layout, buildings, camera, screenHeight);
     const chosen = new Map<Batch, Candidate[]>();
@@ -97,7 +98,7 @@ export class Models {
       }
     }
     for (const batch of this.batches.values()) {
-      this.fill(batch, chosen.get(batch) ?? [], paint);
+      this.fill(batch, chosen.get(batch) ?? [], paint, lit);
     }
     this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
     const before = this.shown;
@@ -107,16 +108,30 @@ export class Models {
       .concat([...now].filter((row) => !before.has(row)));
   }
 
-  /** Colors the models again after a lens or a glow changed. */
-  repaint(paint: (row: number) => THREE.Color | null): void {
+  /** Colors the models again after a lens, a glow or the light in their windows changed. */
+  repaint(paint: (row: number) => THREE.Color | null, lit: (row: number) => number): void {
     for (const { mesh, shown } of this.batches.values()) {
-      const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
       shown.forEach(({ row }, i) => {
-        const color = row === null ? null : paint(row);
-        state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+        this.dress(mesh, i, row, paint, lit);
       });
-      state.needsUpdate = true;
     }
+  }
+
+  /** Writes how one of them looks. */
+  private dress(
+    { geometry }: THREE.InstancedMesh,
+    i: number,
+    row: number | null,
+    paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
+  ): void {
+    const state = geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+    const lights = geometry.getAttribute('lit') as THREE.InstancedBufferAttribute;
+    const color = row === null ? null : paint(row);
+    state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+    lights.setX(i, row === null ? 0 : lit(row));
+    state.needsUpdate = true;
+    lights.needsUpdate = true;
   }
 
   /** Files with a model that are large enough on screen, the nearest first. */
@@ -221,6 +236,7 @@ export class Models {
       'state',
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
+    geometry.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
     const mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
     mesh.frustumCulled = false; // choose() already did it, one by one
     mesh.castShadow = true;
@@ -233,6 +249,7 @@ export class Models {
     batch: Batch,
     shown: readonly Candidate[],
     paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
   ): void {
     batch.shown = shown;
     if (shown.length > batch.mesh.instanceMatrix.count) {
@@ -248,14 +265,11 @@ export class Models {
     if (shown.length === 0) {
       return;
     }
-    const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
     shown.forEach(({ row, x, z, base, width, depth, height }, i) => {
       this.matrix.makeScale(width, height, depth).setPosition(x, base, z);
       mesh.setMatrixAt(i, this.matrix);
-      const color = row === null ? null : paint(row);
-      state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+      this.dress(mesh, i, row, paint, lit);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    state.needsUpdate = true;
   }
 }
