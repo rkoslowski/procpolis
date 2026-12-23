@@ -140,5 +140,12 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - Where a design leaves the size open, importance decides. Large: TV Tower, Reichstag, Power station, Gasometer.
     Medium: Town hall, City gates, Apps, Container terminal, Storage, Workshop. Small: fire station, Shipyard, Tacheles.
   - Each plot is only as large as what stands on it.
-- [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
+- [x] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
+  - The landmarks stand together in the middle of the city, on the banks of the Spree. The files lie around them: those
+    of the system on one side, the user's own on the other. The city has to be divided up differently for that.
+  - The camera starts low over the center, with all landmarks in view.
+  - Groups: power (Power station with substation, battery and solar field, next to it the fire station), government
+    (Reichstag, Town hall, the TV Tower in between), storage (Gasometer, roundhouses), harbor on the river (Shipyard,
+    Container terminal), programs (Apps, Workshop, Tacheles). The City gates are at the end of the main street, where the
+    road leaves the center.
 - [ ] **Discuss: would it work on other machines?**
