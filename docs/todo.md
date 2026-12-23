@@ -50,6 +50,14 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - One small hostel next to the ruin replaces the inn and the house with the shutters. Its info panel lists both
       groups: programs from elsewhere and hidden ones.
     - Remove the bent sculptures and the colored circle. The wall stays plain.
+  - City gates
+    - Keep the gate and the bridge with their lights. Remove the antenna: the signal becomes a detail in the info panel.
+    - One market hall replaces the stalls of the local sockets. Its info panel lists them.
+    - Remove the doors. The info panel lists who waits for connections and who can be reached from outside.
+    - One van per program with connections. It drives through the gate while data flows and parks when none does.
+    - Remove the tents and carts. The devices nearby are in the info panel of their gate.
+    - The labels say "Wi-Fi", "Cable" or "VPN" instead of the names of the interfaces.
+    - Remove the toll house. Open: something more special for the firewall.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
