@@ -231,6 +231,18 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   },
   spreeBridge: { build: spreeBridge },
   pocketPark: { build: pocketPark },
+  copse: {
+    build: (b, r) => {
+      for (const [x, z, height] of [
+        [-8, -10, 12.6],
+        [6, -14, 11],
+        [-3, -24, 9.5],
+        [10, -27, 12],
+      ] as const) {
+        tree(b, r, x, z, height);
+      }
+    },
+  },
   linden: {
     build: (b, r) => {
       tree(b, r, 0, -5, 12.4);

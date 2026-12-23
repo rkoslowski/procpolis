@@ -211,8 +211,13 @@ describe('CityLayout', () => {
     const store = storeWith([dir(1, 0, '/r'), dir(2, 1), dir(3, 1), file(20, 3), ...files]);
     const layout = new CityLayout();
     layout.update(store, store.takeTouched());
+    const ground = layout.groundChanges;
+    store.applyCreates(columns([{ ...file(10, 2), size: 9999 }]));
+    layout.update(store, store.takeTouched());
+    expect(layout.groundChanges).toBe(ground); // taller, but where it was
     store.applyCreates(columns([file(19, 2)]));
     expect(layout.update(store, store.takeTouched())).toEqual([store.indexOf(19)]);
+    expect(layout.groundChanges).toBe(ground + 1);
   });
 
   it('knows the free ground of a directory', () => {

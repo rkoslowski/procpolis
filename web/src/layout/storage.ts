@@ -69,7 +69,7 @@ function disk(desk: Desk, mounts: readonly Mount[], device: string, seen: Set<st
   const size = store.number(BLOCK, device, 'size') ?? 0;
   const share = used === null || size === 0 ? null : clamp(used / size);
   // A few megabytes that only the firmware uses are not worth a word.
-  const rest = unknown > 0.01 * size ? `, ${formatSize(unknown)} unknown` : '';
+  const rest = unknown > 0.01 * size ? `, ${percent(unknown / size)} unknown` : '';
   const full = share === null ? 'not mounted' : `${percent(share)} full${rest}`;
   const stacked = stack(desk, mounts, device, seen);
   return {

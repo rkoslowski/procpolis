@@ -69,6 +69,12 @@ export interface Vacant {
   readonly to: number;
 }
 
+/** Whether two flat objects have the same numbers in them. */
+const isSame = (a: object, b: object = {}): boolean => {
+  const [left, right] = [Object.values(a), Object.values(b)];
+  return left.length === right.length && left.every((value, i) => value === right[i]);
+};
+
 const NOWHERE: Rect = { x: 0, z: 0, width: 0, depth: 0 };
 
 /** A box, given by its corner with the smallest coordinates and its size. */
@@ -157,6 +163,8 @@ export class CityLayout {
   readonly vacant = new Map<number, Vacant>();
   /** The streets between the parts of a folder, by folder. */
   readonly streets = new Map<number, readonly Street[]>();
+  /** Counts how often free ground or streets have changed, so that whoever draws them knows when to do it again. */
+  groundChanges = 0;
   /** How wide the city is. Without the strip of the center, it is about as deep. */
   side = 0;
   /** How far the files reach behind the center and in front of it. */
@@ -270,8 +278,8 @@ export class CityLayout {
     for (const dir of regrouped) {
       if (dir !== GROUND && this.isDir[dir] !== 1) {
         this.childLists.delete(dir);
-        this.vacant.delete(dir);
-        this.streets.delete(dir);
+        this.free(dir, null);
+        this.pave(dir, []);
         this.stale.delete(dir);
         continue;
       }
@@ -392,10 +400,25 @@ export class CityLayout {
   }
 
   private pave(dir: number, streets: readonly Street[]): void {
+    const old = this.streets.get(dir) ?? [];
+    if (streets.length !== old.length || streets.some((street, i) => !isSame(street, old[i]))) {
+      this.groundChanges += 1;
+    }
     if (streets.length > 0) {
       this.streets.set(dir, streets);
     } else {
       this.streets.delete(dir);
+    }
+  }
+
+  private free(dir: number, vacant: Vacant | null): void {
+    if (!isSame(vacant ?? {}, this.vacant.get(dir) ?? {})) {
+      this.groundChanges += 1;
+    }
+    if (vacant === null) {
+      this.vacant.delete(dir);
+    } else {
+      this.vacant.set(dir, vacant);
     }
   }
 
@@ -418,7 +441,7 @@ export class CityLayout {
       weights.push(roomFor(this.entries[rows[i] ?? 0] ?? 0));
     }
     if (fileCount === 0) {
-      this.vacant.delete(dir);
+      this.free(dir, null);
     }
     if (weights.length === 0) {
       return [];
@@ -442,7 +465,7 @@ export class CityLayout {
         up * Math.ceil(capacity / up) <= down * Math.ceil(capacity / down) ? up : down;
       const cellWidth = rect.width / columns;
       const cellDepth = rect.depth / Math.ceil(capacity / columns);
-      this.vacant.set(dir, {
+      this.free(dir, {
         x: rect.x,
         z: rect.z,
         base: floor,
