@@ -74,7 +74,10 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       drivers and firmware updates are in its info panel.
     - Open: a red "on air" sign over the entrance while a program has the camera or a microphone open.
   - Storage
-    - Remove the subway station and the cars in the yard. Open: a completely new design for the disks.
+    - Remove the subway station and the cars in the yard.
+    - Each disk becomes a roundhouse, and it should look nice: ten stalls in a circle around a turntable, with a gap for
+      one incoming track. A locomotive in a stall stands for each 10% that is full. The turntable turns while the disk
+      is read or written, faster with more data. Partitions, encryption and compressed memory are in the info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
