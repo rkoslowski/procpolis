@@ -551,7 +551,7 @@ const LARGE: Readonly<Partial<Record<FactUnit, number>>> = {
   [FactUnit.Hertz]: 3e9,
 };
 
-function weatherStation(desk: Desk): Quarter {
+function tvTower(desk: Desk): Quarter {
   const { store } = desk;
   const thermometers: Building[] = [];
   const meters: Building[] = [];
@@ -571,6 +571,7 @@ function weatherStation(desk: Desk): Quarter {
           id: `sensors/${item}`,
           name: item,
           height: 0.05 + 0.95 * clamp(value / 100),
+          level: clamp(value / 100),
           // Room temperature is cold, the limit is hot.
           shade: clamp((value - 20) / (limit - 20)),
           summary: `${value.toFixed(0)} °C`,
@@ -586,6 +587,7 @@ function weatherStation(desk: Desk): Quarter {
         id: `sensors/${item}`,
         name: item,
         height: 0.05 + 0.5 * share,
+        level: share,
         shade: unit === FactUnit.Rpm ? share : 'info',
         summary: formatFact(main, null),
         about: unit === FactUnit.Rpm ? 'A fan.' : 'A meter for electricity.',
@@ -613,11 +615,16 @@ function weatherStation(desk: Desk): Quarter {
     });
   });
   return {
-    name: 'Weather station',
+    name: 'TV Tower',
     about: 'Temperatures, fans and power.',
     summary: Number.isFinite(hottest) ? `up to ${hottest.toFixed(0)} °C` : '',
     sections: [
-      { name: 'Thermometers', buildings: thermometers },
+      {
+        name: 'Thermometers',
+        about:
+          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot.',
+        buildings: thermometers,
+      },
       { name: 'Meters', buildings: meters },
       { name: 'Power', buildings: supplies },
     ],
@@ -1000,7 +1007,7 @@ export function planQuarters(
     bellTower,
     (d: Desk) => reichstag(d, crowd, refusals, processes),
     gasometer,
-    weatherStation,
+    tvTower,
     shipyard,
     guestHouse,
     (d: Desk) => cityGates(d, { sockets, processes }),

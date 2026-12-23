@@ -294,10 +294,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | CPU frequency and idle states | M2 ride | Look | yes | Power station |
 | CPU caches | R4 | Detail | yes | On the processors: sizes, and which others share them |
 | Hardware counters | Out |  |  | Needs `CAP_PERFMON` while running; abstract (ADR 0028) |
-| Temperatures and fans | M2 ride | Place | yes | Weather station. Haze and lighting come with the visual pass (M6) |
-| Power and battery | M2 ride | Place | yes | Weather station |
+| Temperatures and fans | M2 ride | Place | yes | TV Tower. Haze and lighting come with the visual pass (M6) |
+| Power and battery | M2 ride | Place | yes | TV Tower |
 | Energy use | R4 | Look | yes | Watts of the whole chip and of its cores, in the control room of the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
-| GPU | R4 | Place | yes | A tower per GPU in the power station (`/sys/class/drm/cardN`): filled as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users stand on the tower when there is one GPU. Temperature and power are in the weather station (hwmon) |
+| GPU | R4 | Place | yes | A cinema per GPU at the power station (`/sys/class/drm/cardN`): lit as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users are listed there when there is one GPU. Temperature and power are at the TV Tower (hwmon) |
 | PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
 | USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
 | Hotplug events | R4 | Look | yes | Devices appear and vanish within a second in the workshop and the storage quarter: a new one lights up, a removed one stays for ten minutes as a flat, gray plate. udev announces them over netlink once it has named them (`sd_device_monitor`, no right needed); the sensor then reads the devices again and compares (group "hotplug") |
@@ -354,7 +354,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 1 | The style and how it is built (ADR 0033) | Done |
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
-| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema and Gasometer done |
+| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema, Gasometer and TV Tower done |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Decided 2026-12-23 |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
 

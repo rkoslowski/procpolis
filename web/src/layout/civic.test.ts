@@ -239,6 +239,8 @@ describe('planQuarters', () => {
 
   it('colors temperatures by the limit of the device', () => {
     expect(find(storeWith(...SYSTEM), 'sensors/cpu').shade).toBeCloseTo(0.5); // 60 of 20 to 100 °C
+    expect(find(storeWith(...SYSTEM), 'sensors/cpu').level).toBeCloseTo(0.6);
+    expect(find(storeWith(...SYSTEM), 'sensors/fan').level).toBeCloseTo(0.5);
   });
 
   it('marks what weakens the kernel', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
+import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
 import { CityLayout } from './layout/treemap';
 import { City } from './scene/city';
@@ -18,7 +19,8 @@ import { columns, dir, facts, file, type Item } from './store/testing';
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
-// processors (&threads=16) and graphics cards (&gpus=1), and view=memory its memory. &calm leaves out the problems.
+// processors (&threads=16) and graphics cards (&gpus=1), view=memory its memory, and view=tower its
+// temperatures. &calm leaves out the problems.
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
@@ -65,6 +67,13 @@ function everyKind(): FsStore {
 }
 
 const GIB = 2 ** 30;
+const sensor = (item: string, key: string, value: number, unit: FactUnit) => ({
+  item,
+  key,
+  value,
+  unit,
+  counter: false,
+});
 /** A kernel with something of everything to see. `calm` leaves out the problems. */
 function madeUpKernel(calm: boolean): FactStore {
   const bad = <T>(problem: T, fine: T): T => (calm ? fine : problem);
@@ -195,6 +204,28 @@ function madeUpKernel(calm: boolean): FactStore {
       '/dev/zram0': { size: 8 * GIB, used: bad(5.5, 0) * GIB },
       ...(calm ? {} : { '/dev/sda3': { size: 16 * GIB, used: 7 * GIB } }),
     }),
+    {
+      ...facts('sensors', {}),
+      facts: [
+        ...[bad(93, 41), 38, 44, 46, 61, 35, 52, 30, 47, 43, 39, 58, 45].flatMap((value, i) => [
+          sensor(`part ${String(i)}`, 'temperature', value, FactUnit.Celsius),
+          ...(i % 3 === 0 ? [sensor(`part ${String(i)}`, 'critical', 95, FactUnit.Celsius)] : []),
+        ]),
+        ...[bad(4800, 0), bad(2100, 0), 0].map((value, i) =>
+          sensor(`fan ${String(i)}`, 'speed', value, FactUnit.Rpm),
+        ),
+        ...[16, 5, 1.3, 0].map((value, i) =>
+          sensor(`voltage ${String(i)}`, 'voltage', value, FactUnit.Volts),
+        ),
+        sensor('chip', 'power', bad(54, 7), FactUnit.Watts),
+      ],
+    },
+    facts('power', {
+      AC: { online: bad(0, 1) },
+      BAT0: { charge: bad(14, 76), status: 'Discharging' },
+      BAT1: { charge: bad(55, 100), status: 'Discharging' },
+      'USB-C': { online: 0 },
+    }),
     facts('gpus', {
       ...items(Number(query.get('gpus') ?? 1), 'card', (i) => ({
         device: `0000:c${String(i)}:00.0`,
@@ -261,6 +292,7 @@ if (lens !== undefined) {
 const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string]>> = {
   reichstag: ['-0.14,0.13,-0.4', '0,0.02,-0.72'],
   power: ['-0.4,0.15,-0.36', '-0.54,0.02,-0.72'],
+  tower: ['0.42,0.3,-0.12', '0.57,0.11,-0.72'],
   memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
 };
 const landmark = LANDMARK_VIEWS[view];

@@ -247,11 +247,18 @@ export class City {
     if (box === null) {
       return;
     }
-    const distance = this.viewDistance(spot, box);
+    // A quarter with a landmark has to fit up to the top of its tallest tower.
+    const skyline = typeof spot === 'string' ? this.landmarks.skyline(spot) : 0;
+    const distance =
+      skyline > 0
+        ? Math.hypot(box.width, box.depth, skyline) /
+          2 /
+          Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2))
+        : this.viewDistance(spot, box);
     const toTarget = new THREE.Vector3(
       box.x + box.width / 2,
       // The towers in the quarters are so tall that their middle is what to look at.
-      box.base + (typeof spot === 'string' ? box.height / 2 : 0),
+      skyline > 0 ? skyline / 2 : box.base + (typeof spot === 'string' ? box.height / 2 : 0),
       box.z + box.depth / 2,
     );
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
@@ -566,8 +573,9 @@ export class City {
     this.daylight.resize(distance);
     this.controls.maxDistance = distance * 3;
     if (!this.cameraMoved) {
-      this.controls.target.set(0, 0, 0);
-      this.camera.position.set(0, distance * 0.95, distance * 0.8);
+      // From the front edge of the files to the top of the TV Tower behind them.
+      this.controls.target.set(0, 0, distance * -0.155);
+      this.camera.position.set(0, distance, distance * 1.02);
     }
   }
 

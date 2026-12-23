@@ -95,6 +95,17 @@ export class Landmarks {
     };
   }
 
+  /** The height of the tallest model of a quarter, or 0 for anything else, in the units of the scene. */
+  skyline(id: string): number {
+    const place = this.byId.get(id);
+    if (place?.section !== null) {
+      return 0;
+    }
+    return this.plan.pieces
+      .filter(({ quarter }) => quarter === place.quarter.name)
+      .reduce((top, { box }) => Math.max(top, (box.base + box.height) * this.group.scale.x), 0);
+  }
+
   pick({ origin, direction }: Ray): { id: string; distance: number } | null {
     const scale = this.group.scale.x;
     const scaled = { x: origin.x / scale, y: origin.y / scale, z: origin.z / scale };

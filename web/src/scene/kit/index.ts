@@ -13,6 +13,7 @@ import type { LandmarkBuild, Model } from './parts';
 import { LANDMARKS as POWER_STATION } from './power-station';
 import { LANDMARKS as REICHSTAG } from './reichstag';
 import { SILOS } from './silo';
+import { LANDMARKS as TV_TOWER } from './tv-tower';
 
 /** The models of each building, by stage. Folders have none: they are the ground. */
 const MODELS: Partial<Record<Building, readonly Model[]>> = {
@@ -31,6 +32,7 @@ const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...REICHSTAG,
   ...POWER_STATION,
   ...GASOMETER,
+  ...TV_TOWER,
 };
 
 export const hasModel = (building: Building): boolean => MODELS[building] !== undefined;

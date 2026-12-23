@@ -109,15 +109,17 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | --- | --- |
 | Interrupts, Softirqs | One bell per device; it swings as often as it rings, and softirqs are smaller bells |
 
-### Weather station and sky
+### TV Tower: temperatures and power
 
-**Berlin model:** the TV Tower, visible from everywhere. Its sphere glows with the temperature.
+**Berlin model:** the TV Tower, visible from everywhere, at about 60% of its real height so that it fits the view.
 
 | Row | Looks like |
 | --- | --- |
-| Temperatures and fans | Thermometers and fans that turn; across the city, heat haze and a warmer light when hot |
-| Power and battery | A battery building that empties; on mains power a cable to it |
-| (whole city) | Daylight or night, as you choose; load could make the city busier at night (more lit windows) |
+| Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. At the foot stands a thermometer per sensor: the height is the temperature, the color how close it is to its limit, and a red mark is that limit, where the driver tells |
+| Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with motion |
+| Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
+| Power and battery | A battery of ten slices, lit as far as it is charged, orange when nearly empty. A charger per socket, green and with a cable when plugged in |
+| (whole city) | Heat haze and a warmer light when hot, daylight or night as you choose: with step 6 |
 
 ### Reichstag: the kernel and its protections
 
