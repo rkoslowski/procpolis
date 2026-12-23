@@ -1,7 +1,7 @@
 # Building plan: the new center
 
 - Date: 2026-12-23
-- Status: Proposed. Nothing of it is built yet
+- Status: Accepted, in progress. Steps that are done have a ✓
 
 This plan builds everything that the review decided. The decisions themselves are in [todo.md](todo.md), and this plan doesn't
 repeat all of them. It says in which order they are built, what each step touches, and how to see that it works.
@@ -34,7 +34,7 @@ reaches the browser. The only change outside of `web/` is the setting for the us
 
 Everything else depends on these steps, so they come first. After them, the old landmarks stand in the new center.
 
-### Step 1: write the decision down
+### ✓ Step 1: write the decision down
 
 - New ADR 0035, "A center on the Spree, true to scale". It replaces parts of ADR 0033 (landmarks measured in sides of the city, "the
   layout does not change") and amends ADR 0029 (what a compound looks like) and ADR 0034 (runtimes lose their buildings, images

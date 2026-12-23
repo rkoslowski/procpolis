@@ -2,7 +2,8 @@
 
 - Date: 2026-12-23
 - Status: Accepted. Amends [ADR 0029](0029-compounds.md): what is installed appears, not only what runs.
-  Follows the rule of [ADR 0028](0028-fewer-stronger-rows.md)
+  Follows the rule of [ADR 0028](0028-fewer-stronger-rows.md).
+  Amended by [ADR 0035](0035-a-center-on-the-spree.md): runtimes have no building, images stand at the container terminal
 
 ## Context
 
