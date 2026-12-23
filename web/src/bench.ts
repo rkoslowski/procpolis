@@ -15,7 +15,18 @@ import { FsStore, GROUND } from './store/fs-store';
 import type { Mount } from './store/mounts';
 import { LENSES, LensView } from './store/lens';
 import { ProcessStore } from './store/processes';
-import { activity, columns, dir, facts, file, process, rights, type Item } from './store/testing';
+import { SocketKind, SocketStore } from './store/sockets';
+import {
+  activity,
+  columns,
+  dir,
+  facts,
+  file,
+  process,
+  rights,
+  socket,
+  type Item,
+} from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
@@ -148,6 +159,22 @@ function madeUpKernel(calm: boolean): FactStore {
         at,
       ),
     ];
+  };
+  const traffic = (reading: number) => {
+    const gate = (rate: number, state: string, kind: string) => ({
+      ...{ state, kind, errors: 0 },
+      ...{ received: reading * rate, sent: (reading * rate) / 9 },
+    });
+    return facts(
+      'interfaces',
+      {
+        wlan0: gate(bad(9e6, 900), 'up', 'Wi-Fi'),
+        lo: gate(4000, 'unknown', 'loopback'),
+        eth0: gate(0, 'down', 'wired'),
+        vpn0: gate(bad(2e5, 0), 'unknown', 'tun'),
+      },
+      BigInt(reading) * 1_000_000_000n,
+    );
   };
   const calls = (reading: number) =>
     Object.fromEntries(
@@ -284,6 +311,13 @@ function madeUpKernel(calm: boolean): FactStore {
       pcm1: { kind: 'microphone', name: 'Headset' },
     }),
     facts('firmware updates', bad({ 'Bench UEFI': { version: '1.1', update: '1.2' } }, {})),
+    facts('Wi-Fi', { wlan0: { network: 'bench', 'signal in dBm': bad(-68, -48) } }),
+    facts('routes', { 'main: default on wlan0': { interface: 'wlan0', gateway: '192.0.2.1' } }),
+    facts('neighbors', {
+      '192.0.2.1': { state: 'reachable', router: 'yes' },
+      ...items(4, '192.0.2.1', (i) => ({ state: i === 2 ? 'failed' : 'stale' })),
+    }),
+    facts('firewall', { home: { default: 'yes', interfaces: 'wlan0', ports: '1025-65535/tcp' } }),
     facts('containers', {
       a1: { kind: 'distrobox', name: 'dev', image: 'fedora', 'own namespaces': 'mnt', user: 1000 },
       b2: { kind: 'container', name: 'web', image: 'nginx', 'own namespaces': 'mnt', user: 1000 },
@@ -316,12 +350,14 @@ function madeUpKernel(calm: boolean): FactStore {
       items(3, 'entry ', (i) => ({ title: `Bench 44.${String(i)}` })),
     ),
     facts('system calls', calls(0), 0n),
+    traffic(0),
     ...rings(0),
     ...work(0),
     paging(0),
   ]);
   store.apply([
     facts('system calls', calls(1), 1_000_000_000n),
+    traffic(1),
     ...rings(1),
     ...work(1),
     paging(1),
@@ -392,6 +428,43 @@ const MOUNTS = [
   };
 });
 
+/** Doors, connections, and local sockets with some programs at each. */
+function madeUpSockets(): SocketStore {
+  const store = new SocketStore();
+  const here = Uint8Array.of(127, 0, 0, 1);
+  store.apply(
+    [
+      ...Array.from({ length: 34 }, (_, i) =>
+        socket(1 + i, {
+          state: 10,
+          localPort: 1000 + i,
+          ...(i % 4 === 0 ? {} : { local: i % 4 === 1 ? Uint8Array.of(192, 0, 2, 7) : here }),
+        }),
+      ),
+      ...Array.from({ length: 40 }, (_, i) =>
+        socket(100 + i, {
+          state: i % 5 === 0 ? 8 : 1,
+          local: here,
+          localPort: 5000 + i,
+          remotePort: 443,
+          sent: 10 ** (i % 10),
+        }),
+      ),
+      ...Array.from({ length: 80 }, (_, i) =>
+        socket(200 + i, { kind: SocketKind.Unix, state: 10, path: `/run/socket${String(i)}` }),
+      ),
+      ...Array.from({ length: 300 }, (_, i) =>
+        socket(1000 + i, {
+          kind: SocketKind.Unix,
+          path: `/run/socket${String(Math.floor(Math.sqrt(i)) * 3)}`,
+        }),
+      ),
+    ],
+    null,
+  );
+  return store;
+}
+
 /** Who lives in the compounds: containers, apps, a virtual machine, and sandboxes. */
 function madeUpPeople(): ProcessStore {
   const homes = [
@@ -429,6 +502,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   storage: ['1.93,0.13,-0.34', '1.93,0.03,-0.68'],
   workshop: ['1.68,0.16,-0.33', '1.68,0.02,-0.7'],
   compounds: ['1.42,0.16,-0.33', '1.42,0.02,-0.7'],
+  gates: ['1.16,0.17,-0.32', '1.16,0.02,-0.72'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
@@ -462,7 +536,7 @@ if (landmark !== undefined) {
       crowd,
       madeUpPeople(),
       undefined,
-      undefined,
+      madeUpSockets(),
       denials.list(),
       MOUNTS,
     ),

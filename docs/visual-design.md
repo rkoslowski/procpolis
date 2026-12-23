@@ -167,12 +167,13 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| Interfaces, Interface traffic | Gates, as tall as their traffic; red with errors; the main gate is the biggest |
-| Wi-Fi | An antenna on its gate with signal bars |
-| Neighbors | Tents and carts outside the wall, in front of their gate |
-| TCP/UDP sockets, Listening attack surface, Exposure | Doors: open to every network = red door to the outside, only here = door to the inside |
-| Firewall | Toll houses next to the gates, one per zone |
-| Unix domain sockets, Wayland clients | Squares inside the wall where clients meet their server (display, message bus) |
+| Interfaces, Interface traffic | The Brandenburg Gate for the default route; it stands there even when there is none. For each other interface a piece of the Oberbaumbrücke over the river; side by side they are one bridge. Up to five passages or arches are lit, from blue to red with the traffic. Errors turn the Quadriga or the flag orange, and an interface that is down has a gray flag |
+| Wi-Fi | An antenna on its gate with up to four signal bars |
+| Neighbors | Tents outside, in front of the gate; the router is a cart with a mast. Red: it doesn't answer |
+| TCP/UDP sockets, Listening attack surface, Exposure | A doorway each. Open, in red light: anybody can come in. Closed: green when only this computer can use it, blue when it is on one address or the firewall keeps others out |
+| Connections | A van each on the street behind the gate, with a load as high as what it carried; gray when it is closing |
+| Firewall | A toll house in front of the gate for each zone. Its bar is up when it lets in nearly everything |
+| Unix domain sockets, Wayland clients | A market behind the gate, where clients meet their server (display, message bus): the more are connected, the larger the stall |
 | Connections, Anonymous pipes (motion) | Roads with moving lights: out through a gate for the network, between buildings for pipes and local sockets |
 
 ### Compounds: containers and sandboxes
