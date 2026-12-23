@@ -3,7 +3,11 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 
 import { Building, buildingOf } from '../layout/buildings';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
+import type { Figure } from '../layout/figures';
+import { METER } from '../layout/landmark';
+import { personSpot } from '../layout/people';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
+import { clearView } from '../layout/viewpoint';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
@@ -14,6 +18,7 @@ import { LENS_COLORS } from './heat';
 import { boxMaterial, FAR_WALLS, LIT_LEVEL, LIT_LEVELS, litShare, PAINTED } from './kit/material';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
+import { Figures, type HomeBox } from './figures';
 import { Lawns } from './lawns';
 import { Shine } from './shine';
 import { Models } from './models';
@@ -28,11 +33,16 @@ const LENS_OTHER = new THREE.Color(0x8d8f94);
 const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
+/** A meter among the files. The quarters have their own: they are far larger, to be seen from everywhere. */
+const FILE_METER = 0.5;
+/** How far the camera stays away from a figure, compared with how tall it is. */
+const FIGURE_VIEW = 11;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
 const MAX_UPDATE_RANGES = 2000;
 
 /**
- * Something to point at: a store row (a file or directory), or the id of a place in a quarter.
+ * Something to point at: a store row (a file or directory), the id of a place in a quarter, or a process
+ * (personSpot).
  */
 export type Spot = number | string;
 
@@ -74,6 +84,7 @@ export class City {
   private readonly material = boxMaterial();
   private readonly models = new Models();
   private readonly shine = new Shine();
+  private readonly figures = new Figures();
   private readonly lawns = new Lawns(this.openBox, this.material);
   private readonly daylight: Daylight;
   /** Which building each row has. */
@@ -132,7 +143,7 @@ export class City {
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
-    this.scene.add(this.models.group, this.lawns.group, this.shine.group);
+    this.scene.add(this.models.group, this.lawns.group, this.shine.group, this.figures.group);
     this.daylight.resize(this.extent);
     this.landmarks.group.scale.setScalar(this.extent); // facts can arrive before the first file
 
@@ -222,6 +233,16 @@ export class City {
     }
   }
 
+  /** Shows every process as a figure around its home, if the camera is close enough. */
+  showFigures(figures: readonly Figure[]): void {
+    this.figures.update(figures);
+  }
+
+  private readonly homeBox: HomeBox = (home) => {
+    const box = this.boxOf(home);
+    return box && { box, meter: typeof home === 'string' ? METER * this.extent : FILE_METER };
+  };
+
   /** Changes the time of day, from 0 to 24. */
   setHour(hour: number): void {
     this.daylight.setHour(hour);
@@ -238,9 +259,10 @@ export class City {
     this.landmarks.highlight(id, now, glow);
   }
 
-  /** Marks something, or nothing. */
-  select(spot: Spot | null): void {
+  /** Marks something, or nothing, and the figure of a process that lives there. */
+  select(spot: Spot | null, process: number | null = null): void {
     this.selected = spot;
+    this.figures.mark(process);
     this.placeMarker();
   }
 
@@ -269,6 +291,30 @@ export class City {
     return typeof spot === 'string' ? size * 5 + height * 2.5 : size * 15 + height * 2;
   }
 
+  /** Moves the camera to the figure of a process, to a side from which it can be seen. */
+  flyToFigure(process: number): boolean {
+    const box = this.figures.boxOf(process, this.homeBox);
+    if (box === null) {
+      return false;
+    }
+    const at = new THREE.Vector3(
+      box.x + box.width / 2,
+      box.base + box.height / 2,
+      box.z + box.depth / 2,
+    );
+    const distance = box.height * FIGURE_VIEW;
+    const { x, y, z } = clearView(
+      at,
+      this.camera.position.clone().sub(this.controls.target),
+      distance,
+      (ray, before) =>
+        (this.layout !== null && (pickRow(this.layout, ray)?.distance ?? Infinity) < before) ||
+        (this.landmarks.pick(ray)?.distance ?? Infinity) < before,
+    );
+    this.flyFrom(at, at.clone().addScaledVector(new THREE.Vector3(x, y, z), distance));
+    return true;
+  }
+
   /** Moves the camera to something. It keeps its direction of view. */
   flyTo(spot: Spot): void {
     const box = this.boxOf(spot);
@@ -290,6 +336,10 @@ export class City {
       box.z + box.depth / 2,
     );
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.flyFrom(toTarget, toTarget.clone().addScaledVector(direction, distance));
+  }
+
+  private flyFrom(toTarget: THREE.Vector3, toPosition: THREE.Vector3): void {
     this.cameraMoved = true;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.flight = {
@@ -297,7 +347,7 @@ export class City {
       fromTarget: this.controls.target.clone(),
       toTarget,
       fromPosition: this.camera.position.clone(),
-      toPosition: toTarget.clone().addScaledVector(direction, distance),
+      toPosition,
     };
   }
 
@@ -560,6 +610,10 @@ export class City {
     const file = pickRow(this.layout, ray);
     const place = this.landmarks.pick(ray);
     const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
+    const figure = this.figures.pick(ray);
+    if (figure !== null && figure.distance < nearest) {
+      return personSpot(figure.id);
+    }
     return place?.distance === nearest ? place.id : (file?.row ?? null);
   }
 
@@ -573,6 +627,7 @@ export class City {
       this.controls.update();
       this.camera.updateMatrixWorld();
       this.chooseModels(now);
+      this.figures.animate(now, this.camera, this.canvas.clientHeight, this.homeBox);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);

@@ -6,6 +6,7 @@ import { DenialStore } from './store/denials';
 import { SignalCause, SignalStore } from './store/signals';
 import { describeVictims, inspectFilesInUse, inspectSignals, inspectUsers } from './ui/events';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
+import { figuresOf } from './layout/figures';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { programOf, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
@@ -46,7 +47,14 @@ import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
 import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
-import { busiest, inspectProcess, libraryUsers, processName, relatives } from './ui/process';
+import {
+  busiest,
+  inspectProcess,
+  libraryUsers,
+  processName,
+  relatives,
+  summarize,
+} from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { StatusLine, Tooltip } from './ui/status';
 
@@ -218,7 +226,7 @@ function run(token: string, status: StatusLine): void {
       inspector.hide();
       return;
     }
-    city.select(whereIs(selected));
+    city.select(whereIs(selected), processOf(selected));
     inspector.show(found.title, found.facts);
     if (!nearby.busy) {
       nearby.show(found.nearby());
@@ -232,7 +240,10 @@ function run(token: string, status: StatusLine): void {
     const spot = whereIs(id);
     if (spot !== null) {
       select(id);
-      city.flyTo(spot);
+      const process = processOf(id);
+      if (process === null || !city.flyToFigure(process)) {
+        city.flyTo(spot);
+      }
     }
   };
   const nearby = new EntityList<Spot>(element('inspector-places', HTMLElement), goTo);
@@ -477,6 +488,7 @@ function run(token: string, status: StatusLine): void {
     }
     if (connected && now >= panelsDue) {
       updatePanels();
+      city.showFigures(figuresOf(processes, store, sockets, seconds()));
       clock.refresh();
       panelsDue = now + PANEL_INTERVAL_MS;
     }
@@ -490,9 +502,13 @@ function run(token: string, status: StatusLine): void {
     if (typeof spot === 'number') {
       text = describe(store, layout, spot);
     } else if (spot !== null) {
+      const process = processes.byId.get(processOf(spot) ?? 0);
       const place = findPlace(spot);
       const about = place === undefined ? null : describePlace(place);
       text = about === null ? null : `${about.name}  ${about.summary}\n${about.where}`;
+      if (process !== undefined) {
+        text = `${processName(process)}\n${summarize(process, processes)}`;
+      }
     }
     tooltip.show(text, event.clientX, event.clientY);
   });

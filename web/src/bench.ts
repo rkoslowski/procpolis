@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
 import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
+import type { Figure } from './layout/figures';
 import { CityLayout } from './layout/treemap';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
@@ -37,6 +38,7 @@ import {
 
 const query = new URLSearchParams(location.search);
 const wanted = Number(query.get('files') ?? 300_000);
+// view=people stands in front of a program that runs many times.
 const view = query.get('view') ?? 'overview';
 
 const element = (id: string): HTMLElement => {
@@ -570,6 +572,24 @@ city.setHour(Number(query.get('hour') ?? 15));
     }
   }
   city.showPeople(people);
+  // One of each kind of figure at every program that runs, for view=people.
+  const figures = [...people].flatMap(([home, count]) =>
+    Array.from({ length: count }, (_, i): Figure => {
+      const speed = [0, 0.6, 1.4, 3.2, 0, 0, 0][i % 7] ?? 0;
+      return {
+        id: home * 50 + i,
+        home,
+        speed,
+        pose: speed > 0 ? 'walks' : i % 7 === 5 ? 'stands' : 'sits',
+        size: 0.8 + 0.1 * (i % 8),
+        isStuck: i % 7 === 5,
+        isGhost: i % 7 === 6,
+        carries: i % 5 === 2,
+        talks: i % 6 === 3,
+      };
+    }),
+  );
+  city.showFigures(figures);
 }
 
 const MOUNTS = [
@@ -739,6 +759,16 @@ if (landmark !== undefined) {
   const z = (layout.z[best] ?? 0) + 6;
   const base = layout.base[best] ?? 0;
   city.lookFrom(new THREE.Vector3(x - 9, base + 8, z + 19), new THREE.Vector3(x + 1, base + 4, z));
+} else if (view === 'people') {
+  // The front of a program with a crowd.
+  let row = 1;
+  while (!(buildingOf(store, row) === Building.Program && row % 4 === 0 && row % 7 > 4)) {
+    row += 1;
+  }
+  const x = (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2;
+  const z = (layout.z[row] ?? 0) + (layout.depth[row] ?? 0);
+  const base = layout.base[row] ?? 0;
+  city.lookFrom(new THREE.Vector3(x + 5, base + 4, z + 8), new THREE.Vector3(x, base + 0.6, z));
 } else if (view === 'district') {
   // The folder with about 150 files that is nearest to the middle.
   let best = GROUND;
