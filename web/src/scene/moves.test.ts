@@ -6,7 +6,7 @@ import { poseOf, Runners } from './moves';
 
 const piece = (move?: Move, place = 'a'): Piece => ({
   quarter: 'Test',
-  model: 'bell',
+  model: 'steam',
   box: { x: 10, z: 20, width: 2, depth: 2, base: 5, height: 4 },
   place,
   ...(move && { move }),
@@ -34,6 +34,14 @@ describe('poseOf', () => {
     expect(at(wheel, 0.25, 0.5, 1, 0.5)).toEqual([13, 7, 21]); // clockwise
     expect(at(bell, 0, 0.5, 0, 0.5)[0]).toBeCloseTo(12.18, 2);
     expect(at(bell, 0.5, 0.5, 0, 0.5)[0]).toBeCloseTo(9.82, 2);
+  });
+
+  it('turns a turntable around its middle, and keeps its height', () => {
+    const table = piece({ kind: 'turn', pace: 1 });
+    for (const phase of [0, 0.25, 0.8]) {
+      expect(at(table, phase, 0.5, 1, 0.5)).toEqual([11, 9, 21]);
+    }
+    expect(at(table, 0.5, 0, 0, 0.5)).toEqual([12, 5, 21]);
   });
 
   it('drives to and fro, flows to the back, and rises', () => {

@@ -5,7 +5,7 @@ import { clamp, type Building, type Quarter } from './quarter';
 import type { Rect } from './treemap';
 
 // The TV Tower (ADR 0033, docs/visual-design.md): its sphere shines in the color of the sensor that is closest to
-// its limit, so it can be seen from everywhere. At its foot stand the thermometers, fans, meters and batteries.
+// its limit, so it can be seen from everywhere. At its foot stand the thermometers, fans and meters.
 // This says where each thing stands and which model it has; scene/kit/tv-tower.ts builds the models. In meters, see
 // landmark.ts. Pure TypeScript, no DOM and no Three.js.
 
@@ -24,18 +24,11 @@ export const MODELS = {
   breeze: [10, 10, 0.5],
   cabinet: [5, 6, 3],
   cabinetBar: [1.2, 3.4, 0.2],
-  battery: [12, 16, 12],
-  batteryCell: [10, 1, 10],
-  charger: [3, 6, 2.4],
-  chargerLight: [1.4, 2.4, 0.2],
-  cable: [1, 0.8, 10],
   tvShed: [6, 4, 6],
 } as const satisfies Record<string, Size>;
 
 /** Where the scale of a thermometer begins. It ends at 100 °C. */
 export const SCALE = 3.8;
-/** Slices of a battery. */
-export const CELLS = 10;
 /** Where the bands of windows of the sphere begin. */
 export const SPHERE = { y: 131, radius: 12, glow: 125 } as const;
 
@@ -43,11 +36,6 @@ const X: Span = [-47, 47];
 const TOWER_Z = -132;
 const THERMOMETERS_Z: Span = [-97, -53];
 const METERS_Z: Span = [-50, -29];
-const POWER_Z: Span = [-25, -3];
-const BATTERIES_X: Span = [-47, -9];
-const CHARGERS_X: Span = [-5, 47];
-/** The line that all chargers feed. */
-const LINE_Z = -21.5;
 
 /** Rounds per second of the fastest fan. Real ones turn sixty times as fast, too fast to see. */
 const MOST_TURNS = 1.5;
@@ -125,44 +113,6 @@ export function placeTvTower(quarter: Quarter, ground: Rect): CivicPlan {
         tint: 'light',
         lit: true,
       });
-    }
-  });
-
-  // --- batteries, and the chargers that feed them ---
-  const power = open('Power', X, POWER_Z);
-  const batteries = power.buildings.filter(({ level }) => level !== null);
-  const stands = cells(batteries.length, BATTERIES_X, POWER_Z);
-  const scale = room(stands, MODELS.battery[0]) / MODELS.battery[0];
-  batteries.forEach((building, i) => {
-    const [x, z] = stands[i] ?? [0, 0];
-    const [wide, tall] = MODELS.battery;
-    power.place(building, around(x, z, wide * scale, [0, tall * scale]));
-    put('battery', building, [x, 0, z], { size: scale });
-    const charged = Math.ceil(clamp(building.level ?? 0) * CELLS);
-    for (let k = 0; k < charged; k++) {
-      put('batteryCell', building, [x, (1.6 + k * 1.2) * scale, z], {
-        size: scale,
-        tint: building.shade,
-        lit: true,
-      });
-    }
-  });
-  const chargers = power.buildings.filter(({ level }) => level === null);
-  const apart = (CHARGERS_X[1] - CHARGERS_X[0]) / Math.max(1, chargers.length);
-  const post = Math.min(1.4, (apart * 0.8) / MODELS.charger[0]);
-  chargers.forEach((building, i) => {
-    const x = CHARGERS_X[0] + (i + 0.5) * apart;
-    const [wide, tall, deep] = MODELS.charger;
-    const z = LINE_Z + MODELS.cable[2] + (deep / 2) * post;
-    power.place(building, around(x, z, wide * post, [0, tall * post], deep * post));
-    put('charger', building, [x, 0, z], { size: post });
-    if (building.shade === 'good') {
-      put('chargerLight', building, [x, 2.8 * post, z + (deep / 2) * post], {
-        size: post,
-        tint: 'good',
-        lit: true,
-      });
-      put('cable', building, [x, 0, LINE_Z + MODELS.cable[2] / 2], { tint: 'good', lit: true });
     }
   });
 

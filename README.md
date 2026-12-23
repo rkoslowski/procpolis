@@ -17,9 +17,9 @@ known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
-Behind the files stands the rest of the system, as landmarks of Berlin: the power station (processors) with a cinema (graphics
-card), the Carillon (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
-stronger), the Gasometer (memory), the TV Tower (temperatures, fans, battery), the Westhafen (system images), the Tacheles (programs
+Behind the files stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
+(graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
+stronger), the Gasometer (memory), the TV Tower (temperatures, fans), the Westhafen (system images), the Tacheles (programs
 from elsewhere), the Brandenburg Gate (the network), the Hackesche Höfe (containers and sandboxes), the old railway works (devices), a
 station of the U-Bahn (disks), Potsdamer Platz with a village of shipping containers (installed Flatpak apps and container images, as
 high as the disk space they use) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten

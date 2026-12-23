@@ -107,8 +107,8 @@ const LARGE_WATTS = 65;
 
 const GPUS = 'gpus';
 
-/** The GPUs: a cinema each, lit as far as it is busy, where the driver tells (amdgpu). */
-function cinemas(desk: Desk, processes: ProcessStore): Building[] {
+/** The GPUs: a solar field each, lit as far as it is busy, where the driver tells (amdgpu). */
+function solarFields(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const cards = store.items(GPUS);
   // shortcut: a process's GPU use is summed over all GPUs, so users are shown only when there is
@@ -131,7 +131,7 @@ function cinemas(desk: Desk, processes: ProcessStore): Building[] {
     const summary = asleep
       ? 'asleep'
       : [
-          share === null ? '' : `${percent(share)} busy`,
+          share === null ? (device === null ? '' : 'load unknown') : `${percent(share)} busy`,
           clock === null ? '' : `${(clock / 1e9).toFixed(1)} GHz`,
           memory === null || used === null ? '' : `${formatSize(used)} of ${formatSize(memory)}`,
           displays === null ? '' : `drives ${displays}`,
@@ -147,22 +147,48 @@ function cinemas(desk: Desk, processes: ProcessStore): Building[] {
       summary,
       about: [
         device === null
-          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it is not a cinema, only a screen in the open.`
+          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it has no solar field of its own.`
           : 'A GPU: it draws the screen and runs work that programs hand it. Its PCI device is in the workshop.',
         asleep
           ? 'It sleeps to save power, and wakes when a program needs it. The collector does not wake it to ask.'
           : share === null
-            ? ''
-            : 'The front of the cinema is lit as far as it is busy.',
+            ? device === null
+              ? ''
+              : 'Its driver doesn’t say how busy it is, so the panels stay dark.'
+            : 'The busier it is, the more of the solar panels shine.',
         memory === null
           ? ''
-          : 'The posters next to it show how much of its memory is in use. That memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
+          : 'Its own memory (VRAM) is listed below; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
         users.length > 0 && device !== null ? 'The programs below hold memory on it.' : '',
       ]
         .filter((part) => part !== '')
         .join(' '),
       facts: desk.take(GPUS, card),
       people: device === null ? [] : users,
+    });
+  });
+}
+
+/** Batteries and chargers. */
+function supplies(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items('power').map((item) => {
+    const charge = store.number('power', item, 'charge');
+    const isOn = desk.number('power', item, 'online') > 0;
+    return building({
+      id: `power/${item}`,
+      name: item,
+      height: charge === null ? 0.3 : 0.7,
+      level: charge === null ? null : clamp(charge / 100),
+      shade: charge === null ? (isOn ? 'good' : 'quiet') : charge > 20 ? 'good' : 'weak',
+      summary:
+        charge === null
+          ? isOn
+            ? 'plugged in'
+            : 'not plugged in'
+          : `${charge.toFixed(0)}%, ${(store.text('power', item, 'status') ?? '').toLowerCase()}`,
+      about: charge === null ? 'A socket for power.' : 'A battery, filled as far as it is charged.',
+      facts: desk.take('power', item),
     });
   });
 }
@@ -201,22 +227,22 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The turbine on the roof turns with the clock rate, and stands while there is nothing to do. The programs below ran here last.',
+        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The turbine that lies on the roof turns with the clock rate, and stands while there is nothing to do. The programs below ran here last.',
       facts,
       people: lastOn.get(item) ?? [],
     });
   });
   const queues = store.items('run queues').map((item) => {
     // Little's law: seconds waited per second, summed over all who wait, is how many wait.
-    const waiting = store.rate('run queues', item, 'waited for it');
+    const waits = store.rate('run queues', item, 'waited for it');
     return building({
       id: `run queues/${item}`,
       name: `Queue for ${item}`,
-      height: 0.03 + 0.97 * logarithmic(waiting ?? 0, 32),
-      shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
-      summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
+      height: 0.03 + 0.97 * logarithmic(waits ?? 0, 32),
+      shade: waits === null || waits < 0.01 ? 'quiet' : clamp(waits / 2),
+      summary: waits === null ? '…' : `${waits.toFixed(2)} waiting on average`,
       about:
-        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The more wait, the more coal wagons stand here. The time they wait is counted for each of them, so it can be more than 100%.',
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
       facts: desk.take('run queues', item),
     });
   });
@@ -240,59 +266,74 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     ...desk.take('cpu', ''),
     ...desk.take('processors', ''),
   ];
-  const loadTower = building({
+  const loadNow = building({
     id: 'load/',
     name: 'Load',
     height: 0.05 + 0.95 * clamp(load / Math.max(1, 2 * threads.length)),
     shade: clamp(load / Math.max(1, threads.length)),
     summary: load.toFixed(2),
     about:
-      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. The three bars are the last minute, the last 5 and the last 15; one that is full and red means more than there are processors.',
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. There is one number for the last minute, one for the last 5 and one for the last 15.',
     facts: loadFacts,
   });
-  const control = [
-    ...(loadFacts.length > 0 ? [loadTower] : []),
-    ...meters,
-    ...store.items('pressure').map((item) => {
-      // While an interrupt is handled, nothing else runs, so for them there is only "full".
-      const waited =
-        store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
-      const share = waited / 100;
-      return building({
-        id: `pressure/${item}`,
-        name: WAITING.get(item) ?? item,
-        height: 0.5,
-        level: clamp(share),
-        shade: clamp(share * 2),
-        summary: `${(share * 100).toFixed(1)}% of the time`,
-        about:
-          'The share of time in which at least one program had to wait (some), or all of them at once (full).',
-        facts: desk.take('pressure', item),
-      });
-    }),
-  ];
+  const waiting = store.items('pressure').map((item) => {
+    // While an interrupt is handled, nothing else runs, so for them there is only "full".
+    const waited =
+      store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
+    const share = waited / 100;
+    return building({
+      id: `pressure/${item}`,
+      name: WAITING.get(item) ?? item,
+      height: 0.5,
+      level: clamp(share),
+      shade: clamp(share * 2),
+      summary: `${(share * 100).toFixed(1)}% of the time`,
+      about:
+        'The share of time in which at least one program had to wait (some), or all of them at once (full).',
+      facts: desk.take('pressure', item),
+    });
+  });
   return {
     name: 'Power station',
-    about: 'The processors.',
+    about:
+      'The processors, and the power they draw. In front of the plant: the substation for the watts, the battery, and a solar field for the graphics card.',
     summary: all === null ? `${String(threads.length)} processors` : `${percent(all)} busy`,
     sections: [
       { name: 'Processors', buildings: processors },
+      {
+        name: 'Substation',
+        about:
+          'The power that the processors draw. The transformers and the power lines shine from blue to red, the more watts it is.',
+        buildings: meters,
+      },
+      {
+        name: 'Battery',
+        about:
+          'One container per 10% of charge. Orange: nearly empty. The post beside them is lit when the computer is plugged in.',
+        buildings: supplies(desk),
+      },
+      { name: 'Solar field', buildings: solarFields(desk, processes) },
+      { name: 'Load', buildings: loadFacts.length > 0 ? [loadNow] : [] },
+      { name: 'Waiting', buildings: waiting },
       { name: 'Queues', buildings: queues },
-      { name: 'Cinema', buildings: cinemas(desk, processes) },
-      { name: 'Control room', buildings: control },
     ],
   };
 }
 
-function bellTower(desk: Desk): Quarter {
+/** What follows the name of a device when it has a line for each of its queues, such as "nvme0q3". */
+const LINE_OF_MANY = /(?:[-_:.](?:card|config|input|output|queue|req|rx|tx|txrx)?|q)[-_:.]?\d+$/i;
+
+function fireStation(desk: Desk): Quarter {
   const { store } = desk;
-  const bell = (group: string, item: string, name: string, about: string): Building => {
+  const often = (rate: number | null): Shade =>
+    (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e5) : 'quiet';
+  const source = (group: string, item: string, name: string, about: string): Building => {
     const rate = store.rate(group, item, 'count');
     return building({
       id: `${group}/${item}`,
       name,
       height: 0.05 + 0.95 * logarithmic(rate ?? 0, 1e5),
-      shade: (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e5) : 'quiet',
+      shade: often(rate),
       summary: perSecond(rate),
       about,
       facts: desk.take(group, item),
@@ -303,34 +344,57 @@ function bellTower(desk: Desk): Quarter {
     .filter((item) => desk.number('interrupts', item, 'count') > 0);
   const isDevice = (item: string): boolean => /^\d+$/.test(item);
   const name = (item: string): string => store.text('interrupts', item, 'device') ?? item;
+  // A device can have a line for each processor. They are one gate, or an SSD would need the whole station.
+  const devices = new Map<string, string[]>();
+  for (const line of lines.filter(isDevice)) {
+    const device = name(line).replace(LINE_OF_MANY, '') || name(line);
+    devices.set(device, [...(devices.get(device) ?? []), line]);
+  }
   return {
-    name: 'Bell tower',
-    about: 'Interrupts: somebody calls a processor away from its work.',
+    name: 'Fire station',
+    about:
+      'Interrupts: a device calls, and a processor drops its work to answer. The lamp above a gate flashes while its device calls, the more often the faster.',
     summary: perSecond(store.rate('cpu', '', 'interrupts')),
     sections: [
       {
         name: 'Devices',
-        buildings: lines
-          .filter(isDevice)
-          .map((item) =>
-            bell(
-              'interrupts',
-              item,
-              name(item),
-              'A device that rings when it has something to say: a key was pressed, data has arrived.',
+        about:
+          'One gate for each device that called since the start. The lamp flashes while it calls; the more often, the faster and the redder.',
+        buildings: [...devices].map(([device, own]) => {
+          const rates = own.map((line) => store.rate('interrupts', line, 'count'));
+          const rate = rates.includes(null)
+            ? null
+            : rates.reduce<number>((sum, one) => sum + (one ?? 0), 0);
+          return building({
+            id: `interrupts/${device}`,
+            name: device,
+            height: 0.05 + 0.95 * logarithmic(rate ?? 0, 1e5),
+            shade: often(rate),
+            summary: perSecond(rate),
+            about: `A device that calls when it has something to say: a key was pressed, data has arrived.${
+              own.length > 1
+                ? ` It has ${String(own.length)} lines, so that several processors can answer.`
+                : ''
+            }`,
+            // The lines are items of their own, so their number has to be in the text.
+            facts: own.flatMap((line) =>
+              desk
+                .take('interrupts', line)
+                .map((fact) => (own.length > 1 ? { ...fact, key: `${line} ${fact.key}` } : fact)),
             ),
-          ),
+          });
+        }),
       },
       {
         name: 'Processors',
         buildings: lines
           .filter((item) => !isDevice(item))
           .map((item) =>
-            bell(
+            source(
               'interrupts',
               item,
               name(item),
-              'Processors ring each other, and their clocks ring them.',
+              'Processors call each other, and their clocks call them.',
             ),
           ),
       },
@@ -339,11 +403,11 @@ function bellTower(desk: Desk): Quarter {
         buildings: store
           .items('softirqs')
           .map((item) =>
-            bell(
+            source(
               'softirqs',
               item,
               item,
-              'Softirqs: work that an interrupt leaves for later, so that the bell can ring again soon.',
+              'Softirqs: work that an interrupt leaves for later, so that the next call can come through soon.',
             ),
           ),
       },
@@ -599,28 +663,9 @@ function tvTower(desk: Desk): Quarter {
       }),
     );
   }
-  const supplies = store.items('power').map((item) => {
-    const charge = store.number('power', item, 'charge');
-    const isOn = desk.number('power', item, 'online') > 0;
-    return building({
-      id: `power/${item}`,
-      name: item,
-      height: charge === null ? 0.3 : 0.7,
-      level: charge === null ? null : clamp(charge / 100),
-      shade: charge === null ? (isOn ? 'good' : 'quiet') : charge > 20 ? 'good' : 'weak',
-      summary:
-        charge === null
-          ? isOn
-            ? 'plugged in'
-            : 'not plugged in'
-          : `${charge.toFixed(0)}%, ${(store.text('power', item, 'status') ?? '').toLowerCase()}`,
-      about: charge === null ? 'A socket for power.' : 'A battery, filled as far as it is charged.',
-      facts: desk.take('power', item),
-    });
-  });
   return {
     name: 'TV Tower',
-    about: 'Temperatures, fans and power.',
+    about: 'Temperatures and fans.',
     summary: Number.isFinite(hottest) ? `up to ${hottest.toFixed(0)} °C` : '',
     sections: [
       {
@@ -630,7 +675,6 @@ function tvTower(desk: Desk): Quarter {
         buildings: thermometers,
       },
       { name: 'Meters', buildings: meters },
-      { name: 'Power', buildings: supplies },
     ],
   };
 }
@@ -1008,7 +1052,7 @@ export function planQuarters(
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
     (d: Desk) => powerStation(d, processes),
-    bellTower,
+    fireStation,
     (d: Desk) => reichstag(d, crowd, refusals, processes),
     gasometer,
     tvTower,

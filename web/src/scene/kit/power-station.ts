@@ -1,30 +1,23 @@
 import { PLINTH } from '../../layout/landmark';
-import { FOYER, HALL, MODELS, POSTERS } from '../../layout/power-station';
-import {
-  frame,
-  paint,
-  Surface,
-  type Builder,
-  type P2,
-  type P3,
-  type Paint,
-  type Random,
-} from './builder';
-import { tree } from './park';
+import { HALL, MODELS } from '../../layout/power-station';
+import { frame, paint, Surface, type Builder, type P2, type P3 } from './builder';
 import {
   ball,
-  blades,
+  disk,
+  flatBlades,
+  LAMP,
   ledge,
   P,
   ring,
+  slab,
   storeys,
   wallsOf,
   type Grid,
   type LandmarkBuild,
 } from './parts';
 
-// The power station with its cooling towers, and the cinema in front of it, in the style of Kino International in
-// the Karl-Marx-Allee. Which model means what is decided in layout/power-station.ts, which also has their sizes.
+// The power station with its cooling towers, and what lies in front of it: a substation, a battery and a field of solar
+// panels. Which model means what is decided in layout/power-station.ts, which also has their sizes.
 // In meters: x from the middle, the front at z = 0.
 
 const concrete = paint(Surface.Plaster, '#cbc7bc');
@@ -136,28 +129,54 @@ function coolingTower(b: Builder): void {
   }
 }
 
-/** The open casing of a turbine, on the roof of its hall so that it can be seen. */
+/** The casing of a turbine. It lies flat on the roof of its hall, open at the top so that one can see it turn. */
 function turbine(b: Builder): void {
-  const mid: P2 = [0, 3.5];
-  const n = b.detailed ? 28 : 12;
-  const at = (r: number, k: number, z: number): P3 => {
-    const a = (2 * Math.PI * k) / n;
-    return [Math.cos(a) * r, mid[1] + Math.sin(a) * r, z];
+  const at: P2 = [0, -4];
+  const turn = (profile: readonly P2[], m = green): void => {
+    b.lathe(at, profile, 36, m, 0, 14);
   };
-  for (let k = 0; k < n; k++) {
-    b.quad([at(3.1, k, -0.2), at(3.1, k, -2.2), at(3.1, k + 1, -2.2), at(3.1, k + 1, -0.2)], green);
-    b.quad([at(2.8, k + 1, -0.2), at(2.8, k + 1, -2), at(2.8, k, -2), at(2.8, k, -0.2)], steel);
+  turn([
+    [3.95, 0],
+    [3.95, 1.5],
+    [3.75, 1.9],
+    [3.5, 1.9],
+  ]);
+  // From inside, downward.
+  turn(
+    [
+      [3.5, 1.9],
+      [3.4, 0.4],
+      [0, 0.35],
+    ],
+    dark,
+  );
+  for (let i = 0; b.detailed && i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    const p = (r: number, y: number): P3 => [Math.sin(a) * r, y, at[1] + Math.cos(a) * r];
+    b.strut(p(3.96, 0), p(3.96, 1.55), 0.2, steel);
   }
-  ring(b, mid, [2.8, 3.1], -0.2, green);
-  ring(b, mid, [0, 2.9], -2, dark);
-  b.box([-3.3, 3.3], [0, 0.5], [-2.3, -0.1], P.iron);
 }
 
 /** What turns in it: many blades, and one of them red, or nobody would see how fast. */
 function rotor(b: Builder): void {
-  const mid: P2 = [0, 2.8];
-  blades(b, mid, { count: 11, hub: 0.8, radius: 2.7, wide: 0.42 }, [-0.7, -0.3], [steel, red]);
-  ring(b, [0, 5.1], [0, 0.3], -0.1, red);
+  const at: P2 = [0, -3.5];
+  flatBlades(b, at, [0.05, 0.5], { count: 14, hub: 0.8, radius: 3.35, wide: 0.34, bent: 0.3 }, [
+    paint(Surface.Metal, '#c3cbcd'),
+    red,
+  ]);
+  b.lathe(
+    at,
+    [
+      [1.05, 0.1],
+      [1.05, 0.5],
+      [0.6, 0.68],
+      [0, 0.7],
+    ],
+    20,
+    steel,
+    0,
+    10,
+  );
 }
 
 const HALL_WINDOWS: Grid = {
@@ -173,7 +192,7 @@ const HALL_WINDOWS: Grid = {
   rows: 5,
 };
 
-/** A machine hall: brick, tall windows and a skylight along the ridge. */
+/** A machine hall: brick, tall windows, and a flat roof for the turbine. */
 function hall(b: Builder): void {
   const block = { x: [-6.2, 6.2], z: [-8.8, -0.2] } as const;
   storeys(b, { ...block, y: 0, floors: 1, floor: 7 }, HALL_WINDOWS, brick);
@@ -181,9 +200,6 @@ function hall(b: Builder): void {
     b.block(f, [0, width], [0, 0.6], [0, 0.12], P.socle);
   }
   ledge(b, block, 7, 0.45, 0.25, sandstone, P.roofing);
-  b.box([-5, 5], [7.45, 8.7], [-6, -3], P.steel, P.zinc);
-  const f = frame(-5, 7.45, -3);
-  b.face(f, 0.3, 9.7, 0.2, 1.05, 0.03, paint(Surface.Pane, '#5c6c76'));
 }
 
 /** The light in a window: panes, so the bars between them stay dark. */
@@ -208,122 +224,6 @@ function light(columns: number, rows: number): (model: P3) => (b: Builder) => vo
         }
       }
     };
-}
-
-/** The track where coal waits. */
-function siding(b: Builder): void {
-  b.box([-6.4, 6.4], [0, 0.14], [-2.4, -0.2], paint(Surface.Gravel, '#6d6860'));
-  for (let i = 0; b.detailed && i < 17; i++) {
-    b.box(
-      [-6.3 + i * 0.78, -6.05 + i * 0.78],
-      [0.14, 0.22],
-      [-2.2, -0.4],
-      paint(Surface.Wood, '#4d3b2c'),
-    );
-  }
-  for (const z of [-2, -0.7]) {
-    b.box([-6.4, 6.4], [0.2, 0.36], [z - 0.05, z + 0.05], P.iron);
-  }
-}
-
-function wagon(b: Builder, r: Random): void {
-  const coal = paint(Surface.Gravel, '#26241f');
-  b.box([-1.35, 1.35], [0.55, 1.75], [-2.1, -0.1], paint(Surface.Paint, '#7a3b2a'));
-  for (let i = 0; i < 5; i++) {
-    const x = -0.9 + i * 0.45;
-    b.lathe(
-      [x, -1.1],
-      [
-        [0.45, 1.72],
-        [0.3, 2 + r() * 0.25],
-        [0, 2.3],
-      ],
-      7,
-      coal,
-    );
-  }
-  for (const x of [-0.85, 0.85]) {
-    b.box([x - 0.3, x + 0.3], [0, 0.6], [-1.95, -0.25], P.iron);
-  }
-}
-
-// ---------- the control strip ----------
-
-/** Three tall slots, dark until the load fills them from below. */
-function loadTower(b: Builder): void {
-  const block = { x: [-4.3, 4.3], z: [-8.7, -0.2] } as const;
-  b.box(block.x, [0, 36], block.z, brick, P.roofing);
-  ledge(b, block, 36, 0.7, 0.2, sandstone, P.roofing);
-  b.box([-2.5, 2.5], [36.7, 37.9], [-6.5, -2.5], P.zinc);
-  const f = frame(0, 0, -0.2);
-  for (const u of [-2.5, 0, 2.5]) {
-    b.block(f, [u - 1, u + 1], [3.7, 34.3], [0, 0.08], sandstone);
-    b.face(f, u - 0.75, u + 0.75, 4, 34, 0.11, dark);
-  }
-  // Marks for a quarter, half and three quarters.
-  for (const y of [11.5, 19, 26.5]) {
-    b.block(f, [-4, 4], [y - 0.1, y + 0.1], [0, 0.19], white);
-  }
-}
-
-const loadBar = (b: Builder): void => {
-  b.box([-0.75, 0.75], [0, 30], [-0.28, -0.05], glow);
-};
-
-function controlRoom(b: Builder): void {
-  const block = { x: [-25.8, 25.8], z: [-13.8, -0.2] } as const;
-  storeys(
-    b,
-    { ...block, y: 0, floors: 1, floor: 9 },
-    { bay: 3.4, share: 0.8, sill: 1.2, head: 3.2, fill: 'modern', frame: P.steel, depth: 0.25 },
-    paint(Surface.Ceramic, '#7f9c93'),
-    true,
-  );
-  b.wall(frame(-25.8, 0, -0.2), [0, 51.6], [0, 9], [], paint(Surface.Ceramic, '#7f9c93'));
-  ledge(b, block, 9, 0.5, 0.4, rim, P.roofing);
-  for (const x of [-17, -4, 12]) {
-    b.box([x - 1.6, x + 1.6], [9.5, 10], [-9, -6], P.zinc);
-  }
-}
-
-/** A part of a ring that looks to the front. Angles from the top, to the left. */
-function arc(b: Builder, [r0, r1]: P2, [a0, a1]: P2, z: number, m: Paint): void {
-  const n = Math.max(1, Math.ceil(((a1 - a0) / Math.PI) * (b.detailed ? 24 : 12)));
-  const at = (r: number, k: number): P3 => {
-    const a = a0 + ((a1 - a0) * k) / n;
-    return [-Math.sin(a) * r, 3.3 + Math.cos(a) * r, z];
-  };
-  for (let k = 0; k < n; k++) {
-    b.quad([at(r1, k), at(r1, k + 1), at(r0, k + 1), at(r0, k)], m);
-  }
-}
-
-const REACH = 0.75 * Math.PI;
-
-function dial(b: Builder): void {
-  arc(b, [0, 3.25], [0, 2 * Math.PI], -0.28, P.iron);
-  arc(b, [0, 2.95], [0, 2 * Math.PI], -0.2, white);
-  // From all right on the left to trouble on the right.
-  arc(b, [2.3, 2.75], [-REACH * 0.1, REACH], -0.14, paint(Surface.Paint, '#5f9a6d'));
-  arc(b, [2.3, 2.75], [-REACH * 0.55, -REACH * 0.1], -0.14, paint(Surface.Paint, '#dca63a'));
-  arc(b, [2.3, 2.75], [-REACH, -REACH * 0.55], -0.14, red);
-  for (let i = 0; b.detailed && i <= 10; i++) {
-    const a = REACH - (i * 2 * REACH) / 10;
-    arc(b, [1.9, 2.75], [a - 0.02, a + 0.02], -0.1, dark);
-  }
-}
-
-function needle(b: Builder): void {
-  b.quad(
-    [
-      [-0.24, 2.6, -0.05],
-      [0.24, 2.6, -0.05],
-      [0.06, 5.9, -0.05],
-      [-0.06, 5.9, -0.05],
-    ],
-    dark,
-  );
-  arc(b, [0, 0.42], [0, 2 * Math.PI], -0.02, dark);
 }
 
 /** A mast for the power lines. */
@@ -369,233 +269,195 @@ function wires(b: Builder): void {
   }
 }
 
-// ---------- the cinema ----------
+// ---------- in front of the plant ----------
 
-/** The letters over the front: strokes from one point to another, in a field of 1 by 1. */
-const LETTERS: readonly (readonly (readonly [P2, P2])[])[] = [
-  [
-    [
-      [0, 0],
-      [0, 1],
-    ],
-    [
-      [0, 0.45],
-      [0.8, 1],
-    ],
-    [
-      [0.25, 0.6],
-      [0.85, 0],
-    ],
-  ],
-  [
-    [
-      [0.4, 0],
-      [0.4, 1],
-    ],
-  ],
-  [
-    [
-      [0, 0],
-      [0, 1],
-    ],
-    [
-      [0, 1],
-      [0.85, 0],
-    ],
-    [
-      [0.85, 0],
-      [0.85, 1],
-    ],
-  ],
-  [
-    [
-      [0, 0.1],
-      [0, 0.9],
-    ],
-    [
-      [0.85, 0.1],
-      [0.85, 0.9],
-    ],
-    [
-      [0.05, 1],
-      [0.8, 1],
-    ],
-    [
-      [0.05, 0],
-      [0.8, 0],
-    ],
-  ],
-];
+const gray = paint(Surface.Paint, '#8f979b');
+const lightGray = paint(Surface.Paint, '#b4babc');
+const porcelain = paint(Surface.Ceramic, '#7a4630');
 
-function cinema(b: Builder): void {
-  const upper = { x: [-21.5, 21.5], z: [-37, -1] } as const;
-  // The ground floor stands back, so the upper one hangs over the entrance.
-  const ground = { x: [-18, 18], z: [-36, -9] } as const;
-  storeys(
-    b,
-    { ...ground, y: 0, floors: 1, floor: 4.6 },
-    { bay: 3, share: 0.92, sill: 0.15, head: 0.4, fill: 'shop', frame: P.steel, depth: 0.2 },
-    sandstone,
-  );
-  for (const x of [-15, -5, 5, 15]) {
+/** An insulator: a stack of disks. */
+function insulator(b: Builder, x: number, y: number, z: number, high: number): void {
+  const n = b.detailed ? 5 : 1;
+  for (let i = 0; i < n; i++) {
+    const low = y + (i * high) / n;
     b.lathe(
-      [x, -4],
+      [x, z],
       [
-        [0.4, 0],
-        [0.4, 4.7],
+        [0.22, low],
+        [0.42, low + high / n / 3],
+        [0.22, low + high / n],
       ],
-      12,
-      white,
+      10,
+      porcelain,
     );
   }
-  b.box([-22, 22], [4.6, 5.2], [-37.5, -0.5], rim);
-  // The glass front of the foyer, between two closed walls.
-  const f = frame(-21.5, 5.2, -1);
-  const pane = (43 - FOYER.windows * FOYER.bay) / 2;
-  b.wall(
-    f,
-    [0, 43],
-    [0, 9.4],
-    Array.from({ length: FOYER.windows }, (_, i) => ({
-      u0: pane + i * FOYER.bay + 0.15,
-      u1: pane + (i + 1) * FOYER.bay - 0.15,
-      v0: FOYER.floor - 5.2,
-      v1: FOYER.floor - 5.2 + 5.6,
-      fill: 'grid',
-      frame: P.steel,
-      depth: 0.5,
-      columns: 1,
-      rows: 3,
-    })),
-    sandstone,
-  );
-  // Closed walls with reliefs of cast stone on the sides.
-  for (const [side, width] of wallsOf(upper, 5.2).slice(1)) {
-    b.face(side, 0, width, 0, 9.4, 0, sandstone);
-    const columns = Math.round(width / 5);
-    for (let i = 0; i < columns; i++) {
-      for (const v of [0.6, 5]) {
-        const u = ((i + 0.5) * width) / columns;
-        b.block(side, [u - 2.2, u + 2.2], [v, v + 3.9], [0, 0.18], rim);
-        for (let k = 0; b.detailed && k < 4; k++) {
-          const low = v + 0.35 + k * 0.85;
-          const shifted = ((i * 3 + k * 5) % 4) * 0.35;
-          b.block(
-            side,
-            [u - 1.8 + shifted, u + 0.4 + shifted],
-            [low, low + 0.55],
-            [0.18, 0.42],
-            sandstone,
-          );
-        }
-      }
-    }
-  }
-  ledge(b, upper, 14.6, 0.7, 0.5, rim, P.roofing);
-  // The hall itself is higher than the foyer.
-  const auditorium = { x: [-15, 15], z: [-35, -14] } as const;
-  b.box(auditorium.x, [15.3, 18.2], auditorium.z, sandstone);
-  ledge(b, auditorium, 18.2, 0.5, 0.3, rim, P.roofing);
-  LETTERS.forEach((strokes, i) => {
-    const point = ([u, v]: P2): P3 => [-7.4 + i * 4 + u * 3, 15.8 + v * 2.7, -2];
-    for (const [from, to] of strokes) {
-      b.strut(point(from), point(to), 0.6, red);
-    }
-  });
 }
 
-/** A Freiluftkino: a screen in a frame, and benches in front of it. */
-function openAir(b: Builder): void {
-  const z = -12.4;
-  for (const x of [-6.4, 6.4]) {
-    b.box([x - 0.25, x + 0.25], [0, 7.3], [z - 0.25, z + 0.25], P.steel);
-    b.strut([x, 5.5, z], [x, 0, z + 2.4], 0.2, P.steel);
+/** The yard of the substation: gravel, a fence, and two gantries that carry the lines in. */
+function substation(b: Builder): void {
+  const [width, , depth] = MODELS.substation;
+  const half = width / 2;
+  b.box([-half, half], [0, 0.12], [-depth, 0], paint(Surface.Gravel, '#8f8a7e'));
+  for (const [f, w] of wallsOf({ x: [-half, half], z: [-depth, 0] }, 0.12)) {
+    b.railing(f, [0, w], 0, 2.2, 0, P.steel);
   }
-  b.box([-6.4, 6.4], [1.6, 7.3], [z - 0.1, z + 0.1], white);
-  b.box([-6.6, 6.6], [7, 7.35], [z - 0.3, z + 0.3], P.steel);
-  for (let i = 0; i < 5; i++) {
-    for (const x of [-3.4, 3.4]) {
-      const at = -8.4 + i * 1.7;
-      b.box([x - 2.9, x + 2.9], [0.35, 0.8], [at - 0.45, at], paint(Surface.Wood, '#9a7448'));
+  for (const z of [-41.5, -24]) {
+    for (const x of [-half + 1.5, 0, half - 1.5]) {
+      b.box([x - 0.35, x + 0.35], [0, 12.5], [z - 0.35, z + 0.35], steel);
+    }
+    b.box([-half + 1, half - 1], [12, 12.9], [z - 0.45, z + 0.45], steel);
+    for (let i = 0; i < 9; i++) {
+      const x = -half + 4 + (i * (width - 8)) / 8;
+      insulator(b, x, 10.3, z, 1.7);
     }
   }
+  // The bars between the two, one per insulator.
+  for (let i = 0; i < 9; i++) {
+    const x = -half + 4 + (i * (width - 8)) / 8;
+    b.strut([x, 10.4, -41.5], [x, 10.4, -24], b.detailed ? 0.14 : 0.42, dark);
+  }
+  b.box([-half + 1.2, -half + 5], [0.1, 3.4], [-6, -1.4], lightGray, P.zinc);
 }
 
-/** A wall with frames for posters. */
-function billboard(b: Builder): void {
-  const f = frame(0, 0, -0.5);
-  b.box([-10.9, 10.9], [0, 9.5], [-1.1, -0.5], P.steel);
-  for (let i = 0; i < POSTERS.columns; i++) {
-    const u = (i - (POSTERS.columns - 1) / 2) * POSTERS.apart;
-    for (const v of [0.8, 5]) {
-      b.face(f, u - 1.5, u + 1.5, v, v + 3.7, 0.08, paint(Surface.Paint, '#4a4f52'));
+/** A gray box with ribs that give off its heat, a tank on top, and three insulators. */
+function transformer(b: Builder): void {
+  b.box([-4.3, 4.3], [0, 0.5], [-9.7, -0.3], concrete);
+  b.box([-2.9, 2.9], [0.5, 5.4], [-8.3, -1.4], gray, lightGray);
+  b.box([-3.1, 3.1], [5.4, 5.7], [-8.5, -1.2], lightGray);
+  const ribs = b.detailed ? 11 : 4;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < ribs; i++) {
+      const z = -8 + (i * 6.3) / (ribs - 1);
+      const x: P2 = side < 0 ? [-4.1, -2.9] : [2.9, 4.1];
+      b.box(x, [1, 5], [z - (b.detailed ? 0.12 : 0.5), z + (b.detailed ? 0.12 : 0.5)], gray);
     }
   }
-}
-
-/** Painted by hand, as at the real one: a sky, something in front of it, and lines of text. */
-function poster(
-  sky: string,
-  thing: string,
-  shape: 'sun' | 'towers' | 'face',
-): (b: Builder) => void {
-  return (b) => {
-    const f = frame(0, 0, -0.1);
-    const m = paint(Surface.Paint, thing);
-    b.face(f, -1.45, 1.45, 0.05, 3.65, 0, paint(Surface.Paint, sky));
-    if (shape === 'towers') {
-      [1.5, 2.3, 1.1, 1.9].forEach((high, i) => {
-        b.face(f, -1.2 + i * 0.62, -0.7 + i * 0.62, 0.9, 0.9 + high, 0.03, m);
-      });
-    } else {
-      const [y, radius] = shape === 'sun' ? [2.4, 0.8] : [2, 1];
-      const n = 14;
-      const at = (k: number): P3 => {
-        const a = (2 * Math.PI * k) / n;
-        return [
-          Math.cos(a) * radius * (shape === 'face' ? 0.75 : 1),
-          y + Math.sin(a) * radius,
-          -0.07,
-        ];
-      };
-      for (let k = 0; k < n; k++) {
-        b.quad([[0, y, -0.07], at(k), at(k + 1), at(k + 1)], m);
-      }
-    }
-    b.face(f, -1.1, 1.1, 0.4, 0.65, 0.03, white);
-    b.face(f, -0.7, 0.7, 0.2, 0.3, 0.03, white);
+  for (const x of [-1.9, 0, 1.9]) {
+    insulator(b, x, 5.7, -3.2, 2.6);
+  }
+  // The tank for oil lies across, on two feet.
+  const n = b.detailed ? 14 : 8;
+  const at = (k: number, x: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [x, 7 + Math.sin(a) * 0.75, -6.6 + Math.cos(a) * 0.75];
   };
+  for (let k = 0; k < n; k++) {
+    b.quad([at(k + 1, -2.6), at(k + 1, 2.6), at(k, 2.6), at(k, -2.6)], lightGray);
+    for (const x of [-2.6, 2.6]) {
+      const middle: P3 = [x, 7, -6.6];
+      const [p, q] = x > 0 ? [at(k + 1, x), at(k, x)] : [at(k, x), at(k + 1, x)];
+      b.quad([middle, p, q, q], gray);
+    }
+  }
+  for (const x of [-1.7, 1.7]) {
+    b.box([x - 0.2, x + 0.2], [5.7, 6.5], [-7, -6.2], gray);
+  }
+}
+
+/** A white container full of cells, with a strip of light at its end and fans on its roof. */
+function batteryBox(b: Builder): void {
+  const shell = paint(Surface.Paint, '#eceeed');
+  const [x0, x1] = [-2.35, 2.35];
+  b.box([x0, x1], [0, 0.35], [-11.8, -0.2], P.steel);
+  b.box([x0, x1], [0.35, 5], [-11.8, -0.15], shell);
+  // Doors along the side, and the dark slot of the light.
+  const front = frame(0, 0, -0.15);
+  b.face(front, -1.85, 1.85, 3.45, 4.65, 0.03, LAMP);
+  b.face(front, -1.6, 1.6, 0.8, 3, 0.03, paint(Surface.Paint, '#d3d8d7'));
+  for (const side of [-1, 1]) {
+    const f = frame(side * x1, 0, side < 0 ? -11.8 : -0.15, (side * Math.PI) / 2);
+    for (let i = 0; i < 4; i++) {
+      b.block(
+        f,
+        [0.5 + i * 2.8, 2.9 + i * 2.8],
+        [0.7, 4.6],
+        [0, 0.05],
+        paint(Surface.Paint, '#d9dedd'),
+      );
+      for (let k = 0; b.detailed && k < 6; k++) {
+        b.block(
+          f,
+          [0.8 + i * 2.8, 2.6 + i * 2.8],
+          [1 + k * 0.28, 1.12 + k * 0.28],
+          [0.05, 0.09],
+          gray,
+        );
+      }
+    }
+  }
+  for (const z of [-3.2, -8.6]) {
+    b.box([-1.5, 1.5], [5, 5.25], [z - 1.5, z + 1.5], gray);
+    disk(b, [0, z], [0, 1.2], 5.3, dark, 10);
+  }
+}
+
+/** A post for charging, as for cars. */
+function charger(b: Builder): void {
+  b.box([-1.4, 1.4], [0, 0.4], [-2.3, -0.1], concrete);
+  b.box([-1.1, 1.1], [0.4, 5.9], [-1.9, -0.2], white, P.steel);
+  const f = frame(0, 0, -0.2);
+  b.face(f, -0.8, 0.8, 2.7, 5.3, 0.04, dark);
+  ring(b, [0, 1.6], [0, 0.45], -0.12, P.steel);
+}
+
+/** How a table of solar panels leans toward the south: a point at u from the left, v from its lower edge. */
+const table = (u: number, v: number, out = 0): P3 => [
+  u,
+  0.9 + v * 3.3 + out * 0.8,
+  -0.4 - v * 4.9 + out * 0.6,
+];
+const sheet = (b: Builder, [u0, u1]: P2, [v0, v1]: P2, out: number, m = LAMP): void => {
+  b.quad([table(u0, v0, out), table(u1, v0, out), table(u1, v1, out), table(u0, v1, out)], m);
+};
+
+function solarPanel(b: Builder): void {
+  const cells = paint(Surface.Metal, '#1d2f55');
+  sheet(b, [-3.9, 3.9], [0, 1], 0, paint(Surface.Metal, '#c9ced0'));
+  const [columns, rows] = [4, 2];
+  for (let i = 0; i < columns; i++) {
+    for (let k = 0; k < rows; k++) {
+      const u = -3.8 + (i * 7.6) / columns;
+      sheet(
+        b,
+        [u + 0.06, u + 7.6 / columns - 0.06],
+        [k / rows + 0.02, (k + 1) / rows - 0.02],
+        0.05,
+        cells,
+      );
+    }
+  }
+  // Its back and its feet.
+  b.quad([table(3.9, 0), table(-3.9, 0), table(-3.9, 1), table(3.9, 1)], gray);
+  for (const u of [-2.6, 2.6]) {
+    b.strut([u, 0, -1.6], table(u, 0.24), b.detailed ? 0.2 : 0.42, steel);
+    b.strut([u, 0, -4.3], table(u, 0.78), b.detailed ? 0.2 : 0.42, steel);
+  }
+}
+
+/** What shines on it: the same cells, so that the grid between them stays visible. */
+function solarLight(b: Builder): void {
+  for (let i = 0; i < 4; i++) {
+    for (let k = 0; k < 2; k++) {
+      const u = -3.6 + i * 1.8;
+      sheet(b, [u + 0.08, u + 1.72], [k / 2 + 0.03, (k + 1) / 2 - 0.03], 0.12);
+    }
+  }
 }
 
 // ---------- the ground ----------
 
-function powerSite(b: Builder, r: Random): void {
+function powerSite(b: Builder): void {
   const [width, , depth] = MODELS.powerSite;
   const half = width / 2;
   b.box([-half, half], [0, PLINTH], [-depth, 0], paint(Surface.Slabs, '#a29c90'));
   b.box(
     [-half + 0.5, half - 0.5],
     [PLINTH, PLINTH + 0.06],
-    [-depth + 0.5, -89],
+    [-depth + 0.5, -63],
     paint(Surface.Gravel, '#8a857a'),
   );
-  // Low beds on the square, so that nothing hides the dials behind it.
-  for (const z of [-24, -47]) {
-    b.box([17.6, 47.4], [PLINTH, PLINTH + 0.35], [z - 7.4, z + 7.4], sandstone);
-    b.box([18, 47], [PLINTH, PLINTH + 0.42], [z - 7, z + 7], P.lawn);
-  }
-  // A lawn on both sides of the square in front of the cinema.
-  for (const s of [-1, 1]) {
-    const x: P2 = s < 0 ? [-60, -53.5] : [53.5, 60];
-    b.box(x, [PLINTH, PLINTH + 0.12], [-59, -4], P.lawn);
-    for (let i = 0; i < 6; i++) {
-      tree(b, r, s * 56.8, -9 - i * 9, 8.5 + r() * 2.5, PLINTH);
-    }
-  }
-}
-
-function shed(b: Builder): void {
-  b.box([-2.8, 2.8], [0, 3.6], [-5.8, -0.2], brick, P.zinc);
+  // The solar panels stand on a meadow.
+  b.box([24, half - 1], [PLINTH, PLINTH + 0.05], [-49, -3], P.lawn);
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
@@ -611,21 +473,15 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   rotor: { build: rotor },
   hall: { build: hall },
   hallLight: { build: light(2, 5)(MODELS.hallLight) },
-  siding: { build: siding },
-  wagon: { build: wagon },
-  loadTower: { build: loadTower },
-  loadBar: { build: loadBar },
-  controlRoom: { build: controlRoom },
-  dial: { build: dial },
-  needle: { build: needle },
   pylon: { build: pylon },
   wires: { build: wires },
-  cinema: { build: cinema },
-  foyerLight: { build: light(1, 3)(MODELS.foyerLight) },
-  openAir: { build: openAir },
-  billboard: { build: billboard },
-  posterA: { build: poster('#2f5d7c', '#f0b440', 'sun') },
-  posterB: { build: poster('#d8c39a', '#7c2f2a', 'face') },
-  posterC: { build: poster('#8f3a34', '#22282c', 'towers') },
-  shed: { build: shed },
+  substation: { build: substation },
+  transformer: { build: transformer },
+  transformerLight: { build: slab(MODELS.transformerLight) },
+  batteryBox: { build: batteryBox },
+  batteryLight: { build: slab(MODELS.batteryLight) },
+  charger: { build: charger },
+  chargerLight: { build: slab(MODELS.chargerLight) },
+  solarPanel: { build: solarPanel },
+  solarLight: { build: solarLight },
 };

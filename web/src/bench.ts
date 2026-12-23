@@ -34,7 +34,7 @@ import {
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
-// processors (&threads=16) and graphics cards (&gpus=1), view=memory its memory, and view=tower its
+// processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
 // temperatures. &calm leaves out the problems.
 
 const query = new URLSearchParams(location.search);
@@ -221,7 +221,10 @@ function madeUpKernel(calm: boolean): FactStore {
           ...Object.fromEntries(
             Array.from({ length: 64 }, (_, i) => [
               String(i),
-              { count: count(i), device: `device ${String(i)}` },
+              {
+                count: count(i),
+                device: i < 40 ? `ssd${String(i % 2)}q${String(i)}` : `device ${String(i)}`,
+              },
             ]),
           ),
           ...items(12, 'IPI', (i) => ({ count: count(i) })),
@@ -688,7 +691,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, string | null>> = {
   gates: 'City gates',
   software: 'Software',
   town: 'Town hall',
-  bells: 'Bell tower',
+  fire: 'Fire station',
 };
 if (view !== 'kinds') {
   const people = (count: number) => Array.from({ length: count }, (_, i) => i + 1);

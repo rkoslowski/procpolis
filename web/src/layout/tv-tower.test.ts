@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { MODELS, pickPlace, type LandmarkModel } from './civic-layout';
-import { METER } from './landmark';
 import { building, type Building, type Quarter, type Shade } from './quarter';
 import { placeTvTower } from './tv-tower';
 import { plotOf } from './landmark-testing';
@@ -53,7 +52,6 @@ describe('placeTvTower', () => {
     const sections = {
       Thermometers: many('heat', (id) => thing(id, 1, 1, { critical: 90 })),
       Meters: many('meter', (id, i) => (i % 2 ? fan(id, 1) : thing(id, 1))),
-      Power: many('power', (id, i) => thing(id, i % 2 ? 1 : null, 'good')),
       'Something new': [thing('else')],
     };
     const { places, pieces } = plan(sections);
@@ -131,18 +129,5 @@ describe('placeTvTower', () => {
     expect(models(sections, 'fan').map(({ place }) => place)).toEqual(['a', 'b']);
     expect(models(sections, 'breeze').map(({ place }) => place)).toEqual(['a']);
     expect(models(sections, 'cabinetBar').map(({ place }) => place)).toEqual(['volts']);
-  });
-
-  it('fills a battery as far as it is charged', () => {
-    const filled = (level: number) =>
-      models({ Power: [thing('BAT0', level, 'good')] }, 'batteryCell').length;
-    expect([0, 0.01, 0.76, 1].map(filled)).toEqual([0, 1, 8, 10]);
-  });
-
-  it('lays a cable only from a charger that is plugged in', () => {
-    const power = { Power: [thing('AC', null, 'good'), thing('USB', null, 'quiet')] };
-    const cables = models(power, 'cable');
-    expect(cables.map(({ place }) => place)).toEqual(['AC']);
-    expect(cables[0]?.box.depth).toBeCloseTo(10 * METER);
   });
 });

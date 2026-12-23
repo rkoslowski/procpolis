@@ -1,7 +1,7 @@
 import { MODELS as GROUND, parkOn, PLOTS } from './center';
 import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
-import { MODELS as CARILLON, placeCarillon } from './carillon';
+import { MODELS as FIRE_STATION, placeFireStation } from './fire-station';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
 import { MODELS as TACHELES, placeTacheles } from './tacheles';
@@ -44,7 +44,7 @@ export const MODELS = {
   ...POWER_STATION,
   ...GASOMETER,
   ...TV_TOWER,
-  ...CARILLON,
+  ...FIRE_STATION,
   ...WESTHAFEN,
   ...TACHELES,
   ...METRO,
@@ -59,10 +59,10 @@ export type LandmarkModel = keyof typeof MODELS;
 /** What a piece does all the time. Motion means flow: work, data or traffic, and the more of it, the faster. */
 export interface Move {
   /**
-   * spin: turns like a wheel. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
+   * spin: turns like a wheel. turn: like a turntable. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
    * the back, again and again. rise: up like a puff of smoke, again and again. blink: its light goes on and off.
    */
-  readonly kind: 'spin' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
+  readonly kind: 'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
   /** Rounds per second. */
   readonly pace: number;
   /** How far: in radians for a swing, or else in units of the city. */
@@ -88,6 +88,8 @@ export interface Piece {
   readonly tint?: Shade | 'light' | 'alarm';
   /** Whether it shines. */
   readonly lit?: boolean;
+  /** Which share of its windows is lit. */
+  readonly windows?: number;
   readonly move?: Move;
 }
 
@@ -107,7 +109,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Power station': placePowerStation,
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
-  'Bell tower': placeCarillon,
+  'Fire station': placeFireStation,
   'Town hall': placeRotesRathaus,
   'City gates': placeBrandenburgGate,
   Compounds: placeCourtyards,

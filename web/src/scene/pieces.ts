@@ -146,6 +146,7 @@ export class Pieces {
       for (const level of [0, 1] as const) {
         const mesh = this.batch(model, level, pieces.length);
         const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+        const lights = mesh.geometry.getAttribute('lit') as THREE.InstancedBufferAttribute;
         mesh.count = pieces.length;
         pieces.forEach((piece, i) => {
           mesh.setMatrixAt(i, poseOf(piece, this.runners.phaseOf(piece), matrix));
@@ -153,10 +154,12 @@ export class Pieces {
           if (level === 0 && piece.move !== undefined) {
             this.movers.push({ piece, i, strength });
           }
+          lights.setX(i, Math.min(0.99, piece.windows ?? 0));
           state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, strength);
         });
         mesh.instanceMatrix.needsUpdate = true;
         state.needsUpdate = true;
+        lights.needsUpdate = true;
       }
     }
   }
@@ -178,6 +181,7 @@ export class Pieces {
       'state',
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
+    geometry.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
     const mesh = new THREE.InstancedMesh(
       geometry,
       made === undefined ? HOUSE : SEE_THROUGH[made],

@@ -103,7 +103,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Signals | R6 | Detail | yes | Detail: the last five signals a process got from others or the kernel, and from whom (eBPF, `signal_generate`, ADR 0032). No masks, no SIGCHLD, nothing a process sends to itself |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
-| Run queue per CPU | R5 | Look | yes | A queue in front of each processor in the power station: how many wait, on average (`/proc/schedstat`) |
+| Run queue per CPU | R5 | Detail | yes | In the info panel of the power station, a queue for each processor: how many wait, on average (`/proc/schedstat`) |
 | Deleted executables | M3 ride | Place | yes | The ruin in the guest house |
 
 ## Memory (done 15, open 0, out 5)
@@ -127,7 +127,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Paging activity | M2 ride | Place | yes | Gasometer, the pumps |
 | Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |
 | zram and swap | M2 ride | Place | yes | Gasometer: stored, compressed, and the memory it takes |
-| Memory pressure | M2 ride | Look | yes | Power station, the control room |
+| Memory pressure | M2 ride | Detail | yes | Info panel of the power station |
 | OOM kills | R6 | Look | yes | Look: the building of the ended program glows red, and it gets a building among the crashes; its inspector says when (eBPF, `mark_victim`, ADR 0032). Systemd-oomd's reasons are in the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Gasometer, the lowest ring |
 
@@ -269,8 +269,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Loaded modules | M2 ride | Place | yes | Reichstag, the offices beside it: size, users, signed or not |
 | Taint flags | M2 ride | Detail | yes | Reichstag, the kernel: every reason in words |
 | Syscall gates | M4 | Place | yes | Twelve doors behind the columns of the Reichstag, by what the calls are for; the single calls are in the inspector |
-| Interrupts | M2 ride | Place | yes | Bell tower: per device and per processor, but not which device rings which processor |
-| Softirqs | M2 ride | Place | yes | Bell tower |
+| Interrupts | M2 ride | Place | yes | Fire station: a gate per device; calls between processors in the info panel. Not which device calls which processor |
+| Softirqs | M2 ride | Detail | yes | Info panel of the fire station |
 | Kernel threads | M3 | Place | yes | Reichstag, the four towers |
 | Workqueues | Out |  |  | eBPF, large, abstract (ADR 0028) |
 | Scheduler | R5 | Look | yes | With Run queue per CPU; the processors also tell whether a sched_ext program has taken over |
@@ -295,9 +295,9 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | CPU caches | R4 | Detail | yes | On the processors: sizes, and which others share them |
 | Hardware counters | Out |  |  | Needs `CAP_PERFMON` while running; abstract (ADR 0028) |
 | Temperatures and fans | M2 ride | Place | yes | TV Tower. Haze and lighting come with the visual pass (M6) |
-| Power and battery | M2 ride | Place | yes | TV Tower |
-| Energy use | R4 | Look | yes | Watts of the whole chip and of its cores, in the control room of the power station (RAPL, with `CAP_DAC_READ_SEARCH`) |
-| GPU | R4 | Place | yes | A cinema per GPU at the power station (`/sys/class/drm/cardN`): lit as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users are listed there when there is one GPU. Temperature and power are at the TV Tower (hwmon) |
+| Power and battery | M2 ride | Place | yes | Power station: ten containers and a post for charging |
+| Energy use | R4 | Look | yes | Watts of the whole chip and of its cores, in the substation of the power station and on its power lines (RAPL, with `CAP_DAC_READ_SEARCH`) |
+| GPU | R4 | Place | yes | A solar field per GPU at the power station (`/sys/class/drm/cardN`): lit as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users are listed there when there is one GPU. Temperature and power are at the TV Tower (hwmon) |
 | PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
 | USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
 | Hotplug events | R4 | Look | yes | Devices appear and vanish within a second in the workshop and the storage quarter: a new one lights up, a removed one stays for ten minutes as a flat, gray plate. udev announces them over netlink once it has named them (`sd_device_monitor`, no right needed); the sensor then reads the devices again and compares (group "hotplug") |
@@ -316,8 +316,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Uptime and load average | M2 ride | Place | yes | Power station, the load tower |
-| Pressure stall info | M2 ride | Look | yes | Power station, the control room |
+| Uptime and load average | M2 ride | Detail | yes | Info panel of the power station |
+| Pressure stall info | M2 ride | Detail | yes | Info panel of the power station |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
 | Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit's town hall building is red while it wrote errors in the last hour, with the counts and its last message; what has no building (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
 | Journal live stream | R3 | Look | yes | The same reading as Journal: marks come as entries arrive (at most once a second) and go after an hour. No ticker of messages |

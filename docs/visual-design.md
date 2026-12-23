@@ -33,7 +33,7 @@ the files of the system, in front of it all others. One meter of a landmark is a
 
 | Bank | From west to east |
 | --- | --- |
-| North | Power (Power station, and next to it the interrupts); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, compounds) |
+| North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, compounds) |
 | South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Software, Workshop, Guest house) |
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
@@ -93,20 +93,28 @@ and says how many are pipes. The libraries of a process are a list in its inspec
 **Views** (`Color by`): Normal, Running programs, Kind of file, Recently changed (in the last hour, day or week; sorted again once a
 minute), Security (runs with extra rights; anyone may change it; extra rights for some users) and Filesystem.
 
-### Power station: processors and load
+### Power station: processors, watts and battery
 
 **Berlin model:** a generic Kraftwerk with big cooling towers. The steam above them is the load.
 
 | Row | Looks like |
 | --- | --- |
-| CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot |
+| CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot. With more than 16 cores, a tower stands for several, and its label says so |
 | CPU usage | The busier a thread, the more windows of its hall are lit; the busier the core, the higher and faster the steam |
-| CPU frequency and idle states | An idle core goes dark. The clock rate is in the inspector; the turbine on the roof of the hall turns with it, once a second at 5 GHz, and stands while there is nothing to do |
-| Run queue per CPU, Scheduler | Up to four coal wagons in front of each hall: programs that wait for it |
-| Uptime and load average | The load tower: three bars (1, 5, 15 minutes), full when as many programs want to run as there are processors, and red above that |
-| Memory pressure, PSI | The control room: a dial for each thing that programs wait for |
-| Energy use | Power lines glow, from blue to red with the watts, one stretch per meter |
-| GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, and as many of the twelve posters hang as memory is in use. A card without a GPU of its own (DisplayLink) is an open-air screen |
+| CPU frequency and idle states | The turbine that lies on the roof of the hall turns with the clock rate, once a second at 5 GHz, and stands while there is nothing to do |
+| Energy use | In front of the plant a substation with gray transformers, and the power lines behind it. Both shine from blue to red with the watts |
+| Power and battery | Ten white containers with a strip of light each: one per 10% of charge, orange when nearly empty. One post beside them, green when plugged in |
+| GPU | A field of twenty solar panels: the busier the graphics card, the more of them shine. "Load unknown" when the driver doesn't say. A card without a GPU of its own (DisplayLink) is only in the info panel |
+| Run queue per CPU, load average, pressure (PSI), memory of the graphics card | Only in the info panel |
+
+### Fire station: interrupts
+
+**Berlin model:** a fire station of brick from around 1900, with a tower for the hoses. It is small: this is less important.
+
+| Row | Looks like |
+| --- | --- |
+| Interrupts | A red gate per device; the lines of one device share it. The lamp above it flashes while the device calls, the more often the faster and the redder, but never more than three times a second. Without a call it is dark |
+| Softirqs, calls between processors | Only in the info panel |
 
 ### Gasometer: memory
 
@@ -122,16 +130,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. They travel along the pipe, the more is moved the faster |
 | Programs that the kernel ended because memory ran out | A flare, which burns while it happens |
 
-### Bell tower: interrupts
-
-**Berlin model:** the Carillon in the Tiergarten, a tower full of bells.
-
-| Row | Looks like |
-| --- | --- |
-| Interrupts | A bell per device, in rows between the dark slabs of the tower. One that rings swings and shines, from blue to red with how often; a silent one is plain bronze. Calls between processors ring in a frame in front of it, on the left |
-| Softirqs | Smaller bells in the frame on the right |
-
-### TV Tower: temperatures and power
+### TV Tower: temperatures and fans
 
 **Berlin model:** the TV Tower, visible from everywhere, at about 60% of its real height so that it fits the view.
 
@@ -140,7 +139,6 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. At the foot stands a thermometer per sensor: the height is the temperature, the color how close it is to its limit, and a red mark is that limit, where the driver tells |
 | Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with its speed, sixty times slower than the real ones |
 | Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
-| Power and battery | A battery of ten slices, lit as far as it is charged, orange when nearly empty. A charger per socket, green and with a cable when plugged in |
 | (whole city) | Heat haze and a warmer light when hot, with step 6. Daylight or night as you choose: the panel "Time of day" |
 
 ### Reichstag: the kernel and its protections

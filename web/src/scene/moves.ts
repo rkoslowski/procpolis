@@ -70,10 +70,14 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
   const reach = move?.reach ?? 0;
   const wave = Math.cos(2 * Math.PI * phase);
   let [x, y, z, size, angle] = [0, 0, 0, 1, lean];
+  let around = turn;
   let pivot = box.height / 2;
   switch (move?.kind) {
     case 'spin':
       angle -= 2 * Math.PI * phase;
+      break;
+    case 'turn':
+      around -= 2 * Math.PI * phase;
       break;
     case 'swing':
       angle += reach * wave;
@@ -99,6 +103,6 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
   matrix.setPosition((-box.width / 2) * size, -pivot * size, (-box.depth / 2) * size);
   matrix.premultiply(step.makeRotationZ(angle).setPosition(x, pivot + y, z));
   return matrix.premultiply(
-    step.makeRotationY(turn).setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),
+    step.makeRotationY(around).setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),
   );
 }

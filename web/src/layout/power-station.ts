@@ -1,79 +1,73 @@
 import type { CivicPlan } from './civic-layout';
 import {
-  cells,
+  bundled,
   IDLE,
   litOf,
   METER,
   numberOf,
   PLINTH,
   planOn,
-  room,
   type Size,
   type Span,
 } from './landmark';
 import { clamp, type Building, type Quarter } from './quarter';
-import type { Box, Rect } from './treemap';
+import type { Rect } from './treemap';
 
-// The power station (ADR 0033, docs/visual-design.md): a cooling tower for each core of the processor, and in front
-// of the plant a cinema for each graphics card, because it makes the pictures. This says where each thing stands and
-// which model it has; scene/kit/power-station.ts builds the models. In meters, see landmark.ts. Pure TypeScript, no
-// DOM and no Three.js.
+// The power station (ADR 0033, ADR 0035, docs/visual-design.md): a cooling tower for each core of the processor. In
+// front of the plant, from left to right: the substation for the watts, the battery, and a field of solar panels for
+// the graphics card. This says where each thing stands and which model it has; scene/kit/power-station.ts builds the
+// models. In meters, see landmark.ts. Pure TypeScript, no DOM and no Three.js.
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
-  powerSite: [122, 14, 211],
+  powerSite: [122, 14, 156],
   coolingTower: [26, 42, 26],
   steam: [12, 12, 12],
   hall: [13, 9, 9],
   hallLight: [2, 5.4, 0.6],
-  turbine: [6.8, 6.6, 2.4],
-  rotor: [5.6, 5.6, 0.8],
-  siding: [13, 0.4, 2.6],
-  wagon: [2.8, 2.4, 2.2],
-  loadTower: [9, 38, 9],
-  loadBar: [1.5, 30, 0.3],
-  controlRoom: [52, 10, 14],
-  dial: [6.6, 6.6, 0.6],
-  needle: [6.6, 6.6, 0.2],
+  turbine: [8, 2, 8],
+  rotor: [7, 0.7, 7],
   pylon: [9, 24, 4],
   wires: [16, 4, 8],
-  cinema: [44, 19, 38],
-  foyerLight: [2.7, 5.6, 0.8],
-  openAir: [15, 7.4, 13],
-  billboard: [22, 9.6, 1.2],
-  posterA: [3, 3.7, 0.2],
-  posterB: [3, 3.7, 0.2],
-  posterC: [3, 3.7, 0.2],
-  shed: [6, 4, 6],
+  substation: [38, 14, 44],
+  transformer: [9, 9, 10],
+  transformerLight: [5, 1.1, 0.2],
+  batteryBox: [4.8, 5.4, 12],
+  batteryLight: [3.4, 0.9, 0.2],
+  charger: [3, 6, 2.4],
+  chargerLight: [1.4, 2.4, 0.2],
+  solarPanel: [8, 4.6, 6],
+  solarLight: [7.4, 4.6, 6],
 } as const satisfies Record<string, Size>;
 
 /** Windows at the front of a hall, and how far apart they are. */
 export const HALL = { windows: 4, bay: 3.1 } as const;
-/** The same for the glass front of the cinema, and how high that begins. */
-export const FOYER = { windows: 12, bay: 3, floor: 6 } as const;
-/** Places for posters on the wall next to the cinema. */
-export const POSTERS = { columns: 6, rows: 2, apart: 3.5 } as const;
+/** Containers for a battery: one per 10%. */
+export const CELLS = 10;
 
-const CORES_X: Span = [-59, 59];
-const CORES_Z: Span = [-209, -90];
-/** The ground of a core: the tower at the back, its halls before it, and in front of them the coal. */
-const CORE = { width: 28, depth: 40, tower: -6.5, hall: 12, siding: 18 } as const;
-/** On the left, so that the dials behind the square on the right can be seen. */
-const CINEMA_X: Span = [-59, 13];
-const CINEMA_Z: Span = [-60, -4];
-/** The lawns on the right, for screens without a house. */
-const LAWNS_X: Span = [18, 47];
-const LAWNS_Z: Span = [-54, -17];
-const CONTROL_Z = -78;
-const CONTROL_ROOM = 32;
-const LOAD_TOWER = -5;
-const PYLONS: Span = [-54, -18];
-const MOST_WAGONS = 4;
+const PLANT_X: Span = [-59, 59];
+const PLANT_Z: Span = [-154, -64];
+/** The ground of a core: the tower at the back, its halls before it. */
+const CORE = { width: 28, depth: 36, tower: -4.5, hall: 13 } as const;
+/** With more cores than this, a tower stands for several. */
+const MOST_CORES = 16;
+const LINES_Z = -57;
+const PYLONS = [-53, -18, 18, 53] as const;
+const FRONT_Z: Span = [-48, -4];
+const SUBSTATION_X = -40;
+const TRANSFORMERS = { x: [-52, -40, -28], z: [-32, -15] } as const;
+const BATTERY_X: Span = [-15, 17];
+const CHARGER = { x: 20, z: -7, size: 1.4 } as const;
+const SOLAR_X: Span = [25, 59];
+const PANELS = { columns: 4, rows: 5 } as const;
+const MOST_BATTERIES = 2;
+const MOST_CARDS = 3;
 /** How high steam rises, and in how many puffs. */
 const STEAM = 24;
 const PUFFS = 12;
 /** The clock rate at which a turbine turns once a second. */
 const ONE_TURN = 5e9;
+
 /** The columns that leave the most room for each, and how large it can be. */
 function gridFor(count: number, wide: number, deep: number): { columns: number; scale: number } {
   let best = { columns: 1, scale: 0 };
@@ -101,141 +95,45 @@ function coresOf(threads: readonly Building[]): Building[][] {
   return [...cores.values()];
 }
 
+interface Hall {
+  readonly building: Building;
+  /** In hertz. */
+  readonly clock: number;
+}
+
+/** What stands before each cooling tower: a hall per thread, or one for the threads of several cores. */
+function towersFor(threads: readonly Building[]): Hall[][] {
+  const clockOf = (thread: Building): number => numberOf(thread, 'cpu', 'frequency') ?? 0;
+  const cores = coresOf(threads);
+  if (cores.length <= MOST_CORES) {
+    return cores.map((core) => core.map((building) => ({ building, clock: clockOf(building) })));
+  }
+  const each = Math.ceil(cores.length / MOST_CORES);
+  return Array.from({ length: Math.ceil(cores.length / each) }, (_, i) => {
+    const members = cores.slice(i * each, (i + 1) * each).flat();
+    const clock = members.reduce((sum, one) => sum + clockOf(one), 0) / members.length;
+    return bundled(members, 1).map((building) => ({ building, clock }));
+  });
+}
+
 export function placePowerStation(quarter: Quarter, ground: Rect): CivicPlan {
-  const { plan, around, put, open, placeRest } = planOn(quarter, ground, MODELS);
-  const others: { readonly building: Building; readonly place: (b: Building, box: Box) => void }[] =
-    [];
+  const { plan, around, put, open } = planOn(quarter, ground, MODELS);
   put('powerSite', null, [0, -PLINTH, -ground.depth / METER / 2]);
 
-  // --- the cinema: a part of its front is lit, and its posters are the memory in use ---
-  const cinemas = open('Cinema', CINEMA_X, CINEMA_Z);
-  // A card without hardware of its own, such as a dock over USB, only shows what another one has drawn.
-  const isCard = ({ facts }: Building): boolean => facts.some(({ key }) => key === 'device');
-  const screens = cinemas.buildings.filter((one) => !isCard(one));
-  const onLawn = cells(screens.length, LAWNS_X, LAWNS_Z);
-  const [screenWide, screenHigh, screenDeep] = MODELS.openAir;
-  const screen = room(onLawn, screenWide) / screenWide;
-  screens.forEach((building, i) => {
-    const [x, z] = onLawn[i] ?? [0, 0];
-    const box = around(x, z, screenWide * screen, [0, screenHigh * screen], screenDeep * screen);
-    cinemas.place(building, box);
-    put('openAir', building, [x, 0, z], { size: screen });
-  });
-  const cards = cinemas.buildings.filter(isCard);
-  const lots = cells(cards.length, CINEMA_X, CINEMA_Z);
-  const lotRows = new Set(lots.map(([, z]) => z)).size;
-  const lotColumns = new Set(lots.map(([x]) => x)).size;
-  const s = Math.min(
-    1,
-    (CINEMA_X[1] - CINEMA_X[0]) / Math.max(1, lotColumns) / 72,
-    (CINEMA_Z[1] - CINEMA_Z[0]) / Math.max(1, lotRows) / 40,
-  );
-  cards.forEach((building, i) => {
-    const [x, z] = lots[i] ?? [0, 0];
-    const [wide, high, deep] = MODELS.cinema;
-    const house = x - 13 * s;
-    const wall: Span = [x + 23 * s, z + 14 * s];
-    const [wallWide, wallHigh, wallDeep] = MODELS.billboard;
-    cinemas.place(building, around(house, z, wide * s, [0, high * s], deep * s), {
-      also: [around(...wall, wallWide * s, [0, wallHigh * s], wallDeep * s)],
-    });
-    put('cinema', building, [house, 0, z], { size: s });
-    for (let k = 0; k < litOf(building.level ?? 0, FOYER.windows); k++) {
-      const at = house + (k - (FOYER.windows - 1) / 2) * FOYER.bay * s;
-      put('foyerLight', building, [at, FOYER.floor * s, z + (deep / 2 - 1.2) * s], {
-        size: s,
-        tint: 'light',
-        lit: true,
-      });
-    }
-    put('billboard', building, [wall[0], 0, wall[1]], { size: s });
-    const memory = numberOf(building, 'gpus', 'memory') ?? 0;
-    const used = numberOf(building, 'gpus', 'memory used') ?? 0;
-    const { columns, rows, apart } = POSTERS;
-    for (let k = 0; k < litOf(memory > 0 ? used / memory : 0, columns * rows); k++) {
-      const at = wall[0] + ((k % columns) - (columns - 1) / 2) * apart * s;
-      const y = Math.floor(k / columns) === 0 ? 5 : 0.8;
-      const model = (['posterA', 'posterB', 'posterC'] as const)[k % 3] ?? 'posterA';
-      put(model, building, [at, y * s, wall[1] + 0.65 * s], { size: s });
-    }
-  });
-
-  // --- the control strip: load, dials for the time spent waiting, and the power lines ---
-  const threads = open('Processors', CORES_X, CORES_Z);
-  const control = open('Control room', [-59, 59], [CONTROL_Z - 9, CONTROL_Z + 9]);
-  const starting = (prefix: string): Building[] =>
-    control.buildings.filter(({ id }) => id.startsWith(prefix));
-  const [load, dials, meters] = [starting('load/'), starting('pressure/'), starting('energy/')];
-  for (const building of load) {
-    const [wide, high] = MODELS.loadTower;
-    control.place(building, around(LOAD_TOWER, CONTROL_Z, wide, [0, high]));
-    put('loadTower', building, [LOAD_TOWER, 0, CONTROL_Z]);
-    ['load 1 min', 'load 5 min', 'load 15 min'].forEach((key, i) => {
-      const share = (numberOf(building, 'load', key) ?? 0) / Math.max(1, threads.buildings.length);
-      if (share >= IDLE) {
-        put('loadBar', building, [LOAD_TOWER + (i - 1) * 2.5, 4, CONTROL_Z + wide / 2 - 0.1], {
-          high: MODELS.loadBar[1] * clamp(share),
-          // More programs want to run than there are processors.
-          tint: share > 1 ? 'alarm' : 'light',
-          lit: true,
-        });
-      }
-    });
-  }
-  if (dials.length > 0) {
-    put('controlRoom', null, [CONTROL_ROOM, 0, CONTROL_Z]);
-  }
-  const apart = 50 / Math.max(1, dials.length);
-  const dial = Math.min(1, apart / 7.4);
-  dials.forEach((building, i) => {
-    const x = CONTROL_ROOM + (i - (dials.length - 1) / 2) * Math.min(apart, 11);
-    const [size, , thick] = MODELS.dial;
-    const z = CONTROL_Z + MODELS.controlRoom[2] / 2;
-    control.place(building, around(x, z, size * dial, [1.4, 1.4 + size * dial], thick * 2));
-    put('dial', building, [x, 1.4, z], { size: dial });
-    // Like the hand of a clock, from the lower left over the top to the lower right.
-    const lean = 0.75 * Math.PI * (1 - 2 * clamp(building.level ?? 0));
-    put('needle', building, [x, 1.4, z + 0.45], { size: dial, lean });
-  });
-  const span = (PYLONS[1] - PYLONS[0]) / Math.max(1, meters.length);
-  meters.forEach((building, i) => {
-    const [wide, high, deep] = MODELS.pylon;
-    const size = Math.min(1, span / (wide + 2));
-    const x = PYLONS[0] + i * span;
-    control.place(building, around(x, CONTROL_Z, wide * size, [0, high * size], deep * size));
-    put('pylon', building, [x, 0, CONTROL_Z], { size });
-    put('wires', building, [x + span / 2, 18.6 * size, CONTROL_Z], {
-      size,
-      wide: span,
-      ...(typeof building.shade === 'number' ? { tint: building.shade, lit: true } : {}),
-    });
-    if (i === meters.length - 1) {
-      put('pylon', null, [x + span, 0, CONTROL_Z], { size });
-    }
-  });
-  others.push(
-    ...control.buildings
-      .filter((building) => ![...load, ...dials, ...meters].includes(building))
-      .map((building) => ({ building, place: control.place })),
-  );
-
-  // --- the plant: a tower per core, a hall per thread, and coal for what waits ---
-  const queues = open('Queues', CORES_X, CORES_Z);
-  const queueOf = new Map(queues.buildings.map((building) => [building.id, building]));
-  const cores = coresOf(threads.buildings);
-  const { columns, scale } = gridFor(
-    cores.length,
-    CORES_X[1] - CORES_X[0],
-    CORES_Z[1] - CORES_Z[0],
-  );
-  const rows = Math.ceil(cores.length / columns);
-  cores.forEach((core, i) => {
-    const x = CORES_X[0] + (((i % columns) + 0.5) * (CORES_X[1] - CORES_X[0])) / columns;
-    const z = CORES_Z[1] - ((Math.floor(i / columns) + 0.5) * (CORES_Z[1] - CORES_Z[0])) / rows;
+  // --- the plant: a tower per core, and a hall per thread with a turbine on its roof ---
+  const threads = open('Processors', PLANT_X, PLANT_Z);
+  const towers = towersFor(threads.buildings);
+  const [wide, deep] = [PLANT_X[1] - PLANT_X[0], PLANT_Z[1] - PLANT_Z[0]];
+  const { columns, scale } = gridFor(towers.length, wide, deep);
+  const rows = Math.ceil(towers.length / columns);
+  towers.forEach((halls, i) => {
+    const x = PLANT_X[0] + (((i % columns) + 0.5) * wide) / columns;
+    const z = PLANT_Z[1] - ((Math.floor(i / columns) + 0.5) * deep) / rows;
+    const first = halls[0]?.building ?? null;
     const [towerWide, towerHigh] = MODELS.coolingTower;
     const towerZ = z + CORE.tower * scale;
-    put('coolingTower', core[0] ?? null, [x, 0, towerZ], { size: scale });
-    const busy = core.reduce((sum, { level }) => sum + (level ?? 0), 0) / core.length;
+    put('coolingTower', first, [x, 0, towerZ], { size: scale });
+    const busy = halls.reduce((sum, { building }) => sum + (building.level ?? 0), 0) / halls.length;
     if (busy >= IDLE) {
       const size = scale * (0.35 + 0.65 * clamp(busy));
       const [puff] = MODELS.steam;
@@ -252,62 +150,174 @@ export function placePowerStation(quarter: Quarter, ground: Rect): CivicPlan {
           towerHigh * scale - (puff / 3) * size,
           towerZ + back * size,
         ] as const;
-        put('steam', core[0] ?? null, at, { size, move: { ...move, start: n / PUFFS } });
+        put('steam', first, at, { size, move: { ...move, start: n / PUFFS } });
       }
     }
-    const each = (towerWide * scale) / core.length;
+    const each = (towerWide * scale) / halls.length;
     const [hallWide, , hallDeep] = MODELS.hall;
-    const wide = Math.min(hallWide * scale, each * 0.97);
-    core.forEach((thread, k) => {
-      const at = x + (k - (core.length - 1) / 2) * each;
+    const width = Math.min(hallWide * scale, each * 0.97);
+    halls.forEach(({ building, clock }, k) => {
+      const at = x + (k - (halls.length - 1) / 2) * each;
       const hallZ = z + CORE.hall * scale;
-      const stretch = wide / hallWide;
+      const stretch = width / hallWide;
       const wheel = scale * Math.min(1, stretch);
-      const [roofY, roofZ] = [7.45 * scale, hallZ + (hallDeep / 2 - 1.5) * scale];
-      const top = roofY + MODELS.turbine[1] * wheel;
-      threads.place(thread, around(at, hallZ, wide, [0, top], hallDeep * scale), {
+      const roof = 7.4 * scale;
+      const top = roof + MODELS.turbine[1] * wheel;
+      threads.place(building, around(at, hallZ, width, [0, top], hallDeep * scale), {
         // The tower belongs to all threads of its core, so each gets a slice of it.
         also: [around(at, towerZ, each, [0, towerHigh * scale], towerWide * scale)],
       });
-      put('hall', thread, [at, 0, hallZ], { size: scale, wide });
-      put('turbine', thread, [at, roofY, roofZ], { size: wheel });
-      const clock = numberOf(thread, 'cpu', 'frequency') ?? 0;
-      put('rotor', thread, [at, roofY + 0.7 * wheel, roofZ + 0.5 * wheel], {
+      put('hall', building, [at, 0, hallZ], { size: scale, wide: width });
+      put('turbine', building, [at, roof, hallZ], { size: wheel });
+      put('rotor', building, [at, roof + 0.9 * wheel, hallZ], {
         size: wheel,
         // A processor that has nothing to do sleeps, whatever its clock rate.
-        move: { kind: 'spin', pace: (thread.level ?? 0) < IDLE ? 0 : clock / ONE_TURN },
+        move: { kind: 'turn', pace: (building.level ?? 0) < IDLE ? 0 : clock / ONE_TURN },
       });
-      for (let n = 0; n < litOf(thread.level ?? 0, HALL.windows); n++) {
+      for (let n = 0; n < litOf(building.level ?? 0, HALL.windows); n++) {
         const window = at + (n - (HALL.windows - 1) / 2) * HALL.bay * stretch;
-        put('hallLight', thread, [window, 0.8 * scale, hallZ + (hallDeep / 2 - 0.35) * scale], {
+        put('hallLight', building, [window, 0.8 * scale, hallZ + (hallDeep / 2 - 0.35) * scale], {
           size: scale,
           wide: MODELS.hallLight[0] * stretch,
           tint: 'light',
           lit: true,
         });
       }
-      const queue = queueOf.get(thread.id.replace('cpu/', 'run queues/'));
-      if (queue === undefined) {
-        return;
+    });
+  });
+
+  // --- the substation: gray transformers and power lines, in the color of the watts ---
+  const [yardWide] = MODELS.substation;
+  const yardZ = (FRONT_Z[0] + FRONT_Z[1]) / 2;
+  const substation = open(
+    'Substation',
+    [SUBSTATION_X - yardWide / 2, SUBSTATION_X + yardWide / 2],
+    FRONT_Z,
+  );
+  const meters = bundled(substation.buildings, TRANSFORMERS.x.length);
+  if (meters.length > 0) {
+    put('substation', null, [SUBSTATION_X, 0, yardZ]);
+    const heatOf = ({ shade }: Building): number => (typeof shade === 'number' ? shade : -1);
+    const [box, high, deepBox] = MODELS.transformer;
+    TRANSFORMERS.x.forEach((x, i) => {
+      const meter = meters[i] ?? null;
+      if (meter !== null) {
+        const [back, front] = TRANSFORMERS.z;
+        const middle = (back + front) / 2;
+        substation.place(meter, around(x, middle, box, [0, high], front - back + deepBox));
       }
-      queueOf.delete(queue.id);
-      const trackZ = z + CORE.siding * scale;
-      const [, wagonHigh, wagonDeep] = MODELS.wagon;
-      queues.place(queue, around(at, trackZ, wide, [0, wagonHigh * scale], wagonDeep * scale));
-      put('siding', queue, [at, 0, trackZ], { size: scale, wide });
-      const wagons =
-        queue.shade === 'quiet' ? 0 : 1 + Math.round(clamp(queue.height) * (MOST_WAGONS - 1));
-      for (let n = 0; n < wagons; n++) {
-        const wagon = at + (n - (MOST_WAGONS - 1) / 2) * 3.1 * stretch;
-        put('wagon', queue, [wagon, 0.3 * scale, trackZ], {
-          size: scale,
-          wide: MODELS.wagon[0] * stretch,
+      for (const z of TRANSFORMERS.z) {
+        put('transformer', meter, [x, 0, z]);
+        if (meter !== null && heatOf(meter) >= 0) {
+          put('transformerLight', meter, [x, 1.6, z + deepBox / 2 - 0.4], {
+            tint: meter.shade,
+            lit: true,
+          });
+        }
+      }
+    });
+    // The lines carry everything, so they show the meter that counts the most: the whole chip.
+    const all = meters.reduce((most, meter) => (heatOf(meter) > heatOf(most) ? meter : most));
+    PYLONS.forEach((x, i) => {
+      const next = PYLONS[i + 1];
+      put('pylon', all, [x, 0, LINES_Z]);
+      if (next !== undefined) {
+        put('wires', all, [(x + next) / 2, 18.6, LINES_Z], {
+          wide: next - x,
+          ...(heatOf(all) >= 0 ? { tint: all.shade, lit: true } : {}),
         });
       }
     });
-  });
-  others.push(...[...queueOf.values()].map((building) => ({ building, place: queues.place })));
+  }
 
-  placeRest('shed', others, [-59, 59], [-67, -61]);
+  // --- the battery: ten containers, of which as many shine as it is charged, and one post that feeds it ---
+  const power = open('Battery', [BATTERY_X[0], CHARGER.x + 2.5], FRONT_Z);
+  const batteries = power.buildings
+    .filter(({ level }) => level !== null)
+    // Those of the computer before those of a mouse.
+    .sort((a, b) => Number(b.name.startsWith('BAT')) - Number(a.name.startsWith('BAT')))
+    .slice(0, MOST_BATTERIES);
+  const lot = (FRONT_Z[1] - FRONT_Z[0]) / Math.max(1, batteries.length);
+  const [boxWide, boxHigh, boxDeep] = MODELS.batteryBox;
+  const perRow = CELLS / 2;
+  const fit = Math.min(
+    1,
+    (BATTERY_X[1] - BATTERY_X[0]) / perRow / (boxWide * 1.25),
+    lot / 2 / (boxDeep * 1.15),
+  );
+  batteries.forEach((building, i) => {
+    const middleX = (BATTERY_X[0] + BATTERY_X[1]) / 2;
+    const middleZ = FRONT_Z[1] - (i + 0.5) * lot;
+    const [apart, deeper] = [boxWide * 1.25 * fit, boxDeep * 1.15 * fit];
+    power.place(
+      building,
+      around(middleX, middleZ, perRow * apart, [0, boxHigh * fit], 2 * deeper * 0.99),
+    );
+    const charged = Math.ceil(clamp(building.level ?? 0) * CELLS);
+    for (let k = 0; k < CELLS; k++) {
+      const x = middleX + ((k % perRow) - (perRow - 1) / 2) * apart;
+      const z = middleZ + (k < perRow ? 0.5 : -0.5) * deeper;
+      put('batteryBox', building, [x, 0, z], { size: fit });
+      if (k < charged) {
+        put('batteryLight', building, [x, 3.6 * fit, z + (boxDeep / 2 - 0.05) * fit], {
+          size: fit,
+          tint: building.shade,
+          lit: true,
+        });
+      }
+    }
+  });
+  const chargers = power.buildings.filter(({ level }) => level === null);
+  const charger = chargers.find(({ shade }) => shade === 'good') ?? chargers[0];
+  if (charger !== undefined) {
+    const [postWide, postHigh, postDeep] = MODELS.charger;
+    const { x, z, size } = CHARGER;
+    power.place(charger, around(x, z, postWide * size, [0, postHigh * size], postDeep * size));
+    put('charger', charger, [x, 0, z], { size });
+    if (charger.shade === 'good') {
+      put('chargerLight', charger, [x, 2.8 * size, z + (postDeep / 2) * size], {
+        size,
+        tint: 'good',
+        lit: true,
+      });
+    }
+  }
+
+  // --- the solar field: the busier the graphics card, the more panels shine ---
+  const field = open('Solar field', SOLAR_X, FRONT_Z);
+  // A card without hardware of its own, such as a dock over USB, only shows what another one has drawn.
+  const cards = bundled(
+    field.buildings.filter(({ facts }) => facts.some(({ key }) => key === 'device')),
+    MOST_CARDS,
+  );
+  const [panelWide, panelHigh] = MODELS.solarPanel;
+  const strip = (FRONT_Z[1] - FRONT_Z[0]) / Math.max(1, cards.length);
+  const cell = (SOLAR_X[1] - SOLAR_X[0]) / PANELS.columns;
+  const panels = Math.min(1, strip / PANELS.rows / 7.6);
+  cards.forEach((building, i) => {
+    const middleX = (SOLAR_X[0] + SOLAR_X[1]) / 2;
+    const middleZ = FRONT_Z[1] - (i + 0.5) * strip;
+    field.place(
+      building,
+      around(middleX, middleZ, SOLAR_X[1] - SOLAR_X[0], [0, panelHigh * panels], strip * 0.98),
+    );
+    const count = PANELS.columns * PANELS.rows;
+    const lit = litOf(building.level ?? 0, count);
+    for (let k = 0; k < count; k++) {
+      const x = SOLAR_X[0] + ((k % PANELS.columns) + 0.5) * cell;
+      const row = Math.floor(k / PANELS.columns);
+      const z = middleZ + ((PANELS.rows - 1) / 2 - row) * (strip / PANELS.rows);
+      const more = { size: panels, wide: Math.min(panelWide, cell * 0.94) };
+      put('solarPanel', building, [x, 0, z], more);
+      if (k < lit) {
+        put('solarLight', building, [x, 0.06, z], {
+          ...more,
+          wide: more.wide * 0.93,
+          tint: 'light',
+          lit: true,
+        });
+      }
+    }
+  });
   return plan;
 }

@@ -24,8 +24,8 @@ type Plot = readonly [name: string, width: number, depth: number];
 /** Groups of plots from west to east. The TV Tower and the City gates stand at x = 0, on both ends of the bridge. */
 const NORTH: readonly (readonly Plot[])[] = [
   [
-    ['Power station', 122, 211],
-    ['Bell tower', 94, 166],
+    ['Power station', 122, 156],
+    ['Fire station', 72, 62],
   ],
   [
     ['Reichstag', 222, 211],

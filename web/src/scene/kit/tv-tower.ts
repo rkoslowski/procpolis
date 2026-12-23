@@ -1,5 +1,5 @@
 import { PLINTH } from '../../layout/landmark';
-import { CELLS, MODELS, SCALE, SPHERE } from '../../layout/tv-tower';
+import { MODELS, SCALE, SPHERE } from '../../layout/tv-tower';
 import {
   frame,
   paint,
@@ -230,80 +230,6 @@ function cabinet(b: Builder): void {
   }
 }
 
-// ---------- power ----------
-
-function battery(b: Builder): void {
-  const at: P2 = [0, -6];
-  const top = 1.5 + CELLS * 1.2;
-  const turn = (profile: readonly P2[], m: Paint): void => {
-    b.lathe(at, profile, 40, m, 0, 16);
-  };
-  turn(
-    [
-      [5.7, 0],
-      [5.7, 1.5],
-      [0, 1.5],
-    ],
-    P.steel,
-  );
-  turn(
-    [
-      [4.2, 1.5],
-      [4.2, top],
-    ],
-    dark,
-  );
-  turn(
-    [
-      [5.7, top],
-      [5.7, top + 1.2],
-      [0, top + 1.2],
-    ],
-    P.steel,
-  );
-  turn(
-    [
-      [2, top + 1.2],
-      [2, 15.9],
-      [0, 15.9],
-    ],
-    steel,
-  );
-  for (let i = 0; i < 4; i++) {
-    const a = ((i + 0.5) * Math.PI) / 2;
-    b.strut(onCircle(at[1], 5.4, a, 1), onCircle(at[1], 5.4, a, top + 0.4), 0.45, P.steel);
-  }
-}
-
-function batteryCell(b: Builder): void {
-  b.lathe(
-    [0, -5],
-    [
-      [4.2, 0],
-      [4.9, 0.1],
-      [4.9, 0.85],
-      [4.2, 0.95],
-    ],
-    40,
-    LAMP,
-    0,
-    16,
-  );
-}
-
-/** A post for charging, as for cars. */
-function charger(b: Builder): void {
-  b.box([-1.4, 1.4], [0, 0.4], [-2.3, -0.1], concrete);
-  b.box([-1.1, 1.1], [0.4, 5.9], [-1.9, -0.2], white, P.steel);
-  const f = frame(0, 0, -0.2);
-  b.face(f, -0.8, 0.8, 2.7, 5.3, 0.04, dark);
-  ring(b, [0, 1.6], [0, 0.45], -0.12, P.steel);
-}
-
-const cable = (b: Builder): void => {
-  b.box([-0.4, 0.4], [0.1, 0.6], [-9.9, -0.1], LAMP);
-};
-
 // ---------- the ground ----------
 
 function tvSite(b: Builder, r: Random): void {
@@ -318,8 +244,6 @@ function tvSite(b: Builder, r: Random): void {
       tree(b, r, s * 44, -110 - i * 14, 9 + r() * 2.5, PLINTH);
     }
   }
-  // The line that takes the power from the chargers to the batteries.
-  b.box([-46, 47], [PLINTH, PLINTH + 0.5], [-22.2, -21.2], P.steel);
 }
 
 function shed(b: Builder): void {
@@ -343,10 +267,5 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   breeze: { build: breeze },
   cabinet: { build: cabinet },
   cabinetBar: { build: slab(MODELS.cabinetBar) },
-  battery: { build: battery },
-  batteryCell: { build: batteryCell },
-  charger: { build: charger },
-  chargerLight: { build: slab(MODELS.chargerLight) },
-  cable: { build: cable },
   tvShed: { build: shed },
 };
