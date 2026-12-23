@@ -133,6 +133,12 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       change it, extra rights for some users. The exact kind is in the info panel.
     - "Recently changed" is new: in the last hour, day or week.
     - Remove the view of the SELinux labels. The label is in the info panel of each file.
-- [ ] **Discuss the size of the landmarks** compared with the other buildings.
+- [x] **Discuss the size of the landmarks** compared with the other buildings.
+  - Landmarks are true to scale: one meter is as long as for the houses of the files, on every machine. Until now they
+    grew with the number of files, and were about 26 times too large in a city of 410,000.
+  - Small things that say something are two to three times larger than life: containers, fans, bollards, batteries.
+  - Where a design leaves the size open, importance decides. Large: TV Tower, Reichstag, Power station, Gasometer.
+    Medium: Town hall, City gates, Apps, Container terminal, Storage, Workshop. Small: fire station, Shipyard, Tacheles.
+  - Each plot is only as large as what stands on it.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
