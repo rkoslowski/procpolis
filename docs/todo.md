@@ -4,7 +4,7 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
 
 - [x] **Review every building and landmark**: which parts can look better, which can be simpler, and which can go and be
       only a detail in the info panel.
-      Landmark by landmark; what is decided is built after the round:
+      What is decided is built in the order of the [building plan](plan-new-center.md):
   - Power station
     - Keep the cooling towers, the steam and the brick halls. The turbine lies flat on the roof instead of standing up.
     - Remove the coal wagons and their tracks, the load tower, the control room with its dials and the screens on the
