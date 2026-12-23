@@ -36,9 +36,15 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Keep the tower with its sphere. Its label says the highest temperature.
     - Keep only the three thermometers that are closest to their limit. The info panel lists all.
     - Remove the gray cabinets: voltage, current, power and clock rates become details in the info panel.
-    - Keep the fans, but with a better design. Open: which one.
-    - The battery and one charging post move to the substation of the power station. Open: a different design for the
-      battery; if none is better, the large one stays.
+    - The fans become large computer fans that lie flat in a low cooling unit: wide curved blades and a ring of light.
+      The faster they turn, the brighter the ring.
+    - The battery and one charging post move to the substation of the power station. The battery becomes ten white
+      containers with a strip of light each: one per 10% of charge, orange when nearly empty.
+  - Shipyard
+    - Keep the ships and their three places: in the water, on the ramp, in the dry dock.
+    - The boot menu becomes a detail in the info panel. The large warehouse becomes a small, low shed.
+    - Keep one crane, next to the ramp.
+    - The labels say what a ship is: "Running", "After the next restart", "Previous". The version is in the info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
