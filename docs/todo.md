@@ -23,8 +23,7 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       flag on the roof stays.
     - One glass visitor pavilion replaces the entrance checks and the barriers. It flashes red when SELinux refuses
       something. The security modules and the refused actions are in its info panel.
-    - The kernel's threads leave the corner towers: the more of them work, the more windows of the building are lit. Up
-      close they walk on the forecourt.
+    - The kernel's threads leave the corner towers: the more of them work, the more windows of the building are lit.
     - One long office building (Paul-Löbe-Haus) replaces the blocks of the modules. A window per module: lit when
       something uses it, dark when it is only loaded, orange without a valid signature. The list is in its info panel.
   - Gasometer
@@ -98,7 +97,10 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       from far away.
     - Towers begin at about 10 MB instead of 1 MB.
   - Figures
-    - Remove the people: too complicated. Open: something simpler for running programs.
+    - Remove the people: too complicated. Only light shows running programs: more lit windows for more processes, and
+      a warmer light, from soft yellow to bright orange, the harder they work.
+    - A selected process has a white ring around its building, and its roads start there. Its state, disk, network and
+      memory are in the info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
