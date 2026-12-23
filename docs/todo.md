@@ -72,7 +72,6 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - Workshop
     - One nice, large building replaces everything: the brick hall of the railway works with a closed roof. All devices,
       drivers and firmware updates are in its info panel.
-    - Open: a red "on air" sign over the entrance while a program has the camera or a microphone open.
   - Storage
     - Remove the subway station and the cars in the yard.
     - Each disk becomes a roundhouse, and it should look nice: ten stalls in a circle around a turntable, with a gap for
@@ -85,6 +84,14 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Runtimes and add-ons are in the info panel of the apps that use them. The label says when some are not needed
       anymore: "2 unused runtimes, 1.4 GB".
     - Remove the building with the tent roof. The sizes of the storage are in the info panel.
+  - Town hall
+    - Keep the town hall with its clock, the World Clock and the burnt-out houses.
+    - Of the high-rises, keep only those that use a lot of memory or have a problem, about 20. The info panel lists all.
+    - Remove the squares on squares. Two blocks replace them: "Your apps" and "System services".
+    - Remove all signs on the roofs (red light, flag, ice) and the board of started programs. What failed is in the
+      label and the info panel.
+    - One house for each real person. The other accounts, the groups of users and the services that don't run are in the
+      info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
