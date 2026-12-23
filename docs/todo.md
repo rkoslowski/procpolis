@@ -13,7 +13,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Remove the cinema. The graphics card becomes a solar field: the busier it is, the more panels are lit. Its memory
       becomes a detail in the info panel.
   - Bell tower
-    - Remove it. Open: a new concept for the interrupts.
+    - Remove it. A brick fire station takes its place: a gate per device, and the lamp above it flashes while the device
+      calls, faster the more often. Calls between processors and the follow-up work become details in the info panel.
+  - Reichstag
+    - Keep the building, the dome and the lit doors.
+    - The white domes (audit log) and the cabins (eBPF programs) become details in the info panel.
+    - The kernel's threads leave the corner towers. Open: how to show them.
+    - Open: something else for the flags on the lawn, for the entrance checks with their barriers, and for the modules.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
