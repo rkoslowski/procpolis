@@ -60,8 +60,8 @@ TEST_CASE("parse_denial decodes names that the kernel wrote as hex, and prefers 
 
 TEST_CASE("parse_denial reads what AppArmor refused") {
     const auto file = must(parse_denial(
-        "audit(1.2:203): apparmor=\"DENIED\" operation=\"open\" class=\"file\" profile=\"who\" "
-        "name=\"/etc/passwd\" pid=2107 comm=\"who\" requested_mask=\"r\" denied_mask=\"r\" fsuid=0",
+        R"(audit(1.2:203): apparmor="DENIED" operation="open" class="file" profile="who" )"
+        R"(name="/etc/passwd" pid=2107 comm="who" requested_mask="r" denied_mask="r" fsuid=0)",
         false));
     CHECK(file == proto::Denial{.process = 0,
                                 .pid = 2107,
@@ -73,30 +73,27 @@ TEST_CASE("parse_denial reads what AppArmor refused") {
                                 .name = "/etc/passwd",
                                 .permissive = false,
                                 .from_program = false});
-    const auto right = must(parse_denial("apparmor=\"ALLOWED\" operation=\"capable\" class=\"cap\" "
-                                         "profile=\"virt\" pid=1 comm=\"virt\" capability=38  "
-                                         "capname=\"perfmon\"",
+    const auto right = must(parse_denial(R"(apparmor="ALLOWED" operation="capable" class="cap" )"
+                                         R"(profile="virt" pid=1 comm="virt" capability=38  )"
+                                         R"(capname="perfmon")",
                                          false));
     CHECK(right.target == "perfmon");
     CHECK(right.permissive); // a profile that only complains
     // Older kernels don't name the class, and paths with a space are written as hex.
     const auto old = must(parse_denial(
-        "apparmor=\"DENIED\" operation=\"open\" profile=\"p\" name=2F746D702F782079", false));
+        R"(apparmor="DENIED" operation="open" profile="p" name=2F746D702F782079)", false));
     CHECK(old.target == "/tmp/x y");
     CHECK(old.target_class == "file");
-    CHECK_FALSE(
-        parse_denial("apparmor=\"STATUS\" operation=\"profile_load\" profile=\"p\"", false));
-    CHECK_FALSE(
-        parse_denial("apparmor=\"AUDIT\" operation=\"userns_create\" profile=\"p\"", false));
-    CHECK_FALSE(parse_denial("apparmor=\"DENIED\" operation=\"open\"", false));
+    CHECK_FALSE(parse_denial(R"(apparmor="STATUS" operation="profile_load" profile="p")", false));
+    CHECK_FALSE(parse_denial(R"(apparmor="AUDIT" operation="userns_create" profile="p")", false));
+    CHECK_FALSE(parse_denial(R"(apparmor="DENIED" operation="open")", false));
     CHECK_FALSE(parse_denial("apparmor=", false));
     // Neither can hide behind a name that sounds like the other.
-    CHECK(must(parse_denial("avc:  denied  { read } for comm=\"apparmor=\"x\" scontext=a:b:c "
+    CHECK(must(parse_denial(R"(avc:  denied  { read } for comm="apparmor="x" scontext=a:b:c )"
                             "tcontext=d tclass=file",
                             false))
               .source == "a:b:c");
-    CHECK(must(parse_denial("apparmor=\"DENIED\" operation=\"open\" profile=\"p\" name=\"avc:\"",
-                            false))
+    CHECK(must(parse_denial(R"(apparmor="DENIED" operation="open" profile="p" name="avc:")", false))
               .target == "avc:");
 }
 
