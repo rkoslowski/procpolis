@@ -1,23 +1,13 @@
 import { PLINTH } from '../../layout/landmark';
 import { WATER } from '../../layout/center';
-import { BOARD, MODELS } from '../../layout/westhafen';
-import {
-  frame,
-  paint,
-  Surface,
-  type Builder,
-  type P2,
-  type P3,
-  type Paint,
-  type Random,
-} from './builder';
+import { BASIN, MODELS } from '../../layout/westhafen';
+import { frame, paint, Surface, type Builder, type P2, type P3, type Paint } from './builder';
 import { LAMP, ledge, P, storeys, type Grid, type LandmarkBuild } from './parts';
 
-// The Westhafen: a basin with ships, cranes, and the brick warehouse with its tower. Which model means what is decided
+// The Westhafen: a basin with ships, a crane, and a shed. Which model means what is decided
 // in layout/westhafen.ts, which also has their sizes. In meters: x from the middle, the front at z = 0.
 
 const brick = paint(Surface.Brick, '#8f4f38');
-const stone = paint(Surface.Stone, '#b3aa98');
 const quay = paint(Surface.Slabs, '#9a948a');
 const wall = paint(Surface.Stone, '#6e6a63');
 const water = paint(Surface.Metal, '#2d4b57');
@@ -191,69 +181,33 @@ function crane(b: Builder): void {
   b.box([-0.8, 0.8], [12.6, 14], [-1.5, -0.1], P.iron);
 }
 
-function granary(b: Builder): void {
-  const depth = MODELS.granary[2];
-  const windows: Grid = {
-    bay: 3.1,
-    share: 0.42,
-    sill: 1,
-    head: 0.7,
-    arch: 'segment',
-    fill: 'grid',
-  };
-  const long = { x: [-37, 21] as P2, z: [-depth + 0.6, -0.8] as P2 };
-  storeys(b, { ...long, y: 0, floors: 1, floor: 5 }, { ...windows, bay: 4.4, share: 0.6 }, stone);
-  storeys(b, { ...long, y: 5, floors: 6, floor: 3.6 }, windows, brick);
-  ledge(b, long, 5, 0.4, 0.25, stone);
-  ledge(b, long, 26.6, 0.6, 0.5, stone);
-  const mid = (long.z[0] + long.z[1]) / 2;
-  b.sweep(
-    [long.x[0] - 0.4, long.x[1]],
-    [
-      [long.z[1] + 0.4, 27.2],
-      [mid, 34],
-      [long.z[0] - 0.4, 27.2],
-    ],
-    [P.tileDark],
+/** A long, low shed with gates to the dock. */
+function harborShed(b: Builder): void {
+  const [wide, , deep] = MODELS.harborShed;
+  const block = { x: [-wide / 2 + 0.6, wide / 2 - 0.6] as P2, z: [-deep + 0.6, -0.6] as P2 };
+  storeys(
+    b,
+    { ...block, y: 0, floors: 1, floor: 4.6 },
+    { bay: 5.4, share: 0.66, sill: 0.1, head: 0.9, arch: 'segment', fill: 'grid', depth: 0.3 },
     brick,
   );
-  // The tower at its end, with a clockless crown of its own.
-  const tower = { x: [21, 36] as P2, z: [-depth + 3, -4] as P2 };
-  storeys(b, { ...tower, y: 0, floors: 1, floor: 5 }, { ...windows, bay: 5, share: 0.5 }, stone);
-  storeys(b, { ...tower, y: 5, floors: 8, floor: 3.8 }, { ...windows, bay: 3.7 }, brick);
-  ledge(b, tower, 35.4, 0.8, 0.7, stone);
-  const top = { x: [23, 34] as P2, z: [-depth + 5, -6] as P2 };
-  storeys(b, { ...top, y: 36.2, floors: 1, floor: 4.6 }, { ...windows, arch: 'round' }, brick);
-  b.lathe(
-    [28.5, -depth / 2 + 0.5],
+  const mid = (block.z[0] + block.z[1]) / 2;
+  b.sweep(
+    [block.x[0] - 0.5, block.x[1] + 0.5],
     [
-      [8.6, 40.8],
-      [4, 43.6],
-      [0.3, 46.8],
+      [block.z[1] + 0.5, 4.6],
+      [mid, 6.9],
+      [block.z[0] - 0.5, 4.6],
     ],
-    4,
-    P.copper,
-    Math.PI / 4,
-    4,
+    [P.roofing],
+    brick,
   );
-  // The dark board on which the ships are announced.
-  const f = frame(0, 0, -0.8);
-  const [x0, x1] = BOARD.x;
-  const [y0, y1] = BOARD.y;
-  b.block(f, [x0 - 1, x1 + 1], [y0 - 0.6, y1 + 0.6], [0, 0.45], dark);
 }
 
-/** A line on the board: a dark plate with a bar of light, like those in old stations. */
-function bootSign(b: Builder): void {
-  const [width, height] = MODELS.bootSign;
-  const f = frame(0, 0, -0.05);
-  b.block(f, [-width / 2, width / 2], [0, height], [-0.5, 0], LAMP);
-}
-
-function harborSite(b: Builder, r: Random): void {
+function harborSite(b: Builder): void {
   const [width, , depth] = MODELS.harborSite;
   const half = width / 2;
-  const back = -50;
+  const back = BASIN[0] - 2;
   const level = PLINTH - WATER;
   b.box([-half, half], [0, PLINTH], [-depth, back], quay);
   // The basin: a wall on two sides, and the water in it, which is that of the Spree.
@@ -261,11 +215,9 @@ function harborSite(b: Builder, r: Random): void {
     b.box(s < 0 ? [-half, -half + 2] : [half - 2, half], [0, PLINTH], [back, 0], wall, quay);
   }
   b.box([-half + 2, half - 2], [0, level], [back, 0], water);
-  // Bollards, the rails of the cranes, and boxes that wait for a ship.
-  for (let i = 0; i < 9; i++) {
-    const x = -32 + i * 8;
+  for (let i = 0; i < 11; i++) {
     b.lathe(
-      [x, back - 1],
+      [-40 + i * 8, back - 1],
       [
         [0.55, PLINTH],
         [0.4, PLINTH + 1],
@@ -276,33 +228,19 @@ function harborSite(b: Builder, r: Random): void {
       P.iron,
     );
   }
-  for (const z of [-51.6, -78.4]) {
-    b.box([-half + 1, half - 1], [PLINTH, PLINTH + 0.15], [z - 0.12, z + 0.12], P.steel);
-  }
-  const colors = ['#8c3b2b', '#2f5d73', '#4c6a45', '#b08a3a'].map((c) => paint(Surface.Seam, c));
-  for (let i = 0; i < 9; i++) {
-    const x = -34 + i * 8.4;
-    const m = colors[Math.floor(r() * colors.length)] ?? cover;
-    b.box([x - 3, x + 3], [PLINTH, PLINTH + 2.6], [-128.6, -126.2], m);
-    if (r() < 0.45) {
-      b.box([x - 3, x + 3], [PLINTH + 2.6, PLINTH + 5.2], [-128.6, -126.2], colors[i % 4] ?? cover);
-    }
+  // The rails of the crane, beside the ramp and the dock.
+  for (const x of [25.5, 34.5]) {
+    b.box([x - 0.15, x + 0.15], [PLINTH, PLINTH + 0.15], [-96, back - 2], P.steel);
   }
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   harborSite: { build: harborSite },
-  granary: { build: granary },
   crane: { build: crane },
   ship: { build: ship },
   shipLights: { build: shipLights },
   shipFlag: { build: shipFlag },
   slip: { build: slip },
   dock: { build: dock },
-  bootSign: { build: bootSign },
-  harborShed: {
-    build: (b) => {
-      b.box([-2.8, 2.8], [0, 3.8], [-5.8, -0.2], brick, P.roofing);
-    },
-  },
+  harborShed: { build: harborShed },
 };

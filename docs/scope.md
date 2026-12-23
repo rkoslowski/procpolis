@@ -149,7 +149,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | logind sessions, seats, users | R3 | Detail | yes | On the building of the user: each session in words (a desktop on seat0, a terminal from another computer, its own systemd) and as facts (kind, class, seat, through which PAM service, since when, its first process). From logind over the system bus, not `/run/systemd/sessions`, whose files say "private data, do not parse" (ADR 0030) |
 | Other systemd daemons | Out |  |  | Covered by their own rows (DNS, journal, hotplug, OOM) |
 | Boot timeline | R3 | Detail | yes | On the running image in the shipyard (a building of its own without images): firmware, loader, kernel, initrd, userspace and in all, from systemd's monotonic timestamps; "still starting" until systemd has finished. Each unit's own start time and how long it took come with its facts (since, took to start) |
-| Boot entries and kernel cmdline | M2 ride | Place | yes | Shipyard; the command line is at the keep |
+| Boot entries and kernel cmdline | M2 ride | Detail | yes | In the info panel of the Shipyard (ADR 0035); the command line is at the Reichstag |
 | Secure Boot state | M2 ride | Look | yes | Reichstag, a bollard. Explained and judged, like all protections |
 | TPM measured boot | Out |  |  | Root-only hashes with no visual meaning |
 | initramfs | Out |  |  | An offline archive, not live state |
@@ -175,10 +175,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
 | Namespace types | M3 ride | Detail | yes | All eight, in the inspector of a process |
-| Namespace groups | M3 ride | Place | yes | Compounds, the sandboxes: who shares one with whom; processes of a container are in its compound instead (ADR 0029) |
+| Namespace groups | M3 ride | Place | yes | Container terminal, one sandpit for all of them (ADR 0035): who shares one with whom; processes of a container are in its compound instead (ADR 0029) |
 | User namespace mappings | M3 ride | Detail | yes | Inspector: who root in there really is |
-| Podman containers | R2 | Place | yes | A compound per running container, with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
-| Image layers | R2 | Detail | yes | On the compound: the image's layers below its own and their size, and the folder its writes go to; from `layers.json` (and `volatile-layers.json`), followed down from the container's own layer. Added 2026-12-23: a building per image, used or not, with the disk space it uses (ADR 0034, done in M6, step 5) |
+| Podman containers | R2 | Place | yes | A shipping container at the container terminal per running container (called "compound" in the code), with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
+| Image layers | R2 | Detail | yes | On the compound: the image's layers below its own and their size, and the folder its writes go to; from `layers.json` (and `volatile-layers.json`), followed down from the container's own layer. Added 2026-12-23: a stack per image, used or not, with the disk space it uses (ADR 0034, done in M6, step 5) |
 | toolbox / distrobox | R2 | Place | yes | A compound of that kind, which says what it shares on purpose: home, session, the host's files |
 | Flatpak sandboxes | R2 | Place | yes | A compound per running app with the processes of its scope; red if a permission leads out (host or home writable, `org.freedesktop.Flatpak`, the whole session bus), what it shares listed (network, all devices, X11, SSH agent, keyring). From `/.flatpak-info` through `/proc/PID/root`, only files of the process's owner (ADR 0029). Its processes then don't count as sandboxed in the safety check |
 | Container networking | R2 | Detail | yes | On the compound: pasta or slirp4netns (matched by the namespace path on their command line) with the ports forwarded from the host, a bridge, none, the host's network, or another container's (a pod) |

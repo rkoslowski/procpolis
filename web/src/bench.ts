@@ -644,7 +644,7 @@ function madeUpSockets(): SocketStore {
 }
 
 const ME = [1000, 1000, 1000, 1000] as const;
-/** Who lives in the compounds: containers, apps, a virtual machine, and sandboxes. */
+/** Who runs at the container terminal: containers, apps, a virtual machine, and sandboxes. */
 function madeUpPeople(): ProcessStore {
   const homes = [
     ...Array.from({ length: 14 }, () => '/user.slice/libpod-a1.scope'),
@@ -689,7 +689,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, string | null>> = {
   guests: 'Guest house',
   storage: 'Storage',
   workshop: 'Workshop',
-  compounds: 'Compounds',
+  terminal: 'Container terminal',
   gates: 'City gates',
   software: 'Software',
   town: 'Town hall',

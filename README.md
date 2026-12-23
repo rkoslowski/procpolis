@@ -19,9 +19,9 @@ ended with.
 
 Behind the files stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
 (graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
-stronger), the Gasometer (memory), the TV Tower (temperatures, fans), the Westhafen (system images), the Tacheles (programs
-from elsewhere), the Brandenburg Gate (the network), the Hackesche Höfe (containers and sandboxes), the old railway works (devices), a
-roundhouse per disk, Potsdamer Platz with a village of shipping containers (installed Flatpak apps and container images, as
+stronger), the Gasometer (memory), the TV Tower (temperatures, fans), a shipyard (system images), the Tacheles (programs
+from elsewhere), the Brandenburg Gate (the network), a container terminal (containers, sandboxes, container images), the old railway works (devices), a
+roundhouse per disk, Potsdamer Platz (installed Flatpak apps, as
 high as the disk space they use) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten
 seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
 

@@ -11,7 +11,6 @@ import type { Rect } from './treemap';
 
 /** Height of a floor, and of a container. */
 const FLOOR = 4;
-const CRATE = 2.6;
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
@@ -27,12 +26,6 @@ export const MODELS = {
   clayFloor: [12, FLOOR, 12],
   clayRoof: [12, 2, 12],
   forumTent: [44, 40, 44],
-  crateBlue: [12.6, CRATE, 12.6],
-  crateRed: [12.6, CRATE, 12.6],
-  crateSand: [12.6, CRATE, 12.6],
-  crateLight: [12.6, CRATE, 12.6],
-  crateRoof: [12.6, 2.4, 12.6],
-  portalCrane: [30, 62, 22],
   platzKiosk: [6, 4, 6],
 } as const satisfies Record<string, Size>;
 
@@ -46,8 +39,6 @@ const APPS: { readonly x: Span; readonly z: Span } = { x: [-108, 2], z: [-184, -
 const MIDDLE: Span = [8, 54];
 const RUNTIMES: Span = [-184, -64];
 const TENTS: Span = [-56, -10];
-const VILLAGE: { readonly x: Span; readonly z: Span } = { x: [64, 108], z: [-184, -42] };
-const CRANES: Span = [-37, -8];
 /** The street between the tent and the village, and what stands on its corner. */
 export const STREET: Span = [56, 62];
 
@@ -71,9 +62,6 @@ const BRICK: Tower = {
   crown: 'brickCrown',
 };
 const CLAY: Tower = { floor: 'clayFloor', crown: 'clayRoof' };
-
-/** Colors of the containers, from the ground up. They mean nothing. */
-const CRATES = ['crateBlue', 'crateRed', 'crateSand'] as const;
 
 /** Small ones in front, or the high ones would hide them. */
 const bySize = (buildings: readonly Building[]): Building[] =>
@@ -136,37 +124,9 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
   towers('Runtimes', BRICK, MIDDLE, [RUNTIMES[0], border]);
   towers('Add-ons', CLAY, MIDDLE, [border + 3, RUNTIMES[1]]);
 
-  // --- container images: a stack of containers, turned from level to level ---
-  const images = open('Container images', VILLAGE.x, VILLAGE.z);
-  const crate = MODELS.crateBlue[0];
-  const stacks: (() => void)[] = [];
-  spread(bySize(images.buildings), VILLAGE.x, VILLAGE.z, crate, (building, x, z, size) => {
-    const gray = building.shade === 'quiet' ? { tint: 'quiet' as const } : {};
-    const levels = Math.max(1, Math.round((building.height * TALLEST) / CRATE));
-    const lit = lightsOf(building, levels);
-    for (let i = 0; i < levels; i++) {
-      const more = { size, high: CRATE, turn: ((i % 2) * Math.PI) / 2 };
-      put(CRATES[i % CRATES.length] ?? 'crateBlue', building, [x, i * CRATE, z], {
-        ...more,
-        ...gray,
-      });
-      if (i < lit) {
-        put('crateLight', building, [x, i * CRATE, z], { ...more, tint: 'light', lit: true });
-      }
-    }
-    const top = levels * CRATE;
-    const high = MODELS.crateRoof[1];
-    put('crateRoof', building, [x, top, z], { size, high, ...gray });
-    const box = around(x, z, crate * size, [0, top + high]);
-    stacks.push(() => {
-      images.place(building, box);
-    });
-  });
-  largestFirst(stacks);
-
   // --- where the files of all of them are kept ---
   const small: Parameters<typeof placeRest>[1][number][] = [];
-  const storage = (name: string, model: 'forumTent' | 'portalCrane', x: Span, z: Span): void => {
+  const storage = (name: string, model: 'forumTent', x: Span, z: Span): void => {
     const { buildings, place } = open(name, x, z);
     small.push(
       ...buildings.filter(({ height }) => height < SMALL).map((building) => ({ building, place })),
@@ -180,7 +140,6 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
     });
   };
   storage('Repositories', 'forumTent', MIDDLE, TENTS);
-  storage('Image storage', 'portalCrane', VILLAGE.x, CRANES);
   placeRest('platzKiosk', small, APPS.x, [-9, -2]);
   return plan;
 }

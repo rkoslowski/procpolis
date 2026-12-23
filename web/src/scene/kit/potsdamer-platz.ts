@@ -26,11 +26,6 @@ const gold = paint(Surface.Metal, '#d9a93c');
 const clay = paint(Surface.Ceramic, '#c98a54');
 const cloth = paint(Surface.Paint, '#eef0ee');
 const glassWall = paint(Surface.Paint, '#8fa7ad');
-const blue = paint(Surface.Seam, '#2f6486');
-const red = paint(Surface.Seam, '#a5432f');
-const sand = paint(Surface.Seam, '#c79a48');
-const yellow = paint(Surface.Paint, '#d9a02b');
-const dark = paint(Surface.Paint, '#22272a');
 const pavement = paint(Surface.Slabs, '#a59f94');
 const street = paint(Surface.Gravel, '#4d4f51');
 const line = paint(Surface.Paint, '#d9d6cc');
@@ -288,97 +283,6 @@ function tent(b: Builder): void {
   );
 }
 
-// ---------- the village ----------
-
-const CRATE_HALF = MODELS.crateBlue[0] / 2;
-const CRATE_HIGH = MODELS.crateBlue[1];
-/** The middle of each of the four containers side by side. */
-const CRATE_ROWS = [-4.75, -1.58, 1.58, 4.75];
-const CRATE_WIDE = 2.7;
-
-/** Four containers side by side, with a glass wall at both ends. */
-const crates =
-  (m: Paint): LandmarkBuild['build'] =>
-  (b) => {
-    const [z0, z1]: P2 = [-2 * CRATE_HALF + 0.1, -0.1];
-    for (const x of CRATE_ROWS) {
-      const [x0, x1]: P2 = [x - CRATE_WIDE / 2, x + CRATE_WIDE / 2];
-      b.face(frame(x1, 0, z1, Math.PI / 2), 0, z1 - z0, 0, CRATE_HIGH - 0.02, 0, m);
-      b.face(frame(x0, 0, z0, -Math.PI / 2), 0, z1 - z0, 0, CRATE_HIGH - 0.02, 0, m);
-      b.quad(
-        [
-          [x0, CRATE_HIGH - 0.02, z1],
-          [x1, CRATE_HIGH - 0.02, z1],
-          [x1, CRATE_HIGH - 0.02, z0],
-          [x0, CRATE_HIGH - 0.02, z0],
-        ],
-        m,
-      );
-      for (const f of [frame(x0, 0, z1), frame(x1, 0, z0, Math.PI)]) {
-        b.wall(
-          f,
-          [0, CRATE_WIDE],
-          [0, CRATE_HIGH - 0.02],
-          [{ u0: 0.2, u1: 2.5, v0: 0.2, v1: 2.35, fill: 'modern', depth: 0.25, frame: dark }],
-          m,
-        );
-      }
-    }
-  };
-
-function crateLight(b: Builder): void {
-  for (const x of CRATE_ROWS) {
-    b.face(frame(x, 0, -0.02), -1.1, 1.1, 0.25, 2.3, 0, LAMP);
-    b.face(frame(x, 0, -2 * CRATE_HALF + 0.02, Math.PI), -1.1, 1.1, 0.25, 2.3, 0, LAMP);
-  }
-}
-
-/** A terrace with a railing, some boxes with plants, and the house of the stairs. */
-function crateRoof(b: Builder): void {
-  const [wide, high, deep] = MODELS.crateRoof;
-  const half = wide / 2 - 0.2;
-  const block = { x: [-half, half] as P2, z: [-deep + 0.2, -0.2] as P2 };
-  b.box(block.x, [0, 0.14], block.z, steel, deck);
-  for (const [f, width] of wallsOf(block, 0.14)) {
-    b.railing(f, [0, width], 0, 1, -0.05, steel);
-  }
-  b.box([-half + 0.6, -half + 3.4], [0.14, high], [-deep + 1, -deep + 5], white, P.roofing);
-  for (const x of [0.4, 3.4]) {
-    b.box([x, x + 2.2], [0.14, 0.7], [-2.2, -1.3], deck, P.lawn);
-  }
-}
-
-function portalCrane(b: Builder): void {
-  const [wide, high, deep] = MODELS.portalCrane;
-  const half = wide / 2 - 1.2;
-  const [back, front] = [-deep + 2.4, -2.4];
-  const girder = high - 5;
-  for (const x of [-half, half]) {
-    for (const z of [back, front]) {
-      b.strut([x, 0.8, z], [x, girder, -deep / 2 + (z < -deep / 2 ? -2.6 : 2.6)], 1.2, yellow);
-      b.box([x - 0.9, x + 0.9], [0, 1], [z - 1.6, z + 1.6], dark);
-    }
-    b.box([x - 0.5, x + 0.5], [6, 7], [back + 0.8, front - 0.8], yellow);
-  }
-  for (const z of [-deep / 2 - 2.6, -deep / 2 + 2.6]) {
-    b.box([-wide / 2, wide / 2], [girder, girder + 2.2], [z - 0.6, z + 0.6], yellow);
-  }
-  // The trolley, with a container on its ropes.
-  const middle = -deep / 2;
-  b.box([-5, 1], [girder + 2.2, high], [middle - 3.4, middle + 3.4], dark);
-  for (const x of [-7, 3]) {
-    b.strut([x * 0.7, girder + 2, middle], [x, 29, middle], 0.42, dark);
-  }
-  b.box([-8.1, 4.1], [26.4, 29], [middle - 1.25, middle + 1.25], red);
-  // Those that wait below it.
-  const waiting = [blue, sand, red, blue, sand, blue];
-  waiting.forEach((m, i) => {
-    const [x, y] = [i % 2 === 0 ? -6.3 : 6.3, Math.floor(i / 4) * 2.6];
-    const z = middle + (Math.floor((i % 4) / 2) - 0.5) * 3.2;
-    b.box([x - 6.1, x + 6.1], [y, y + 2.58], [z - 1.25, z + 1.25], m);
-  });
-}
-
 // ---------- the ground ----------
 
 /** The first traffic light of the city, on its tower with five sides. */
@@ -463,12 +367,6 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   },
   clayRoof: { build: clayRoof },
   forumTent: { build: tent },
-  crateBlue: { build: crates(blue) },
-  crateRed: { build: crates(red) },
-  crateSand: { build: crates(sand) },
-  crateLight: { build: crateLight },
-  crateRoof: { build: crateRoof },
-  portalCrane: { build: portalCrane },
   platzKiosk: {
     build: (b) => {
       b.box([-2.8, 2.8], [0, 3.8], [-5.8, -0.2], stone, P.roofing);

@@ -93,13 +93,13 @@ const WAITING: ReadonlyMap<string, string> = new Map([
   ['irq', 'Held up by interrupts'],
 ]);
 
-const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: string]> = new Map<
+const IMAGE_STATES: ReadonlyMap<
   string,
-  readonly [number, Shade, string]
->([
-  ['running', [1, 'good', 'It is running now.']],
-  ['starts next', [0.75, 'info', 'It will run after the next restart.']],
-  ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
+  readonly [height: number, Shade, about: string, label: string]
+> = new Map<string, readonly [number, Shade, string, string]>([
+  ['running', [1, 'good', 'It is running now.', 'Running']],
+  ['starts next', [0.75, 'info', 'It will run after the next restart.', 'After the next restart']],
+  ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.', 'Previous']],
 ]);
 
 /** What a processor draws when it works hard. */
@@ -923,10 +923,11 @@ function shipyard(desk: Desk): Quarter {
   const { store } = desk;
   const images = store.items('images').map((item) => {
     const state = store.text('images', item, 'state') ?? '';
-    const [height, shade, about] = IMAGE_STATES.get(state) ?? [0.5, 'plain', ''];
+    const [height, shade, about, label] = IMAGE_STATES.get(state) ?? [0.5, 'plain', '', state];
     return building({
       id: `images/${item}`,
       name: `${store.text('images', item, 'system') ?? ''} ${store.text('images', item, 'version') ?? item}`.trim(),
+      label,
       height,
       shade,
       summary: state,
@@ -946,6 +947,7 @@ function shipyard(desk: Desk): Quarter {
       building({
         id: `boot/${BOOT}`,
         name: 'This boot',
+        label: 'Running',
         height: 0.5,
         shade: 'good',
         summary: '',
@@ -982,8 +984,8 @@ function shipyard(desk: Desk): Quarter {
       'The images of the system, and what the boot menu offers. An update puts a new image next to the running one; it runs after the next restart. Packages that rpm-ostree added or removed are part of each image.',
     summary: (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
     sections: [
-      { name: 'Images', buildings: images, weight: 6 },
-      { name: 'Boot menu', buildings: entries, weight: 3 },
+      { name: 'Images', buildings: images },
+      { name: 'Boot menu', buildings: entries },
     ],
   };
 }
@@ -993,7 +995,7 @@ function guestHouse(_desk: Desk, crowd: Crowd): Quarter {
     blockOf(
       BLOCKS.foreign,
       'From elsewhere',
-      'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps live in their compounds.',
+      'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps are at the container terminal.',
       crowd.get(BLOCKS.foreign) ?? [],
     ),
     blockOf(

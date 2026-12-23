@@ -33,8 +33,8 @@ const NORTH: readonly (readonly Plot[])[] = [
     ['Town hall', 176, 164],
   ],
   [
-    ['Shipyard', 78, 166],
-    ['Compounds', 122, 166],
+    ['Shipyard', 96, 112],
+    ['Container terminal', 130, 136],
   ],
 ];
 const SOUTH: readonly (readonly Plot[])[] = [
@@ -132,10 +132,10 @@ export const STREETS = {
   fromShore: 14,
   fromEdge: EDGE / 2,
 } as const satisfies Record<string, Span | readonly number[] | number>;
-/** Where the lawn has a hole: harbors have water of their own. */
-export const HARBORS: readonly Span[] = north.plots
+/** Where the lawn has a hole: harbors have water of their own. `back` is where it goes on behind them. */
+export const HARBORS: readonly { readonly x: Span; readonly back: number }[] = north.plots
   .filter(([name]) => ON_THE_WATER.has(name))
-  .map(([, { x, width }]) => [x, x + width]);
+  .map(([, { x, width, z }]) => ({ x: [x, x + width], back: z }));
 
 /** The models of the ground, with their width, height and depth in meters. */
 export const MODELS = {

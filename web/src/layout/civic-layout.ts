@@ -7,7 +7,7 @@ import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
 import { MODELS as TACHELES, placeTacheles } from './tacheles';
 import { MODELS as ROUNDHOUSE, placeRoundhouses } from './roundhouse';
 import { MODELS as RAILWAY_WORKS, placeRailwayWorks } from './railway-works';
-import { MODELS as COURTYARDS, placeCourtyards } from './courtyards';
+import { MODELS as TERMINAL, placeTerminal } from './container-terminal';
 import { MODELS as BRANDENBURG_GATE, placeBrandenburgGate } from './brandenburg-gate';
 import { MODELS as ROTES_RATHAUS, placeRotesRathaus } from './rotes-rathaus';
 import { MODELS as POTSDAMER_PLATZ, placePotsdamerPlatz } from './potsdamer-platz';
@@ -49,7 +49,7 @@ export const MODELS = {
   ...TACHELES,
   ...ROUNDHOUSE,
   ...RAILWAY_WORKS,
-  ...COURTYARDS,
+  ...TERMINAL,
   ...BRANDENBURG_GATE,
   ...ROTES_RATHAUS,
   ...POTSDAMER_PLATZ,
@@ -112,7 +112,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Fire station': placeFireStation,
   'Town hall': placeRotesRathaus,
   'City gates': placeBrandenburgGate,
-  Compounds: placeCourtyards,
+  'Container terminal': placeTerminal,
   Workshop: placeRailwayWorks,
   Storage: placeRoundhouses,
   Software: placePotsdamerPlatz,

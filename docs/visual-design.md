@@ -33,7 +33,7 @@ the files of the system, in front of it all others. One meter of a landmark is a
 
 | Bank | From west to east |
 | --- | --- |
-| North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, compounds) |
+| North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
 | South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Software, Workshop, Guest house) |
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
@@ -158,13 +158,14 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Livepatches | Scaffolding |
 | eBPF programs that processes hold, audit log | Only in the info panel |
 
-### Harbour: the system images (now "Shipyard")
+### Shipyard: the system images
 
 **Berlin model:** the Westhafen, one ship per image.
 
 | Row | Looks like |
 | --- | --- |
-| ostree / composefs deployments, Boot entries | Ships: the running one in the water with lights on, the next one on the slipway, older ones gray in the dry dock. A line per boot entry on the board of the warehouse |
+| ostree / composefs deployments | Ships, and their labels say which is which: "Running" in the water with lights on, "After the next restart" on the ramp next to the crane, "Previous" in the dry dock. The version is in the info panel |
+| Boot entries, boot timeline | Only in the info panel |
 
 ### Guest house: programs from elsewhere
 
@@ -191,22 +192,25 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Unix domain sockets, Wayland clients | A market behind the gate, where clients meet their server (display, message bus): the more are connected, the larger the stall |
 | Connections, Anonymous pipes (motion) | Roads from what is selected, see "Inhabitants" |
 
-### Compounds: containers and sandboxes
+### Container terminal: containers and sandboxes
 
-**Berlin model:** courtyards behind courtyards, like the Hackesche Höfe.
+**Berlin model:** a container terminal, as in the Westhafen: one concrete yard. The containers are two and a half times as large as
+real ones, and their colors mean nothing.
 
 | Row | Looks like |
 | --- | --- |
-| Podman containers | A courtyard with a wall and a gate, in blue and white glazed brick. The more processes, the more windows to the yard are lit |
-| toolbox/distrobox | The same, but its gate stands open to your home, with a lit house over it |
-| Flatpak apps and sandboxes | The same in ocher and brown |
-| Escape surface | A breach in the wall with a red light behind it, and those yards stand in front. The lantern at the gate says it too: green, red, or blue when the settings can't be read |
-| Virtual machines | A house of its own behind high walls: a whole computer in the computer |
-| Namespace groups | Huts in front of the yards, with a panel of fence for each kind of namespace that is their own: eight panels leave no gap |
+| Podman containers | A shipping container each, with its name on the side |
+| toolbox/distrobox | The same with a wide open side, because it shares the home folder on purpose |
+| Flatpak apps (running) | A parcel on a pallet each, with the name of the app |
+| Virtual machines | A white container with cooling units and a generator of its own: a whole computer in the computer |
+| Namespace groups | One sandpit for all other sandboxes. The label says how many they are |
+| Escape surface | The doors, or the lid, stand open with a red glow: something leads out |
+| Image layers | At the back, a stack of containers per image. The higher, the more disk space, from 1 MB to 10 GB, each factor of ten the same step. Dark without a name |
+| (image storage) | The yellow crane. Its label says how much space all images take together, each layer counted once |
 
 ### Software: what is installed apart from the system
 
-**Berlin model:** Potsdamer Platz for Flatpak, and the student village of shipping containers in Plänterwald for container images
+**Berlin model:** Potsdamer Platz
 ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale for all of them: from 1 MB to
 10 GB, each factor of ten is the same step.
 
@@ -216,8 +220,6 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | (runtimes) | A brick tower with a golden crown each, lit while one of its apps runs. Dark gray when no installed app is built on it |
 | (add-ons that belong to no single app or runtime) | Lower blocks with fronts of clay. All other add-ons count as part of what they extend |
 | (Flatpak's repository) | The round forum with the tent roof: as high as what belongs to no installed app. A kiosk when there is next to nothing |
-| Image layers | A stack of containers per image, lit while a container made from it runs. Dark gray without a name. The colors mean nothing |
-| (image storage) | A crane, as high as all layers together, each counted once |
 
 ### Workshop: devices
 
