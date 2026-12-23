@@ -101,6 +101,14 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       a warmer light, from soft yellow to bright orange, the harder they work.
     - A selected process has a white ring around its building, and its roads start there. Its state, disk, network and
       memory are in the info panel.
+  - Roads
+    - Keep them only for what is selected, with lights that run along the network road.
+    - Two colors are left: orange for the network, turquoise for other programs on this computer. The info panel says
+      whether it is a pipe or a local socket.
+    - Remove the roads to libraries. The info panel lists them.
+    - One line instead of two lanes: lights run outward for what is sent and inward for what is received. A silent road
+      is a faint line.
+    - One network road per program, to its van at the City gates.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
