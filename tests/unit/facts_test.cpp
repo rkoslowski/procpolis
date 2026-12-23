@@ -662,8 +662,9 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
                                               {"type": "network", "path": "/run/netns/n1"}]}})");
     system.write("store/overlay-containers/containers.json", "[]");
     // Started with --rm: listed apart.
-    system.write("store/overlay-containers/volatile-containers.json",
-                 R"([{"id": "abc", "layer": "own", "metadata": "{\"image-name\":\"demo:1\"}"}])");
+    system.write(
+        "store/overlay-containers/volatile-containers.json",
+        R"([{"id": "abc", "layer": "own", "image": "f00", "metadata": "{\"image-name\":\"demo:1\"}"}])");
     system.write("store/overlay-layers/layers.json",
                  R"([{"id": "base", "diff-size": 2048}, {"id": "own", "parent": "base"}])");
     conmon("10", "abc", me, "/store/abc");
@@ -684,6 +685,7 @@ TEST_CASE("Containers are found through conmon, and only their owner's files are
           Lines{"abc|name|web",
                 "abc|user|" + me,
                 "abc|image|demo:1",
+                "abc|image ID|f00",
                 "abc|image layers|1",
                 "abc|image size|2048",
                 "abc|writes go to|/store/overlay/own/diff",

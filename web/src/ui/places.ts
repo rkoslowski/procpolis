@@ -45,7 +45,7 @@ export function inspectPlace(place: Place, store: FactStore): [string, string][]
     ];
   }
   return [
-    ['What', displayName(building.about, 600)],
+    ['What', displayName(building.about, 1200)],
     ['Now', displayName(building.summary, 200)],
     ...building.facts.map((fact): [string, string] => [
       capitalized(displayName(fact.key)) || 'Value',
@@ -77,13 +77,14 @@ const listItem = (place: Place): ListItem<string> => {
 export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>[] {
   const inQuarter = places.filter(({ quarter }) => quarter === place.quarter);
   if (place.building !== null) {
-    const { id, inside } = place.building;
+    const { id, inside, links = [] } = place.building;
     const has = (outer: Place, inner: string): boolean =>
       outer.building?.inside?.some((other) => other.id === inner) ?? false;
     const around = inQuarter.find((other) => has(other, id)) ?? inQuarter[0];
     const within = new Set(inside?.map((other) => other.id));
     return [
       ...(around === undefined ? [] : [around]),
+      ...links.flatMap((link) => places.find((p) => p.id === link) ?? []),
       ...inQuarter.filter((p) => within.has(p.id)),
     ].map(listItem);
   }

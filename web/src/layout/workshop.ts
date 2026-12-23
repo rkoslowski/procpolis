@@ -4,8 +4,8 @@ import type { ProcessStore } from '../store/processes';
 import { cameAndWent, vanished } from './hotplug';
 import { building, type Building, type Desk, type Quarter } from './quarter';
 
-// The workshop (track R4, ADR 0028): one building per device, by how it is connected. Plain blocks
-// until all data is there (ADR 0023). Pure TypeScript, no DOM and no Three.js.
+// The workshop (track R4, ADR 0028): one building per device, by how it is connected.
+// Pure TypeScript, no DOM and no Three.js.
 
 const INPUT = 'input devices';
 const UPDATES = 'firmware updates';

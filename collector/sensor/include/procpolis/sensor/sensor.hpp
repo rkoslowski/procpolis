@@ -5,6 +5,7 @@
 #include <procpolis/sources/accesses.hpp>
 #include <procpolis/sources/audit.hpp>
 #include <procpolis/sources/fs_source.hpp>
+#include <procpolis/sources/installed.hpp>
 #include <procpolis/sources/lives.hpp>
 #include <procpolis/sources/mounts.hpp>
 #include <procpolis/sources/signals.hpp>
@@ -52,7 +53,7 @@ open_files(std::span<const std::filesystem::path> roots,
 [[nodiscard]] common::UniqueFd accept_server(int listener, uid_t user);
 
 /// Sends everything that is to be seen, and then every change, until the server goes away. Throws
-/// what a source throws.
-void observe(int server, Files files, Reports& reports);
+/// what a source throws. `software` remembers what was counted for the server before.
+void observe(int server, Files files, Reports& reports, sources::InstalledSoftware& software);
 
 } // namespace procpolis::sensor

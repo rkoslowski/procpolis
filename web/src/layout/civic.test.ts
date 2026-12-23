@@ -223,10 +223,11 @@ describe('planQuarters', () => {
     ]);
   });
 
-  it('fills the tanks of the reservoir', () => {
+  it('fills the rings of the Gasometer', () => {
     const store = storeWith(...SYSTEM);
     expect(find(store, 'memory/all').level).toBeCloseTo(0.75);
     expect(find(store, 'memory/Files kept ready').level).toBeCloseTo(0.25); // without shared memory
+    expect(find(store, 'memory/Drivers').level).toBeCloseTo(0.6); // what no other part explains
     expect(find(store, 'swap//dev/zram0').level).toBeCloseTo(0.1);
     expect(find(store, 'power/BAT0').level).toBeCloseTo(0.8);
   });
@@ -238,6 +239,8 @@ describe('planQuarters', () => {
 
   it('colors temperatures by the limit of the device', () => {
     expect(find(storeWith(...SYSTEM), 'sensors/cpu').shade).toBeCloseTo(0.5); // 60 of 20 to 100 °C
+    expect(find(storeWith(...SYSTEM), 'sensors/cpu').level).toBeCloseTo(0.6);
+    expect(find(storeWith(...SYSTEM), 'sensors/fan').level).toBeCloseTo(0.5);
   });
 
   it('marks what weakens the kernel', () => {
@@ -299,7 +302,7 @@ describe('planQuarters', () => {
     expect(find(store, 'input devices/event3').name).toBe('A keyboard');
   });
 
-  it('puts a tower for each GPU into the power station, with the programs that use it', () => {
+  it('puts a cinema for each GPU next to the power station, with the programs that use it', () => {
     const store = storeWith(...SYSTEM);
     const processes = new ProcessStore();
     processes.apply([process(7), process(8)], null, null, [activity(7, { gpuMemory: 1e6 })]);
@@ -313,7 +316,7 @@ describe('planQuarters', () => {
     const power = planQuarters(store, undefined, processes).find(
       ({ name }) => name === 'Power station',
     );
-    const towers = power?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+    const towers = power?.sections.find(({ name }) => name === 'Cinema')?.buildings ?? [];
     expect(towers.map(({ people }) => people)).toEqual([[], [], []]);
     const single = storeWith(
       ...SYSTEM.filter(({ name }) => name !== 'gpus'),
@@ -322,7 +325,7 @@ describe('planQuarters', () => {
     const [tower] =
       planQuarters(single, undefined, processes)
         .find(({ name }) => name === 'Power station')
-        ?.sections.find(({ name }) => name === 'GPU')?.buildings ?? [];
+        ?.sections.find(({ name }) => name === 'Cinema')?.buildings ?? [];
     expect(tower?.people).toEqual([7]);
     expect(tower?.name).toBe('VGA compatible controller');
   });
@@ -380,12 +383,12 @@ describe('planQuarters', () => {
     expect(program?.people).toEqual([1, 2]);
   });
 
-  it('puts build options that protect into the wall, and the others into the keep', () => {
+  it('gives build options that protect a flag, and puts the others into the kernel', () => {
     const quarters = planQuarters(storeWith(...SYSTEM));
-    const citadel = quarters.find(({ name }) => name === 'Citadel');
-    const wall = citadel?.sections.find(({ isWall }) => isWall === true)?.buildings ?? [];
-    expect(wall.map(({ id }) => id)).toContain('kernel config/CFI');
-    expect(citadel?.sections.map(({ name }) => name)).not.toContain('Build options');
+    const reichstag = quarters.find(({ name }) => name === 'Reichstag');
+    const flags = reichstag?.sections.find(({ name }) => name === 'Flags')?.buildings ?? [];
+    expect(flags.map(({ id }) => id)).toContain('kernel config/CFI');
+    expect(reichstag?.sections.map(({ name }) => name)).not.toContain('Build options');
     const keep = find(storeWith(...SYSTEM), 'kernel/');
     expect(keep.facts.find(({ key }) => key === 'RUST')?.value).toBe('y');
   });
@@ -397,6 +400,9 @@ describe('placeQuarters', () => {
     inner.z >= outer.z - 1e-9 &&
     inner.x + inner.width <= outer.x + outer.width + 1e-9 &&
     inner.z + inner.depth <= outer.z + outer.depth + 1e-9;
+  /** Things may stand on a roof, but not in each other. */
+  const touch = (a: Box, b: Box) =>
+    overlap(a, b) && a.base < b.base + b.height - 1e-9 && b.base < a.base + a.height - 1e-9;
   const overlap = (a: Box, b: Box) =>
     a.x < b.x + b.width - 1e-9 &&
     b.x < a.x + a.width - 1e-9 &&
@@ -437,7 +443,7 @@ describe('placeQuarters', () => {
       expect(box.z + box.depth).toBeLessThan(-0.5);
     }
     const pairs = (all: readonly Place[]) =>
-      all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlap(a.box, b.box)));
+      all.flatMap((a, i) => all.slice(i + 1).filter((b) => touch(a.box, b.box)));
     expect(pairs(quarters)).toEqual([]);
     expect(pairs(solid)).toEqual([]);
   });
@@ -469,18 +475,20 @@ describe('placeQuarters', () => {
   });
 
   it('finds a building from above', () => {
-    for (const place of solid) {
-      const { x, z, width, depth } = place.box;
+    // The rings of the Gasometer lie on each other.
+    for (const place of solid.filter(({ section }) => section?.name !== 'Memory')) {
+      const { x, z, width, depth, base, height } = place.box;
       const ray = {
-        origin: { x: x + width / 2, y: 2, z: z + depth / 2 },
+        // From close by, because the dome is over the roof.
+        origin: { x: x + width / 2, y: base + height + 1e-6, z: z + depth / 2 },
         direction: { x: 0, y: -1, z: 0 },
       };
-      expect(pickPlace({ places, walls: [] }, ray)?.place.id).toBe(place.id);
+      expect(pickPlace({ places, pieces: [] }, ray)?.place.id).toBe(place.id);
     }
   });
 });
 
-describe('the gates of the citadel', () => {
+describe('the doors of the Reichstag', () => {
   const calls = (mmap: number, read: number, readNs: bigint) =>
     facts('system calls', { memory: { mmap }, data: { read, write: 0 } }, readNs);
   const protection = facts('security', { lockdown: { value: 'none' }, yama: { value: 1 } });
@@ -490,34 +498,14 @@ describe('the gates of the citadel', () => {
     expect(ids.filter((id) => id.startsWith('system calls/'))).toEqual([]);
   });
 
-  it('get wider with the calls per second, and stay apart from the towers', () => {
+  it('open further with the calls per second', () => {
     const store = storeWith(protection, calls(0, 0, 0n), calls(100, 10_000, 1_000_000_000n));
-    const { places } = placeQuarters(planQuarters(store));
-    const boxOf = (id: string): Box => {
-      const place = places.find((candidate) => candidate.id === id);
-      if (place === undefined) {
-        throw new Error(`no ${id}`);
-      }
-      return place.box;
-    };
+    const { pieces } = placeQuarters(planQuarters(store));
+    const widthOf = (kind: string): number =>
+      pieces.find(({ place }) => place === `system calls/${kind}`)?.box.width ?? 0;
     expect(find(store, 'system calls/data').summary).toBe('10,000/s');
-    const [closed, some, many] = ['rights', 'memory', 'data'].map(
-      (kind) => boxOf(`system calls/${kind}`).width,
-    );
-    expect(closed).toBeGreaterThan(0);
-    expect(some).toBeGreaterThan(closed ?? 1);
-    expect(many).toBeGreaterThan(some ?? 1);
-
-    const onWall = places.filter(({ section, building }) => section?.isWall && building !== null);
-    for (const [i, { box: a }] of onWall.entries()) {
-      for (const { box: b } of onWall.slice(i + 1)) {
-        const apart =
-          a.x + a.width <= b.x ||
-          b.x + b.width <= a.x ||
-          a.z + a.depth <= b.z ||
-          b.z + b.depth <= a.z;
-        expect(apart).toBe(true);
-      }
-    }
+    expect(widthOf('rights')).toBe(0); // dark, because nobody goes through
+    expect(widthOf('memory')).toBeGreaterThan(0);
+    expect(widthOf('data')).toBeGreaterThan(widthOf('memory'));
   });
 });

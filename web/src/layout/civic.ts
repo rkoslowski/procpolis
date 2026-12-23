@@ -27,7 +27,7 @@ import { formatFact, formatPeople, formatSize } from '../ui/format';
 import { auditOffice } from './audit';
 import { cityGates } from './city-gates';
 import { compoundsQuarter } from './compounds';
-import { gates } from './gates';
+import { doors } from './doors';
 import { BLOCKS, type Crowd } from './people';
 import {
   building,
@@ -44,6 +44,7 @@ import {
 import type { Registered } from './registry';
 import { townHall } from './town-hall';
 import type { Mount } from '../store/mounts';
+import { softwareQuarter } from './software';
 import { storage } from './storage';
 import { workshop } from './workshop';
 
@@ -106,8 +107,8 @@ const LARGE_WATTS = 65;
 
 const GPUS = 'gpus';
 
-/** The GPUs: one tower each, filled as far as it is busy, where the driver tells (amdgpu). */
-function gpuTowers(desk: Desk, processes: ProcessStore): Building[] {
+/** The GPUs: a cinema each, lit as far as it is busy, where the driver tells (amdgpu). */
+function cinemas(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const cards = store.items(GPUS);
   // shortcut: a process's GPU use is summed over all GPUs, so users are shown only when there is
@@ -146,16 +147,16 @@ function gpuTowers(desk: Desk, processes: ProcessStore): Building[] {
       summary,
       about: [
         device === null
-          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB.`
+          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it is not a cinema, only a screen in the open.`
           : 'A GPU: it draws the screen and runs work that programs hand it. Its PCI device is in the workshop.',
         asleep
           ? 'It sleeps to save power, and wakes when a program needs it. The collector does not wake it to ask.'
           : share === null
             ? ''
-            : 'Filled as far as it is busy.',
+            : 'The front of the cinema is lit as far as it is busy.',
         memory === null
           ? ''
-          : 'Its memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
+          : 'The posters next to it show how much of its memory is in use. That memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
         users.length > 0 && device !== null ? 'The programs below hold memory on it.' : '',
       ]
         .filter((part) => part !== '')
@@ -200,7 +201,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, filled as far as it is busy. Two that share a core stand side by side. The programs below ran here last.',
+        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The programs below ran here last.',
       facts,
       people: lastOn.get(item) ?? [],
     });
@@ -215,7 +216,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
       shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
       summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
       about:
-        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The more wait, the more coal wagons stand here. The time they wait is counted for each of them, so it can be more than 100%.',
       facts: desk.take('run queues', item),
     });
   });
@@ -246,7 +247,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     shade: clamp(load / Math.max(1, threads.length)),
     summary: load.toFixed(2),
     about:
-      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait.',
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. The three bars are the last minute, the last 5 and the last 15; one that is full and red means more than there are processors.',
     facts: loadFacts,
   });
   const control = [
@@ -277,8 +278,8 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     sections: [
       { name: 'Processors', buildings: processors },
       { name: 'Queues', buildings: queues },
-      { name: 'GPU', buildings: gpuTowers(desk, processes), weight: 2 },
-      { name: 'Control room', buildings: control, weight: 5 },
+      { name: 'Cinema', buildings: cinemas(desk, processes) },
+      { name: 'Control room', buildings: control },
     ],
   };
 }
@@ -350,7 +351,7 @@ function bellTower(desk: Desk): Quarter {
   };
 }
 
-function reservoir(desk: Desk): Quarter {
+function gasometer(desk: Desk): Quarter {
   const { store } = desk;
   const memory = (key: string): number => desk.number('memory', '', key);
   const total = Math.max(1, memory('MemTotal'));
@@ -377,6 +378,8 @@ function reservoir(desk: Desk): Quarter {
   if (store.group('memory') !== undefined) {
     // Without the stacks of the kernel (KernelStack): they are part of VmallocUsed.
     const kernel = ['Slab', 'PageTables', 'SecPageTables', 'VmallocUsed', 'Percpu'];
+    // What is in none of the parts. The kernel counts it nowhere, so it is what remains.
+    const uses = ['AnonPages', 'Cached', 'Buffers', ...kernel, 'MemFree'];
     const huge = ['AnonHugePages', 'ShmemHugePages', 'FileHugePages', 'Hugetlb'];
     const parts = [
       tank(
@@ -412,6 +415,12 @@ function reservoir(desk: Desk): Quarter {
           ),
       ),
       tank(
+        'Drivers',
+        [],
+        Math.max(0, memory('MemTotal') - sum(uses)),
+        'What is left when all other parts are counted, because the kernel has no number for it: memory that drivers took for themselves, above all for a graphics chip without memory of its own, and what compressed swap (zram) needs.',
+      ),
+      tank(
         'Huge pages',
         [
           ...huge,
@@ -424,7 +433,7 @@ function reservoir(desk: Desk): Quarter {
           'FilePmdMapped',
         ],
         sum(huge),
-        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the other tanks.',
+        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the rings of the Gasometer.',
       ),
       tank(
         'Empty',
@@ -516,12 +525,17 @@ function reservoir(desk: Desk): Quarter {
     },
   );
   return {
-    name: 'Reservoir',
+    name: 'Gasometer',
     about: 'The memory, and what flows in and out.',
     summary: `${percent(used)} of ${formatSize(total)} in use`,
     sections: [
-      { name: 'Memory', buildings: tanks, weight: 12 },
-      { name: 'Swap', buildings: swap, weight: 3 },
+      {
+        name: 'Memory',
+        about:
+          'Everything the memory is used for, as rings of one tank, from below: the kernel, drivers, programs and shared memory. The ring of glass holds copies of files, which the kernel can give away at once. Above it, memory is empty.',
+        buildings: tanks,
+      },
+      { name: 'Swap', buildings: swap },
       { name: 'Pumps', buildings: pumps },
     ],
   };
@@ -538,7 +552,7 @@ const LARGE: Readonly<Partial<Record<FactUnit, number>>> = {
   [FactUnit.Hertz]: 3e9,
 };
 
-function weatherStation(desk: Desk): Quarter {
+function tvTower(desk: Desk): Quarter {
   const { store } = desk;
   const thermometers: Building[] = [];
   const meters: Building[] = [];
@@ -558,6 +572,7 @@ function weatherStation(desk: Desk): Quarter {
           id: `sensors/${item}`,
           name: item,
           height: 0.05 + 0.95 * clamp(value / 100),
+          level: clamp(value / 100),
           // Room temperature is cold, the limit is hot.
           shade: clamp((value - 20) / (limit - 20)),
           summary: `${value.toFixed(0)} °C`,
@@ -573,6 +588,7 @@ function weatherStation(desk: Desk): Quarter {
         id: `sensors/${item}`,
         name: item,
         height: 0.05 + 0.5 * share,
+        level: share,
         shade: unit === FactUnit.Rpm ? share : 'info',
         summary: formatFact(main, null),
         about: unit === FactUnit.Rpm ? 'A fan.' : 'A meter for electricity.',
@@ -600,11 +616,16 @@ function weatherStation(desk: Desk): Quarter {
     });
   });
   return {
-    name: 'Weather station',
+    name: 'TV Tower',
     about: 'Temperatures, fans and power.',
     summary: Number.isFinite(hottest) ? `up to ${hottest.toFixed(0)} °C` : '',
     sections: [
-      { name: 'Thermometers', buildings: thermometers },
+      {
+        name: 'Thermometers',
+        about:
+          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot.',
+        buildings: thermometers,
+      },
       { name: 'Meters', buildings: meters },
       { name: 'Power', buildings: supplies },
     ],
@@ -624,7 +645,7 @@ const blockOf = (id: string, name: string, about: string, people: readonly numbe
     people,
   });
 
-function citadel(
+function reichstag(
   desk: Desk,
   crowd: Crowd,
   refusals: readonly Refusal[],
@@ -633,7 +654,7 @@ function citadel(
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
-  const wall = store.items('security').map((item) => {
+  const flags = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
     return protection('security', item, checkSetting(item, value), String(value), [
       ...desk.take('security', item),
@@ -652,7 +673,7 @@ function citadel(
         desk.take('security modules', item),
       ),
     );
-  const shields = store.items('vulnerabilities').map((item) => {
+  const panes = store.items('vulnerabilities').map((item) => {
     const state = valueOf('vulnerabilities', item, 'state');
     return protection(
       'vulnerabilities',
@@ -662,7 +683,7 @@ function citadel(
       desk.take('vulnerabilities', item),
     );
   });
-  // Build options that protect stand in the wall; the others are lines of the keep (ADR 0028).
+  // Build options that protect have a flag too; the others are lines of the kernel (ADR 0028).
   const traits: GroupedFact[] = [];
   for (const item of store.items('kernel config')) {
     const value = valueOf('kernel config', item, 'value');
@@ -671,7 +692,7 @@ function citadel(
     if (check === null || check.mark === 'info') {
       traits.push(...facts.map((fact) => ({ ...fact, key: item })));
     } else {
-      wall.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
+      flags.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
     }
   }
   const repairs = store
@@ -715,7 +736,7 @@ function citadel(
               : `, on ${crashedAt.toISOString().slice(0, 10)}`
           }.`,
         ];
-  const keep =
+  const kernel =
     release === null
       ? []
       : [
@@ -783,22 +804,47 @@ function citadel(
         people,
       }),
     );
-  const judged = [...wall, ...shields];
+  const judged = [...flags, ...panes];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
-    name: 'Citadel',
-    about: 'The kernel, its protection and its modules.',
+    name: 'Reichstag',
+    about:
+      'The seat of the kernel, with its protections on the lawn and its modules in the offices beside it.',
     summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
     sections: [
-      { name: 'Wall', buildings: wall, isWall: true },
-      gates(desk),
-      { name: 'Modules', buildings: modules, weight: 90 },
-      { name: 'Keep', buildings: keep, weight: 40 },
-      { name: 'Guards', buildings: guards, weight: 15 },
-      { name: 'Shields for the processor', buildings: shields },
+      {
+        name: 'Flags',
+        about:
+          'One flag for each protection. At the top: it holds. Half way down and orange: it could be stronger. A bare pole: there is nothing to judge. SELinux has the large flag on the roof.',
+        buildings: flags,
+      },
+      doors(desk),
+      {
+        name: 'Modules',
+        about:
+          'Parts of the kernel that are loaded when they are needed, mostly drivers. The larger the module, the higher its office. Orange: no valid signature.',
+        buildings: modules,
+      },
+      { name: 'Kernel', buildings: kernel },
+      {
+        name: 'Entrance checks',
+        about:
+          'Security modules of the kernel. Every request passes them in this order, and each of them can refuse it.',
+        buildings: guards,
+      },
+      {
+        name: 'Dome',
+        about:
+          'One pane for each known hole in the design of processors. Clear: this processor is safe from it. Dark: it is not.',
+        buildings: panes,
+      },
       { name: 'Repairs', buildings: repairs },
       { name: 'eBPF programs', buildings: programs },
-      { name: 'Staff', buildings: staff, weight: 15 },
+      {
+        name: 'Staff',
+        about: 'The threads of the kernel itself live in the four towers.',
+        buildings: staff,
+      },
       ...auditOffice(desk, refusals),
     ],
   };
@@ -960,15 +1006,16 @@ export function planQuarters(
   return [
     (d: Desk) => powerStation(d, processes),
     bellTower,
-    (d: Desk) => citadel(d, crowd, refusals, processes),
-    reservoir,
-    weatherStation,
+    (d: Desk) => reichstag(d, crowd, refusals, processes),
+    gasometer,
+    tvTower,
     shipyard,
     guestHouse,
     (d: Desk) => cityGates(d, { sockets, processes }),
     (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
+    (d: Desk) => softwareQuarter(d, processes),
     (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]

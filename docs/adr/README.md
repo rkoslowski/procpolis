@@ -27,7 +27,7 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0020](0020-ebpf.md) | The kernel reports every process, through eBPF | Accepted |
 | [0021](0021-pulses.md) | Starts and ends are pulses, and a reason to look | Accepted, amends 0017 |
 | [0022](0022-system-calls.md) | System calls are counted by the kernel, if asked for | Accepted |
-| [0023](0023-plain-until-the-data-is-there.md) | The city stays plain until all data is there | Accepted, amends 0016 and 0017 |
+| [0023](0023-plain-until-the-data-is-there.md) | The city stays plain until all data is there | Accepted, amends 0016 and 0017; ended by 0033 |
 | [0024](0024-netlink.md) | The sensor asks the kernel about the network over netlink | Accepted, amends 0019 |
 | [0025](0025-sockets-and-pipes.md) | Sockets are entities; who holds them and the pipes comes from the processes | Accepted |
 | [0026](0026-file-labels-and-attributes.md) | File labels are interned and sent as a dictionary; ACLs and attribute names as sparse tables | Accepted |
@@ -37,5 +37,7 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0030](0030-system-bus.md) | The sensor asks systemd over the system bus, with sd-bus | Accepted |
 | [0031](0031-journal.md) | The sensor reads the journal with sd-journal: warnings, errors and core dumps | Accepted |
 | [0032](0032-signals-and-file-use.md) | The kernel reports signals, OOM kills and, if asked for, the use of files | Accepted |
+| [0033](0033-berlin-from-a-kit.md) | The look: Berlin of today, from a kit that code builds | Accepted, ends 0023 |
+| [0034](0034-flatpak-and-images-as-summaries.md) | Flatpak apps and container images are summaries, not files | Accepted, amends 0029 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

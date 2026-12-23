@@ -2,7 +2,7 @@
 
 - Date: 2026-12-17
 - Status: Accepted. Amends [ADR 0016](0016-every-fact-has-a-place.md) and [ADR 0017](0017-processes.md) (processes as
-  figures), and the order of the milestones in [docs/scope.md](../scope.md)
+  figures), and the order of the milestones in [docs/scope.md](../scope.md). Its condition is met: [ADR 0033](0033-berlin-from-a-kit.md) says how the city looks now
 
 ## Context
 

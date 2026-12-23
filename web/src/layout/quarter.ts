@@ -14,7 +14,7 @@ export interface Building {
   readonly name: string;
   /** From 0 to 1. Shows an amount. */
   readonly height: number;
-  /** From 0 to 1: a tank, filled that far. Shows a share. Null for a solid building. */
+  /** From 0 to 1. Shows a share, such as how full or busy it is. Null if it has none. */
   readonly level: number | null;
   readonly shade: Shade;
   /** The most important value, for lists. */
@@ -24,7 +24,9 @@ export interface Building {
   readonly facts: readonly GroupedFact[];
   /** IDs of the processes that belong to it. */
   readonly people?: readonly number[];
-  /** Makes it a plate with other buildings on it. */
+  /** Other buildings that it belongs to, by their IDs. Those that are not in the city are left out. */
+  readonly links?: readonly string[];
+  /** Makes it a ground with other buildings on it. */
   readonly inside?: readonly Building[];
 }
 
@@ -41,10 +43,6 @@ export interface Section {
   readonly buildings: readonly Building[];
   /** How much ground it gets. By default, as much as it has buildings. */
   readonly weight?: number;
-  /** The buildings stand along the edge of the quarter, as towers of its wall. */
-  readonly isWall?: boolean;
-  /** They stand in the front of the wall and are wide instead of high. Only with `isWall`. */
-  readonly isGate?: boolean;
 }
 
 export interface Quarter {

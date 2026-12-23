@@ -60,6 +60,7 @@ function plan(store: FsStore, layout: CityLayout) {
   for (let row = 1; row < store.rowCount; row++) {
     if (store.kinds[row] !== EntityKind.Unknown) {
       result.set(store.ids[row] ?? 0, {
+        vacant: layout.vacant.get(row),
         ...box(layout, row),
         base: layout.base[row],
         height: layout.height[row],
@@ -172,6 +173,17 @@ describe('CityLayout', () => {
     layout.update(store, store.takeTouched());
     store.applyCreates(columns([file(15, 2)]));
     expect(layout.update(store, store.takeTouched())).toEqual([store.indexOf(15)]);
+  });
+
+  it('knows the free ground of a directory', () => {
+    const three = storeWith([dir(1, 0), file(2, 1), file(3, 1), file(4, 1)]);
+    const { from, to } = fresh(three).vacant.get(1) ?? {};
+    expect([from, to]).toEqual([3, 4]); // room for the next power of two
+    const layout = fresh(three);
+    three.takeTouched();
+    three.applyDeletes(Uint32Array.of(2, 3, 4));
+    layout.update(three, three.takeTouched());
+    expect(layout.vacant.size).toBe(0); // no files, no grid
   });
 
   it('counts everything inside a directory', () => {

@@ -77,7 +77,10 @@ export class Labels {
         // The nearest point of the directory, so one the camera stands in is open.
         const nearX = THREE.MathUtils.clamp(camera.position.x, x, x + w);
         const nearZ = THREE.MathUtils.clamp(camera.position.z, z, z + d);
-        const size = sizeAt(this.point.set(nearX, base, nearZ), Math.max(w, d));
+        this.point.set(nearX, base, nearZ);
+        // Seen along the ground, a directory is only a line. Its name would hide the houses.
+        const above = (camera.position.y - base) / camera.position.distanceTo(this.point);
+        const size = sizeAt(this.point, Math.max(w, d)) * Math.min(1, 2.5 * above);
         if (size >= MIN_WIDTH) {
           // In the middle of its far edge.
           const at = new THREE.Vector3(x + w / 2, base, z);

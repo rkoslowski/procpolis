@@ -107,10 +107,29 @@ struct ContainerImage {
     std::string image;
     /// Its own layer, where what it changes is written.
     std::string layer;
+    /// The ID of the image: its name can have moved on to a newer one.
+    std::string image_id;
+    std::string name;
 
     bool operator==(const ContainerImage&) const = default;
 };
 [[nodiscard]] std::vector<ContainerImage> parse_container_images(std::string_view json);
+
+/// images.json lists every image, 1.5 KiB each.
+inline constexpr std::size_t kMaxImageFile = std::size_t{4} << 20U;
+
+/// One image of the storage, from images.json.
+struct Image {
+    std::string id;
+    /// "docker.io/library/fedora:44". None for one whose name moved on to a newer image. At
+    /// most 16.
+    std::vector<std::string> names;
+    /// Its uppermost layer. Empty for an image without any.
+    std::string layer;
+
+    bool operator==(const Image&) const = default;
+};
+[[nodiscard]] std::vector<Image> parse_images(std::string_view json);
 
 /// layers.json lists every layer of every image and container: 500 bytes each.
 inline constexpr std::size_t kMaxLayerFile = std::size_t{8} << 20U;
@@ -133,5 +152,9 @@ struct LayerChain {
     bool operator==(const LayerChain&) const = default;
 };
 [[nodiscard]] LayerChain layers_below(std::span<const Layer> layers, std::string_view top);
+
+/// The IDs of `top` and the layers below it, each once.
+[[nodiscard]] std::vector<std::string> layer_chain(std::span<const Layer> layers,
+                                                   std::string_view top);
 
 } // namespace procpolis::sources

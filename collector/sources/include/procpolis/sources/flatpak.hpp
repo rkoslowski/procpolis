@@ -33,6 +33,32 @@ struct FlatpakInfo {
 };
 
 /// Nothing without a valid app name. Lists keep at most 64 entries of at most 256 bytes.
+/// Also reads the `metadata` of an installed app, which has the same sections.
 [[nodiscard]] std::optional<FlatpakInfo> parse_flatpak_info(std::string_view text);
+
+/// Flatpak's rule for names: letters, digits, '_', '-' and '.', at most 255.
+[[nodiscard]] bool is_flatpak_name(std::string_view name);
+
+/// What an add-on (translations, codecs, drivers) belongs to, from its `metadata`:
+/// "app/org.example.App/x86_64/stable". Empty for everything else.
+[[nodiscard]] std::string extended_ref(std::string_view metadata);
+
+/// Whether this is the `metadata` of a runtime or an SDK: those name themselves as what they are
+/// built on. Flatpak keeps add-ons in the same folder, and some don't say what they belong to.
+[[nodiscard]] bool is_runtime(std::string_view metadata);
+
+/// What Flatpak noted when it installed something (the file `deploy`).
+struct Deployment {
+    /// Where it came from: "flathub".
+    std::string origin;
+    /// For people: "Notes".
+    std::string name;
+    std::string version;
+
+    bool operator==(const Deployment&) const = default;
+};
+/// `deploy` is a GVariant, a binary format of GLib. Only the origin, which comes first, and two
+/// texts of its dictionary are looked up; what doesn't look as expected is left out.
+[[nodiscard]] Deployment parse_deployment(std::string_view bytes);
 
 } // namespace procpolis::sources

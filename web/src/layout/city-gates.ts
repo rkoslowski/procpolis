@@ -13,7 +13,7 @@ import {
 } from './quarter';
 
 // The network (ADR 0024): every interface is a gate of the city, with its addresses and routes as
-// facts (ADR 0028). Neighbors wait outside. Plain blocks until all data is there (ADR 0023). Pure
+// facts (ADR 0028). Neighbors wait outside. Pure
 // TypeScript, no DOM and no Three.js.
 
 /** Traffic that makes a gate as tall as it gets: 100 MB/s. */
@@ -149,7 +149,7 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
         .filter((part) => part !== '')
         .join(', '),
       about:
-        `${ABOUT_KIND[kind] ?? `An interface of the kind “${kind}”.`} The taller, the more traffic.` +
+        `${ABOUT_KIND[kind] ?? `An interface of the kind “${kind}”.`} The more traffic, the more of its passages are lit.` +
         (isMain
           ? ' The main gate: packets for everywhere else leave here (the default route).'
           : '') +
@@ -167,7 +167,7 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
   return { gates, total };
 }
 
-/** One plain block for each item of a group. */
+/** One building for each item of a group. */
 function blocks(
   desk: Desk,
   group: string,

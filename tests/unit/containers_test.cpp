@@ -159,10 +159,26 @@ TEST_CASE("parse_container_images reads the image of each container") {
                   {"id": "def", "metadata": "not json"},
                   {"id": "../x", "metadata": "{\"image-name\":\"bad\"}"},
                   {"metadata": "{\"image-name\":\"no id\"}"}, 5])") ==
-        std::vector<ContainerImage>{
-            {.id = "abc", .image = "registry.example/demo:1", .layer = ""}});
+        std::vector<ContainerImage>{{.id = "abc",
+                                     .image = "registry.example/demo:1",
+                                     .layer = "",
+                                     .image_id = "",
+                                     .name = ""}});
     CHECK(parse_container_images("{}").empty());
     CHECK(parse_container_images("").empty());
+}
+
+TEST_CASE("parse_images reads names and the uppermost layer") {
+    CHECK(parse_images(R"([
+        {"id": "a1", "names": ["localhost/demo:1", "localhost/demo:latest", 7], "layer": "top"},
+        {"id": "b2", "names": null, "layer": "../top"},
+        {"id": "../c3"}, {"names": ["no id"]}, 5])") ==
+          std::vector<Image>{
+              {.id = "a1", .names = {"localhost/demo:1", "localhost/demo:latest"}, .layer = "top"},
+              {.id = "b2", .names = {}, .layer = ""}});
+    CHECK(parse_images("").empty());
+    CHECK(parse_images("{}").empty());
+    CHECK(parse_images(std::string(5 << 20, ' ')).empty()); // too large to be one
 }
 
 TEST_CASE("Layers are followed down from a container's own") {
@@ -180,7 +196,9 @@ TEST_CASE("Layers are followed down from a container's own") {
     CHECK(layers_below(layers, "base") == LayerChain{});
     CHECK(layers_below(layers, "unknown") == LayerChain{});
     CHECK(layers_below(layers, "lost") == LayerChain{});
-    CHECK(layers_below(layers, "loop1").count == 512); // stops
+    CHECK(layers_below(layers, "loop1").count == 1); // each once
+    CHECK(layer_chain(layers, "own") == std::vector<std::string>{"own", "mapped", "mid", "base"});
+    CHECK(layer_chain(layers, "unknown").empty());
     CHECK(parse_layers("").empty());
     CHECK(parse_layers("{}").empty());
 }

@@ -104,7 +104,7 @@ void parse_microphones(std::string_view text, FactList& facts);
 /// /proc/modules.
 void parse_modules(std::string_view text, FactList& facts);
 
-/// The kernel's build configuration: those options that the citadel shows.
+/// The kernel's build configuration: those options that the city shows.
 void parse_kernel_config(std::string_view text, FactList& facts);
 
 /// One line of /proc/locks: somebody holds a lock on a file, or waits for one.

@@ -118,7 +118,7 @@ function run(token: string, status: StatusLine): void {
   let hotplugShown: number | null = null;
   /** Whether there are new facts, or other people. */
   let placesChanged = false;
-  let plan: CivicPlan = { places: [], walls: [] };
+  let plan: CivicPlan = { places: [], pieces: [] };
   let crowd = sortPeople(processes, store);
   const findPlace = (id: string) => plan.places.find((place) => place.id === id);
 
@@ -268,7 +268,7 @@ function run(token: string, status: StatusLine): void {
     legend.open(lens);
     showMatches();
   };
-  lensChoice.add(new Option('File size'));
+  lensChoice.add(new Option('Kind of file'));
   for (const { label } of [...lenses, ...MOUNT_LENSES]) {
     lensChoice.add(new Option(label));
   }
@@ -310,7 +310,7 @@ function run(token: string, status: StatusLine): void {
     }
     const start = performance.now();
     const first = layout.side === 0;
-    city.update(layout, store, layout.update(store, touched));
+    city.update(layout, store, layout.update(store, touched), touched);
     if (first) {
       openLens(); // every row is new
     } else if (lens !== null) {

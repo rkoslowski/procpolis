@@ -56,6 +56,8 @@ std::string folders_text(const std::vector<HostFolder>& folders) {
     return text;
 }
 
+} // namespace
+
 std::string joined(const std::vector<std::string>& list) {
     std::string text;
     for (const std::string& entry : list) {
@@ -64,7 +66,14 @@ std::string joined(const std::vector<std::string>& list) {
     return text;
 }
 
-} // namespace
+void add_permissions(std::string_view item, const FlatpakInfo& info, FactList& facts) {
+    facts.text(item, "shared", joined(info.shared));
+    facts.text(item, "sockets", joined(info.sockets));
+    facts.text(item, "devices", joined(info.devices));
+    facts.text(item, "files", joined(info.filesystems));
+    facts.text(item, "session bus", joined(info.session_bus));
+    facts.text(item, "system bus", joined(info.system_bus));
+}
 
 void read_containers(const SystemRoot& root, FactList& facts) {
     std::set<std::string, std::less<>> seen;
@@ -125,6 +134,7 @@ void read_containers(const SystemRoot& root, FactList& facts) {
             const auto found = std::ranges::find(known, id, &ContainerImage::id);
             if (found != known.end()) {
                 facts.text(id, "image", found->image);
+                facts.text(id, "image ID", found->image_id);
             }
             if (found != known.end() && !found->layer.empty()) {
                 const auto layers_folder =
@@ -234,12 +244,7 @@ void read_flatpak_apps(const SystemRoot& root, FactList& facts) {
         const std::string& app = info->app;
         facts.text(app, "runtime", info->runtime);
         facts.number(app, "user", *owner);
-        facts.text(app, "shared", joined(info->shared));
-        facts.text(app, "sockets", joined(info->sockets));
-        facts.text(app, "devices", joined(info->devices));
-        facts.text(app, "files", joined(info->filesystems));
-        facts.text(app, "session bus", joined(info->session_bus));
-        facts.text(app, "system bus", joined(info->system_bus));
+        add_permissions(app, *info, facts);
     }
 }
 

@@ -126,7 +126,9 @@ TEST_CASE("the world arrives through a socket, without what is excluded") {
 
     std::optional<Follower> follower{std::move(*socket)};
     sensor::Reports none;
-    std::jthread sensor{[&] { sensor::observe(connection.get(), std::move(*files), none); }};
+    sources::InstalledSoftware software;
+    std::jthread sensor{
+        [&] { sensor::observe(connection.get(), std::move(*files), none, software); }};
     CHECK(follower->run(5s, [&] { follower->stop(); }).empty());
     {
         const auto state = follower->state();

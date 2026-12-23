@@ -111,7 +111,7 @@ export function isDesktop({ exe }: Process): boolean {
   return exe.startsWith('/usr/') && DESKTOP.has(exe.slice(exe.lastIndexOf('/') + 1));
 }
 
-/** eBPF programs by kind, with the processes that hold them: for the citadel. */
+/** eBPF programs by kind, with the processes that hold them: for the Reichstag. */
 export function bpfHolders(
   processes: ProcessStore,
 ): Map<number, { ids: Set<number>; people: number[] }> {

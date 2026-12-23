@@ -2,6 +2,7 @@
 
 - Date: 2026-12-20
 - Status: Accepted. Builds on [ADR 0015](0015-facts.md) (facts) and [ADR 0028](0028-fewer-stronger-rows.md) (track R2).
+  Amended by [ADR 0034](0034-flatpak-and-images-as-summaries.md): installed apps and images get buildings, running or not
 
 ## Context
 
