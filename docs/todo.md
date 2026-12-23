@@ -32,6 +32,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Remove the brick tower with the bar. The label of the tank says how much is in use.
     - Remove the yard: huge pages become a detail in the info panel.
     - The chimney gets shorter, with a flame that flickers and looks like one.
+  - TV Tower
+    - Keep the tower with its sphere. Its label says the highest temperature.
+    - Keep only the three thermometers that are closest to their limit. The info panel lists all.
+    - Remove the gray cabinets: voltage, current, power and clock rates become details in the info panel.
+    - Keep the fans, but with a better design. Open: which one.
+    - The battery and one charging post move to the substation of the power station. Open: a different design for the
+      battery; if none is better, the large one stays.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
