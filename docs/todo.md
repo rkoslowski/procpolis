@@ -109,6 +109,10 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - One line instead of two lanes: lights run outward for what is sent and inward for what is received. A silent road
       is a faint line.
     - One network road per program, to its van at the City gates.
+  - Parks
+    - Folders grow in smaller steps, so that at most about a fifth of a folder is free.
+    - Simple groups of trees can be seen from far away too.
+    - The largest parks get paths and a pond, like the Tiergarten. Small ones stay a lawn with a tree or two.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
