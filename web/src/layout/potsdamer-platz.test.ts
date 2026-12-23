@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { placePotsdamerPlatz } from './potsdamer-platz';
 
-const GROUND = { x: 2.06, z: -0.9, width: 0.4, depth: 0.34 };
+const GROUND = plotOf('Software');
 const place = (sections: Parameters<typeof quarterOf>[0]) =>
   placePotsdamerPlatz(quarterOf(sections), GROUND);
 

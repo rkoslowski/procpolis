@@ -30,7 +30,7 @@ export interface Model {
 export interface LandmarkBuild {
   readonly build: (b: Builder, r: Random) => void;
   /** By default, the surfaces of the house material. */
-  readonly made?: 'glass' | 'milk' | 'steam';
+  readonly made?: 'glass' | 'milk' | 'steam' | 'smoke';
 }
 
 export const P = {
@@ -266,6 +266,35 @@ export function ring(b: Builder, [cx, cy]: P2, [r0, r1]: P2, z: number, m: Paint
   for (let k = 0; k < n; k++) {
     b.quad([at(r0, k), at(r1, k), at(r1, k + 1), at(r0, k + 1)], m);
   }
+}
+
+/** Slanted blades around a hub, to be seen from the front: what a fan or a turbine turns. */
+export function blades(
+  b: Builder,
+  [cx, cy]: P2,
+  { count, hub, radius, wide }: { count: number; hub: number; radius: number; wide: number },
+  [z0, z1]: P2,
+  [blade, cap]: readonly [Paint, Paint],
+): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i * 2 * Math.PI) / count;
+    const point = (r: number, turn: number, z: number): P3 => [
+      cx + Math.cos(a + turn) * r,
+      cy + Math.sin(a + turn) * r,
+      z,
+    ];
+    const [low, high] = [-0.4 * wide, 0.6 * wide];
+    b.quad(
+      [
+        point(hub * 0.8, low, z0),
+        point(radius, low / 2, z0),
+        point(radius, high / 2, z1),
+        point(hub * 0.8, high, z1),
+      ],
+      blade,
+    );
+  }
+  ring(b, [cx, cy], [0, hub], z1 + 0.1, cap);
 }
 
 /** A window in the roof, with a curved roof of its own. */

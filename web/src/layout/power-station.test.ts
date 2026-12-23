@@ -4,8 +4,9 @@ import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { MODELS, pickPlace, type LandmarkModel } from './civic-layout';
 import { placePowerStation } from './power-station';
 import { building, type Building, type GroupedFact, type Quarter, type Shade } from './quarter';
+import { plotOf } from './landmark-testing';
 
-const GROUND = { x: -0.65, z: -0.94, width: 0.22, depth: 0.38 };
+const GROUND = plotOf('Power station');
 
 const factsOf = (group: string, values: Readonly<Record<string, number>>): GroupedFact[] =>
   Object.entries(values).map(([key, value]) => ({
@@ -108,6 +109,16 @@ describe('placePowerStation', () => {
     expect(heightAt(1)).toBeGreaterThan(heightAt(0.3));
   });
 
+  it('turns the turbine with the clock rate, unless the processor has nothing to do', () => {
+    const pace = (level: number, frequency: number) =>
+      plan({
+        Processors: [thing('cpu/cpu0', { level, facts: factsOf('cpu', { frequency }) })],
+      }).pieces.find(({ model }) => model === 'rotor')?.move?.pace;
+    expect(pace(0, 4e9)).toBe(0);
+    expect(pace(0.5, 4e9)).toBeCloseTo(0.8);
+    expect(pace(0.5, 2e9)).toBeCloseTo(0.4);
+  });
+
   it('lines up wagons only where somebody waits', () => {
     const queue = (shade: Shade, height: number) => ({
       Processors: [thread(0, 0)],
@@ -141,7 +152,7 @@ describe('placePowerStation', () => {
       pickPlace(processors, {
         origin: {
           x: (tower?.x ?? 0) + share * (tower?.width ?? 0),
-          y: 1,
+          y: 500,
           z: (tower?.z ?? 0) + (tower?.depth ?? 0) / 2,
         },
         direction: { x: 0, y: -1, z: 0 },

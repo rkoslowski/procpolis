@@ -62,26 +62,3 @@ export function describeAcl(
 export function selinuxType(label: string): string {
   return label.split(':')[2] ?? '';
 }
-
-/** Types that the policy gives what it has no rule for. */
-const NO_RULE = new Set(['unlabeled_t', 'file_t', 'default_t']);
-const CONTAINER = new Set(['container_file_t', 'container_ro_file_t', 'container_var_lib_t']);
-
-/** Categories of the SELinux lens, in the order of LABEL_CATEGORIES. -1 for none of them. */
-export const LABEL_CATEGORIES = [
-  'no rule in the policy',
-  'starts a confined program',
-  'container content',
-] as const;
-
-export function labelCategory(label: string): number {
-  const type = selinuxType(label);
-  if (NO_RULE.has(type)) {
-    return 0;
-  }
-  // bin_t is the label of every unconfined program; *_exec_t ones switch into their own domain.
-  if (type.endsWith('_exec_t')) {
-    return 1;
-  }
-  return CONTAINER.has(type) ? 2 : -1;
-}

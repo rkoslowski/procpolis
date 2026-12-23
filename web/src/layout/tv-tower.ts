@@ -20,6 +20,7 @@ export const MODELS = {
   bulb: [2.4, 2.4, 0.4],
   limit: [3.6, 0.35, 0.3],
   fan: [10, 11, 5],
+  fanBlades: [9, 9, 1.4],
   breeze: [10, 10, 0.5],
   cabinet: [5, 6, 3],
   cabinetBar: [1.2, 3.4, 0.2],
@@ -48,6 +49,8 @@ const CHARGERS_X: Span = [-5, 47];
 /** The line that all chargers feed. */
 const LINE_Z = -21.5;
 
+/** Rounds per second of the fastest fan. Real ones turn sixty times as fast, too fast to see. */
+const MOST_TURNS = 1.5;
 const isFan = ({ facts }: Building): boolean => facts.some(({ unit }) => unit === FactUnit.Rpm);
 
 export function placeTvTower(quarter: Quarter, ground: Rect): CivicPlan {
@@ -103,6 +106,12 @@ export function placeTvTower(quarter: Quarter, ground: Rect): CivicPlan {
     const [wide, tall, deep] = MODELS[model];
     meters.place(building, around(x, z, wide * fit, [0, tall * fit], deep * fit));
     put(model, building, [x, 0, z], { size: fit });
+    if (model === 'fan') {
+      put('fanBlades', building, [x, 1.3 * fit, z + 0.4 * fit], {
+        size: fit,
+        move: { kind: 'spin', pace: MOST_TURNS * share },
+      });
+    }
     if (share === 0) {
       return;
     }

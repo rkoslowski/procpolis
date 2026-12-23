@@ -218,6 +218,12 @@ export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
         wide: MODELS.flow[0] * pump,
         tint: building.shade,
         lit: true,
+        // The arrows are 7 m apart, so after a round each is where the next one was.
+        move: {
+          kind: 'flow',
+          pace: 0.2 + 1.2 * (typeof building.shade === 'number' ? building.shade : 0),
+          reach: 7 * METER,
+        },
         ...(OUTWARD.has(building.id) && { turn: Math.PI }),
       });
     }

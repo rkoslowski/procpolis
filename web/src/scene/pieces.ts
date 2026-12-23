@@ -2,10 +2,35 @@ import * as THREE from 'three';
 
 import type { LandmarkModel, Piece } from '../layout/civic-layout';
 import { buildLandmark } from './kit';
-import { houseMaterial } from './kit/material';
+import { DAY, houseMaterial } from './kit/material';
+import { poseOf, Runners } from './moves';
 
 /** Color and strength for the attribute `state` of the house material: over 1, it shines. */
 export type Tint = readonly [color: THREE.Color, strength: number];
+
+/** A lamp that is off for a moment. */
+const DARK = 0.3;
+
+/** Puffs have no edge: they fade where their surface turns away. */
+function puffs(color: number, emissive: number): THREE.Material {
+  const material = new THREE.MeshLambertMaterial({
+    color,
+    depthWrite: false,
+    emissive,
+    opacity: 0.75,
+    transparent: true,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.day = DAY;
+    shader.fragmentShader = `uniform float day;\n${shader.fragmentShader}`.replace(
+      '#include <opaque_fragment>',
+      `diffuseColor.a *= smoothstep(0.05, 0.95, dot(normal, normalize(vViewPosition)));
+outgoingLight *= mix(0.25, 1.0, day);
+#include <opaque_fragment>`,
+    );
+  };
+  return material;
+}
 
 const HOUSE = houseMaterial();
 const SEE_THROUGH = {
@@ -26,22 +51,9 @@ const SEE_THROUGH = {
     side: THREE.DoubleSide,
     transparent: true,
   }),
-  steam: new THREE.MeshLambertMaterial({
-    color: 0xf4f6f7,
-    depthWrite: false,
-    emissive: 0x8d9296, // light goes through it, so its shadow side is bright too
-    opacity: 0.75,
-    transparent: true,
-  }),
-};
-
-// Puffs of steam have no edge: they fade where their surface turns away.
-SEE_THROUGH.steam.onBeforeCompile = (shader) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <opaque_fragment>',
-    `diffuseColor.a *= smoothstep(0.05, 0.95, dot(normal, normalize(vViewPosition)));
-#include <opaque_fragment>`,
-  );
+  // Light goes through steam, so its shadow side is bright too.
+  steam: puffs(0xf4f6f7, 0x8d9296),
+  smoke: puffs(0x4b4744, 0x1c1a19),
 };
 
 /**
@@ -54,6 +66,9 @@ export class Pieces {
   private readonly batches = new Map<string, THREE.InstancedMesh>();
   private pieces: readonly Piece[] = [];
   private isDetailed = false;
+  private readonly runners = new Runners();
+  /** What moves, with its number among the pieces of its model, and how strongly it shines. */
+  private movers: { readonly piece: Piece; readonly i: number; readonly strength: number }[] = [];
   /** What was drawn last, to find out whether shadows are different now. */
   private drawn = '';
 
@@ -65,9 +80,12 @@ export class Pieces {
   /** Returns whether something has moved. */
   show(pieces: readonly Piece[], tintOf: (piece: Piece) => Tint | null): boolean {
     this.pieces = pieces;
+    this.runners.set(pieces);
     this.fill(tintOf);
     const drawn = pieces
-      .filter(({ model, lit }) => lit !== true && model !== 'steam') // light and steam have no shadow
+      // Light and steam have no shadow. shortcut: that of what moves stays as it was when shadows were drawn last;
+      // give the landmarks a shadow map of their own if that ever shows.
+      .filter(({ model, lit }) => lit !== true && model !== 'steam' && model !== 'smoke')
       .map(({ model, box }) => `${model} ${String(box.x)} ${String(box.z)} ${String(box.height)}`)
       .join();
     const moved = drawn !== this.drawn;
@@ -82,6 +100,30 @@ export class Pieces {
     this.levels[0].visible = !isDetailed;
     this.levels[1].visible = isDetailed;
     return isNew;
+  }
+
+  /** Moves what moves, in the level that can be seen. */
+  animate(elapsedMs: number): void {
+    if (this.movers.length === 0) {
+      return;
+    }
+    this.runners.advance(elapsedMs);
+    const matrix = new THREE.Matrix4();
+    for (const { piece, i, strength } of this.movers) {
+      const mesh = this.batches.get(`${this.isDetailed ? '1' : '0'}${piece.model}`);
+      if (mesh === undefined) {
+        continue;
+      }
+      const phase = this.runners.phaseOf(piece);
+      if (piece.move?.kind === 'blink') {
+        const state = mesh.geometry.getAttribute('state');
+        state.setW(i, phase < 0.5 ? strength : DARK);
+        state.needsUpdate = true;
+      } else {
+        mesh.setMatrixAt(i, poseOf(piece, phase, matrix));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
   }
 
   /** Writes all of them, in both levels. */
@@ -99,25 +141,18 @@ export class Pieces {
       mesh.visible = byModel.has(key.slice(1) as LandmarkModel);
     }
     const matrix = new THREE.Matrix4();
-    const turned = new THREE.Matrix4();
+    this.movers = [];
     for (const [model, pieces] of byModel) {
       for (const level of [0, 1] as const) {
         const mesh = this.batch(model, level, pieces.length);
         const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
         mesh.count = pieces.length;
         pieces.forEach((piece, i) => {
-          const { box, turn = 0, lean = 0 } = piece;
-          // The unit cube around its own middle, turned, then to where it stands.
-          matrix.makeScale(box.width, box.height, box.depth);
-          matrix.setPosition(-box.width / 2, -box.height / 2, -box.depth / 2);
-          matrix.premultiply(turned.makeRotationZ(lean).setPosition(0, box.height / 2, 0));
-          matrix.premultiply(
-            turned
-              .makeRotationY(turn)
-              .setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),
-          );
-          mesh.setMatrixAt(i, matrix);
+          mesh.setMatrixAt(i, poseOf(piece, this.runners.phaseOf(piece), matrix));
           const [color, strength] = tintOf(piece) ?? [null, 0];
+          if (level === 0 && piece.move !== undefined) {
+            this.movers.push({ piece, i, strength });
+          }
           state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, strength);
         });
         mesh.instanceMatrix.needsUpdate = true;

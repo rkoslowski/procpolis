@@ -11,7 +11,17 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ball, ledge, P, storeys, wallsOf, type Grid, type LandmarkBuild } from './parts';
+import {
+  ball,
+  blades,
+  ledge,
+  P,
+  ring,
+  storeys,
+  wallsOf,
+  type Grid,
+  type LandmarkBuild,
+} from './parts';
 
 // The power station with its cooling towers, and the cinema in front of it, in the style of Kino International in
 // the Karl-Marx-Allee. Which model means what is decided in layout/power-station.ts, which also has their sizes.
@@ -25,6 +35,7 @@ const dark = paint(Surface.Paint, '#1b1d1f');
 const brick = paint(Surface.Brick, '#8a4632');
 const steel = paint(Surface.Metal, '#8d979c');
 const sandstone = paint(Surface.Stone, '#cfc3a6');
+const green = paint(Surface.Metal, '#3f6b5a');
 const glow = paint(Surface.Paint, '#ffd9a0');
 
 // ---------- the plant ----------
@@ -125,15 +136,28 @@ function coolingTower(b: Builder): void {
   }
 }
 
-/** Puffs that grow and drift as they rise. Its material is see-through. */
-function steam(b: Builder, r: Random): void {
-  const n = 14;
-  for (let i = 0; i < n; i++) {
-    const share = i / (n - 1);
-    const radius = 4 + 2.6 * share + r() * 1.2;
-    const [x, z] = [(r() - 0.5) * (3 + 7 * share), (r() - 0.5) * (3 + 6 * share)];
-    ball(b, [-2 + share * 5 + x, 4.2 + share * 21.5, -13 + z], radius, white);
+/** The open casing of a turbine, on the roof of its hall so that it can be seen. */
+function turbine(b: Builder): void {
+  const mid: P2 = [0, 3.5];
+  const n = b.detailed ? 28 : 12;
+  const at = (r: number, k: number, z: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [Math.cos(a) * r, mid[1] + Math.sin(a) * r, z];
+  };
+  for (let k = 0; k < n; k++) {
+    b.quad([at(3.1, k, -0.2), at(3.1, k, -2.2), at(3.1, k + 1, -2.2), at(3.1, k + 1, -0.2)], green);
+    b.quad([at(2.8, k + 1, -0.2), at(2.8, k + 1, -2), at(2.8, k, -2), at(2.8, k, -0.2)], steel);
   }
+  ring(b, mid, [2.8, 3.1], -0.2, green);
+  ring(b, mid, [0, 2.9], -2, dark);
+  b.box([-3.3, 3.3], [0, 0.5], [-2.3, -0.1], P.iron);
+}
+
+/** What turns in it: many blades, and one of them red, or nobody would see how fast. */
+function rotor(b: Builder): void {
+  const mid: P2 = [0, 2.8];
+  blades(b, mid, { count: 11, hub: 0.8, radius: 2.7, wide: 0.42 }, [-0.7, -0.3], [steel, red]);
+  ring(b, [0, 5.1], [0, 0.3], -0.1, red);
 }
 
 const HALL_WINDOWS: Grid = {
@@ -577,7 +601,14 @@ function shed(b: Builder): void {
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   powerSite: { build: powerSite },
   coolingTower: { build: coolingTower },
-  steam: { build: steam, made: 'steam' },
+  steam: {
+    build: (b) => {
+      ball(b, [0, 6, -6], 5.8, white);
+    },
+    made: 'steam',
+  },
+  turbine: { build: turbine },
+  rotor: { build: rotor },
   hall: { build: hall },
   hallLight: { build: light(2, 5)(MODELS.hallLight) },
   siding: { build: siding },

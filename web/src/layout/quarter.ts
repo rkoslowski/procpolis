@@ -16,6 +16,8 @@ export interface Building {
   readonly height: number;
   /** From 0 to 1. Shows a share, such as how full or busy it is. Null if it has none. */
   readonly level: number | null;
+  /** From 0 to 1: how much moves through it. Without it, nothing is known to. */
+  readonly pace?: number;
   readonly shade: Shade;
   /** The most important value, for lists. */
   readonly summary: string;

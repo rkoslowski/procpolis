@@ -45,16 +45,22 @@ auto create_tables(FlatBufferBuilder& fbb, const std::vector<Item>& items, Creat
 
 /// Nothing if the entity has none of them.
 Offset<wire::Extras> create_extras(FlatBufferBuilder& fbb, const proto::FsMeta& meta) {
-    if (meta.label.empty() && meta.acl.empty() && meta.xattrs.empty()) {
+    if (meta.label.empty() && meta.acl.empty() && meta.xattrs.empty() && !meta.program) {
         return 0;
+    }
+    Offset<wire::Content> content;
+    if (const auto& program = meta.program) {
+        content = wire::CreateContent(fbb, program->kind,
+                                      proto::create_optional_bytes(fbb, program->interpreter),
+                                      std::to_underlying(program->hardening));
     }
     return wire::CreateExtras(fbb, proto::create_optional_bytes(fbb, meta.label.text()),
                               proto::create_acl_entries(fbb, meta.acl.access),
                               proto::create_acl_entries(fbb, meta.acl.defaults),
-                              proto::create_optional_bytes(fbb, meta.xattrs));
+                              proto::create_optional_bytes(fbb, meta.xattrs), content);
 }
 
-/// Returns false if an ACL is malformed.
+/// Returns false if something in it is malformed.
 bool read_extras(const wire::Extras* extras, proto::FsMeta& meta) {
     if (extras == nullptr) {
         return true;
@@ -67,6 +73,15 @@ bool read_extras(const wire::Extras* extras, proto::FsMeta& meta) {
     meta.label = proto::Label::of(proto::read_bytes(extras->label()));
     meta.acl = {.access = std::move(*access), .defaults = std::move(*defaults)};
     meta.xattrs = proto::read_bytes(extras->xattrs());
+    if (const wire::Content* content = extras->content()) {
+        if (content->kind() > proto::ContentKind::MAX) {
+            return false;
+        }
+        meta.program = proto::ProgramInfo{
+            .kind = content->kind(),
+            .interpreter = std::string{proto::read_bytes(content->interpreter())},
+            .hardening = static_cast<proto::ElfHardening>(content->hardening())};
+    }
     return true;
 }
 

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { MODELS, placeReichstag } from './reichstag';
 import { building, type Building, type Quarter, type Shade } from './quarter';
+import { plotOf } from './landmark-testing';
 
-const GROUND = { x: -0.2, z: -0.94, width: 0.4, depth: 0.38 };
+const GROUND = plotOf('Reichstag');
 
 const many = (name: string, count: number, shade: Shade = 'good') => ({
   name,

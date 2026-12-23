@@ -1,3 +1,4 @@
+import { MODELS as GROUND, parkOn, PLOTS } from './center';
 import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
 import { MODELS as CARILLON, placeCarillon } from './carillon';
@@ -15,10 +16,8 @@ import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
 import { hitBox, split, type Box, type Ray, type Rect } from './treemap';
 
-// Where the quarters from civic.ts stand (ADR 0016): in a row behind the files, seen from where the
-// camera starts. All lengths are shares of the side of the square with the files, so the quarters
-// grow with the city and this plan doesn't have to know how large it is. Pure TypeScript, no DOM
-// and no Three.js.
+// Where the quarters from civic.ts stand (ADR 0016): in the center on the Spree, see center.ts (ADR 0035). In units of the
+// city. Pure TypeScript, no DOM and no Three.js.
 
 /** Something in a quarter that has a name and can be clicked on. */
 export interface Place {
@@ -30,6 +29,8 @@ export interface Place {
   readonly building: Building | null;
   /** It is drawn as `pieces` of the plan, not as its box. */
   readonly isModeled?: boolean;
+  /** It stands nowhere and is only in the list of its landmark, whose ground is its box. */
+  readonly isDetail?: boolean;
   /** More boxes that belong to it, if it can't be clicked on in a single one. */
   readonly also?: readonly Box[];
   /** Where its name goes, if not over the middle of its box. */
@@ -38,6 +39,7 @@ export interface Place {
 
 /** The models of all landmarks, with their width, height and depth in meters. */
 export const MODELS = {
+  ...GROUND,
   ...REICHSTAG,
   ...POWER_STATION,
   ...GASOMETER,
@@ -53,6 +55,21 @@ export const MODELS = {
   ...POTSDAMER_PLATZ,
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
+
+/** What a piece does all the time. Motion means flow: work, data or traffic, and the more of it, the faster. */
+export interface Move {
+  /**
+   * spin: turns like a wheel. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
+   * the back, again and again. rise: up like a puff of smoke, again and again. blink: its light goes on and off.
+   */
+  readonly kind: 'spin' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
+  /** Rounds per second. */
+  readonly pace: number;
+  /** How far: in radians for a swing, or else in units of the city. */
+  readonly reach?: number;
+  /** Where in its round it begins, from 0 to 1. */
+  readonly start?: number;
+}
 
 /** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
 export interface Piece {
@@ -71,6 +88,7 @@ export interface Piece {
   readonly tint?: Shade | 'light' | 'alarm';
   /** Whether it shines. */
   readonly lit?: boolean;
+  readonly move?: Move;
 }
 
 /** Whether other things stand on it. */
@@ -83,32 +101,6 @@ export interface CivicPlan {
   readonly pieces: readonly Piece[];
 }
 
-/** The files end at z = -0.5. */
-const FRONT = -0.56;
-
-const plot = (x: number, width: number, depth: number): Rect => ({
-  x,
-  z: FRONT - depth,
-  width,
-  depth,
-});
-
-/** Every quarter keeps its ground, whether or not the others are there. From west to east. */
-const PLOTS: Readonly<Record<string, Rect>> = {
-  'Power station': plot(-0.65, 0.22, 0.38),
-  'Bell tower': plot(-0.4, 0.17, 0.3),
-  Reichstag: plot(-0.2, 0.4, 0.38),
-  Gasometer: plot(0.23, 0.22, 0.3),
-  'TV Tower': plot(0.48, 0.18, 0.3),
-  Shipyard: plot(0.69, 0.14, 0.3),
-  'Guest house': plot(0.86, 0.16, 0.3),
-  'City gates': plot(1.04, 0.24, 0.3),
-  Compounds: plot(1.31, 0.22, 0.3),
-  Workshop: plot(1.56, 0.24, 0.3),
-  Storage: plot(1.83, 0.2, 0.3),
-  Software: plot(2.06, 0.4, 0.34),
-  'Town hall': plot(-1.03, 0.35, 0.38),
-};
 /** Quarters with a landmark place everything themselves. The others stay blocks until they have one. */
 const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => CivicPlan>> = {
   Reichstag: placeReichstag,
@@ -125,14 +117,13 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Guest house': placeTacheles,
   Shipyard: placeWesthafen,
 };
-/** In the far west, because it is empty most of the time. */
-const UNSORTED = plot(-1.2, 0.14, 0.3);
+const UNSORTED: Rect = PLOTS.Unsorted ?? { x: 0, z: 0, width: 30, depth: 30 };
 
 /** Thickness of the ground below a quarter. The plate of a section lies on top. */
-const QUARTER_SLAB = 0.004;
-const BORDER = 0.006;
+const QUARTER_SLAB = 1.1;
+const BORDER = 1.6;
 /** The height of a building whose height is 1. */
-const TALLEST = 0.13;
+const TALLEST = 36;
 
 function placeQuarter(quarter: Quarter, ground: Rect, places: Place[]): void {
   const id = `quarter/${quarter.name}`;
@@ -177,6 +168,23 @@ function placeSection(
   placeBuildings(section.buildings, rect, QUARTER_SLAB + PLATE, TALLEST, place);
 }
 
+const withInside = (building: Building): Building[] => [
+  building,
+  ...(building.inside ?? []).flatMap(withInside),
+];
+
+/** What a plan leaves out becomes a detail, so that no fact gets lost. */
+function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place[] {
+  const placed = new Set(places.map(({ building }) => building?.id));
+  const box = places[0]?.box ?? { ...ground, base: 0, height: QUARTER_SLAB };
+  return quarter.sections.flatMap((section) =>
+    section.buildings
+      .flatMap(withInside)
+      .filter(({ id }) => !placed.has(id))
+      .map((building) => ({ id: building.id, box, quarter, section, building, isDetail: true })),
+  );
+}
+
 export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
   const places: Place[] = [];
   const pieces: Piece[] = [];
@@ -186,8 +194,14 @@ export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
     if (plan === undefined) {
       placeQuarter(quarter, ground, places);
     } else {
-      places.push(...plan.places);
+      places.push(...plan.places, ...detailsOf(quarter, ground, plan));
       pieces.push(...plan.pieces);
+    }
+  }
+  const known = new Set(quarters.map(({ name }) => name));
+  for (const [name, plot] of Object.entries(PLOTS)) {
+    if (name in LANDMARKS && !known.has(name)) {
+      pieces.push(...parkOn(name, plot));
     }
   }
   return { places, pieces };
@@ -198,6 +212,9 @@ export function pickPlace(plan: CivicPlan, ray: Ray): { place: Place; distance: 
   let best = Infinity;
   let found: Place | null = null;
   for (const place of plan.places) {
+    if (place.isDetail === true) {
+      continue;
+    }
     const boxes = [place.box, ...(place.also ?? [])];
     const distance = Math.min(...boxes.map((box) => hitBox(box, ray)));
     if (distance < best) {

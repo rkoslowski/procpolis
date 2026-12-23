@@ -11,6 +11,32 @@ const S = Object.fromEntries(
   Object.entries(Surface).map(([name, number]) => [name, `(surface == ${String(number)})`]),
 ) as Record<keyof typeof Surface, string>;
 
+/** How much daylight there is, from 0 to 1. All materials share it. */
+export const DAY = { value: 1 };
+
+/** The color of the light behind windows: soft while nobody has much to do, bright orange when all work hard. */
+const LAMPLIGHT = { calm: [0.95, 0.64, 0.27], busy: [1.5, 0.46, 0.06] } as const;
+/** How warm the light is, in steps from 0. */
+export const WARMTHS = 4;
+/** The same for the light that falls on the street. */
+export const lamplight = (warmth: number): [number, number, number] => {
+  const { calm, busy } = LAMPLIGHT;
+  const mix = (i: 0 | 1 | 2): number => calm[i] + ((busy[i] - calm[i]) * warmth) / (WARMTHS - 1);
+  return [mix(0), mix(1), mix(2)];
+};
+const vec3 = (color: readonly number[]): string =>
+  `vec3(${color.map((part) => part.toFixed(2)).join()})`;
+
+/** Whether a window is lit, by its seed and by the share of lit windows. Seeds below 1 are lit first. */
+const LIT = /* glsl */ `
+vec3 lamplight(float warmth) {
+  return mix(${vec3(LAMPLIGHT.calm)}, ${vec3(LAMPLIGHT.busy)}, warmth / ${(WARMTHS - 1).toFixed(1)});
+}
+bool isLit(float seed, float house, float share) {
+  return share > 0.0 && (seed < 1.0 || hash1(seed * 1.7 + floor(house * 50.0)) < share);
+}
+`;
+
 const NOISE = /* glsl */ `
 float hash1(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash2(vec2 p) {
@@ -39,6 +65,9 @@ const HOUSE_VERTEX = /* glsl */ `
 attribute vec2 surfaceUv;
 attribute vec4 surfaceInfo;
 attribute vec4 state;
+// The share of lit windows, plus how warm their light is as a whole number.
+attribute float lit;
+varying float vLit;
 varying vec2 vAt;
 varying vec4 vInfo;
 varying vec4 vState;
@@ -51,6 +80,7 @@ const HOUSE_VERTEX_MAIN = /* glsl */ `
 vAt = surfaceUv;
 vInfo = surfaceInfo;
 vState = state;
+vLit = lit;
 #ifdef USE_INSTANCING
 // Every house is a little different, by where it stands.
 vHouse = fract(sin(dot(floor(instanceMatrix[3].xz * 8.0), vec2(12.9898, 78.233))) * 43758.5453);
@@ -62,6 +92,8 @@ vWorldNormal = turn * (objectNormal / vec3(dot(turn[0], turn[0]), dot(turn[1], t
 `;
 
 const HOUSE_FRAGMENT = /* glsl */ `
+uniform float day;
+varying float vLit;
 varying vec2 vAt;
 varying vec4 vInfo;
 varying vec4 vState;
@@ -69,7 +101,7 @@ varying float vHouse;
 varying vec3 vWorld;
 varying vec3 vWorldNormal;
 ${NOISE}
-
+${LIT}
 // Relief in meters, for the bump.
 float relief(int surface, vec2 p) {
   if (${S.Brick} || ${S.Firewall}) return smoothstep(0.003, 0.015, courses(p, vec2(0.26, 0.077), 0.5).y) * 0.007;
@@ -195,13 +227,17 @@ Look lookOf(int surface, vec3 base, vec2 p, float pixel) {
   } else if (${S.Pane}) {
     s.rough = 0.15;
     s.mirror = 0.08;
+    if (isLit(vInfo.y, vHouse, fract(vLit))) s.light = lamplight(floor(vLit)) * 0.85;
   } else if (${S.Glass} || ${S.Shop}) {
     vec3 N = normalize(vWorldNormal);
     vec3 V = normalize(vWorld - cameraPosition);
     vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N));
     bool curtain;
     vec3 inside = room(p, vInfo.zw, vec3(dot(V, T), V.y, -dot(V, N)), vInfo.y + floor(vHouse * 50.0), ${S.Shop}, curtain);
-    s = Look(vec3(0.0), 0.04, 0.1, inside * (curtain ? 0.34 : ${S.Shop} ? 0.25 : 0.085));
+    // By day, some light falls in from outside. A lamp hangs in the middle of the ceiling.
+    vec3 light = vec3((curtain ? 0.34 : ${S.Shop} ? 0.25 : 0.085) * mix(0.06, 1.0, day));
+    if (isLit(vInfo.y, vHouse, fract(vLit))) light += lamplight(floor(vLit)) * (curtain ? 0.85 : 1.1);
+    s = Look(vec3(0.0), 0.04, 0.1, inside * light);
   }
   return s;
 }
@@ -211,6 +247,7 @@ Look lookOf(int surface, vec3 base, vec2 p, float pixel) {
 export function houseMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.day = DAY;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${HOUSE_VERTEX}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${HOUSE_VERTEX_MAIN}`);
@@ -223,12 +260,14 @@ int surface = int(vInfo.x + 0.5);
 vec2 alongX = dFdx(vAt), alongY = dFdy(vAt);
 float pixel = max(length(alongX), length(alongY));
 Look look = lookOf(surface, diffuseColor.rgb, vAt, pixel);
-// A lens or a glow paints over everything, but light and dark parts stay apart.
+// A lens paints over everything, but light and dark parts stay apart.
 float shade = 0.45 + 0.75 * dot(look.color + look.light, vec3(0.3, 0.59, 0.11));
 float over = min(vState.a, 1.0);
 look.color = mix(look.color, vState.rgb * shade, over);
 // Above 1, it shines in that color.
 look.light = look.light * (1.0 - over) + vState.rgb * max(vState.a - 1.0, 0.0);
+// At night it has to shine a little, or its color would be lost.
+look.light += vState.rgb * shade * over * 0.3 * (1.0 - day);
 diffuseColor.rgb = look.color;`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = look.rough;')
@@ -262,8 +301,16 @@ material.specularColorBlended = vec3(look.mirror);`,
   return material;
 }
 
-/** Added to the building in the attribute `look` of a box that a lens or a glow has painted. */
+/** Added to the building in the attribute `look` of a box that a lens has painted. */
 export const PAINTED = 16;
+/** The same for how many windows are lit, from 0 to LIT_LEVELS - 1. */
+export const LIT_LEVEL = 32;
+export const LIT_LEVELS = 8;
+/** And for how warm their light is, from 0 to WARMTHS - 1. */
+export const WARMTH = LIT_LEVEL * LIT_LEVELS;
+/** The share of lit windows for a level. */
+export const litShare = (level: number): number =>
+  level === 0 ? 0 : 0.25 + (0.7 * (level - 1)) / (LIT_LEVELS - 2);
 
 /** Wall and roof of each building from far away, in the order of Building. */
 export const FAR_WALLS: readonly THREE.ColorRepresentation[] = [
@@ -295,6 +342,7 @@ const FAR_ROOFS: readonly THREE.ColorRepresentation[] = [
 export function boxMaterial(): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.day = DAY;
     shader.uniforms.roofs = { value: FAR_ROOFS.map((color) => new THREE.Color(color)) };
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -322,19 +370,26 @@ vGround = (instanceMatrix * vec4(position, 1.0)).xz;
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
+uniform float day;
 uniform vec3 roofs[${String(FAR_ROOFS.length)}];
 flat varying int vLook;
 varying vec3 vLocal;
 flat varying vec3 vSize;
 flat varying vec3 vSide;
 varying vec2 vGround;
-${NOISE}`,
+${NOISE}
+${LIT}`,
       )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-bool painted = vLook >= ${String(PAINTED)};
-int building = painted ? vLook - ${String(PAINTED)} : vLook;
+int warmth = vLook / ${String(WARMTH)};
+int lights = vLook - warmth * ${String(WARMTH)};
+int level = lights / ${String(LIT_LEVEL)};
+int kind = lights - level * ${String(LIT_LEVEL)};
+bool painted = kind >= ${String(PAINTED)};
+int building = painted ? kind - ${String(PAINTED)} : kind;
+vec3 shining = painted ? diffuseColor.rgb * 0.3 * (1.0 - day) : vec3(0.0);
 if (building == ${String(Building.Folder)}) {
   if (vSide.y > 0.5) {
     // Granite slabs, as on every sidewalk of Berlin.
@@ -362,12 +417,22 @@ if (building == ${String(Building.Folder)}) {
   // Smaller than a few pixels, the pattern gives way to its average.
   float share = mix(inside.x * inside.y, 0.21, smoothstep(0.25, 0.7, max(edge.x, edge.y)));
   diffuseColor.rgb = mix(diffuseColor.rgb, painted ? diffuseColor.rgb * 0.45 : vec3(0.045, 0.052, 0.062), share);
+  if (level > 0) {
+    float many = 0.25 + 0.7 * float(level - 1) / ${String(LIT_LEVELS - 2)}.0;
+    vec2 pane = floor(at);
+    // The one next to the corner is always lit.
+    float seed = pane.x + pane.y < 0.5 ? 0.5 : 1.0 + 98.0 * hash2(pane + vSize.xz * 7.0);
+    float on = mix(isLit(seed, 0.0, many) ? 1.0 : 0.0, many, smoothstep(0.25, 0.7, max(edge.x, edge.y)));
+    // Smaller than a pixel they shine more, or they would be lost at night.
+    float far = smoothstep(0.25, 0.7, max(edge.x, edge.y));
+    shining += lamplight(float(warmth)) * 0.85 * share * on * mix(1.0, 2.2 - 1.2 * day, far);
+  }
 }`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         // The models also get light from the sky (scene.environment), which this simple material ignores.
-        `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.17, 0.18, 0.2);`,
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.05, 0.065, 0.11), vec3(0.17, 0.18, 0.2), day) + shining;`,
       );
   };
   return material;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { placeWesthafen } from './westhafen';
 
-const GROUND = { x: 0.69, z: -0.86, width: 0.14, depth: 0.3 };
+const GROUND = plotOf('Shipyard');
 const RUNS = thing('running', { shade: 'good' });
 const NEXT = thing('next', { shade: 'info' });
 

@@ -28,9 +28,23 @@ interface Candidate extends Box {
   readonly size: number;
 }
 
+/** How high the edge of the roof is, compared with the whole building: the highest point at a corner. */
+function eavesOf(geometry: THREE.BufferGeometry): number {
+  const at = geometry.getAttribute('position');
+  const isOutside = (share: number): boolean => Math.abs(share - 0.5) > 0.36;
+  let eaves = 0;
+  for (let i = 0; i < at.count; i++) {
+    if (isOutside(at.getX(i)) && isOutside(at.getZ(i))) {
+      eaves = Math.max(eaves, at.getY(i));
+    }
+  }
+  return eaves > 0 ? Math.min(1, eaves) : 1;
+}
+
 /** One model at one level of detail, drawn many times. */
 interface Batch {
   readonly built: Built;
+  readonly eaves: number;
   mesh: THREE.InstancedMesh;
   shown: readonly Candidate[];
 }
@@ -45,7 +59,8 @@ export class Models {
   readonly group = new THREE.Group();
   private readonly material = houseMaterial();
   private readonly batches = new Map<string, Batch>();
-  private shown: ReadonlySet<number> = new Set();
+  /** The rows that have a model now, with the height of the edge of its roof. */
+  private shown: ReadonlyMap<number, number> = new Map();
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
   private readonly box = new THREE.Box3();
@@ -55,6 +70,11 @@ export class Models {
 
   has(row: number): boolean {
     return this.shown.has(row);
+  }
+
+  /** The height of the edge of the roof, compared with the whole building. A box has it at the top. */
+  eaves(row: number): number {
+    return this.shown.get(row) ?? 1;
   }
 
   /**
@@ -67,12 +87,13 @@ export class Models {
     camera: THREE.PerspectiveCamera,
     screenHeight: number,
     paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
   ): number[] {
     const candidates = this.near(layout, buildings, camera, screenHeight);
     const chosen = new Map<Batch, Candidate[]>();
     let simpleLeft = SIMPLE_BUDGET;
     let detailedLeft = DETAILED_BUDGET;
-    const now = new Set<number>();
+    const now = new Map<number, number>();
     for (const candidate of candidates) {
       const { row, model, size } = candidate;
       const simple = this.batch(model, false);
@@ -87,7 +108,7 @@ export class Models {
         break;
       }
       if (row !== null) {
-        now.add(row);
+        now.set(row, batch.eaves);
       }
       const others = chosen.get(batch);
       if (others === undefined) {
@@ -97,26 +118,40 @@ export class Models {
       }
     }
     for (const batch of this.batches.values()) {
-      this.fill(batch, chosen.get(batch) ?? [], paint);
+      this.fill(batch, chosen.get(batch) ?? [], paint, lit);
     }
     this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
     const before = this.shown;
     this.shown = now;
-    return [...before]
+    return [...before.keys()]
       .filter((row) => !now.has(row))
-      .concat([...now].filter((row) => !before.has(row)));
+      .concat([...now.keys()].filter((row) => !before.has(row)));
   }
 
-  /** Colors the models again after a lens or a glow changed. */
-  repaint(paint: (row: number) => THREE.Color | null): void {
+  /** Colors the models again after a lens, a glow or the light in their windows changed. */
+  repaint(paint: (row: number) => THREE.Color | null, lit: (row: number) => number): void {
     for (const { mesh, shown } of this.batches.values()) {
-      const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
       shown.forEach(({ row }, i) => {
-        const color = row === null ? null : paint(row);
-        state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+        this.dress(mesh, i, row, paint, lit);
       });
-      state.needsUpdate = true;
     }
+  }
+
+  /** Writes how one of them looks. */
+  private dress(
+    { geometry }: THREE.InstancedMesh,
+    i: number,
+    row: number | null,
+    paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
+  ): void {
+    const state = geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+    const lights = geometry.getAttribute('lit') as THREE.InstancedBufferAttribute;
+    const color = row === null ? null : paint(row);
+    state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+    lights.setX(i, row === null ? 0 : lit(row));
+    state.needsUpdate = true;
+    lights.needsUpdate = true;
   }
 
   /** Files with a model that are large enough on screen, the nearest first. */
@@ -210,7 +245,12 @@ export class Models {
     let batch = this.batches.get(key);
     if (batch === undefined) {
       const built = build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
-      batch = { built, mesh: this.mesh(built.geometry, FIRST_CAPACITY), shown: [] };
+      batch = {
+        built,
+        eaves: eavesOf(built.geometry),
+        mesh: this.mesh(built.geometry, FIRST_CAPACITY),
+        shown: [],
+      };
       this.batches.set(key, batch);
     }
     return batch;
@@ -221,6 +261,7 @@ export class Models {
       'state',
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
+    geometry.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
     const mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
     mesh.frustumCulled = false; // choose() already did it, one by one
     mesh.castShadow = true;
@@ -233,6 +274,7 @@ export class Models {
     batch: Batch,
     shown: readonly Candidate[],
     paint: (row: number) => THREE.Color | null,
+    lit: (row: number) => number,
   ): void {
     batch.shown = shown;
     if (shown.length > batch.mesh.instanceMatrix.count) {
@@ -248,14 +290,11 @@ export class Models {
     if (shown.length === 0) {
       return;
     }
-    const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
     shown.forEach(({ row, x, z, base, width, depth, height }, i) => {
       this.matrix.makeScale(width, height, depth).setPosition(x, base, z);
       mesh.setMatrixAt(i, this.matrix);
-      const color = row === null ? null : paint(row);
-      state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
+      this.dress(mesh, i, row, paint, lit);
     });
     mesh.instanceMatrix.needsUpdate = true;
-    state.needsUpdate = true;
   }
 }

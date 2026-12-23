@@ -11,7 +11,7 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ball, LAMP, onCircle, P, ring, slab, type LandmarkBuild } from './parts';
+import { ball, blades, LAMP, onCircle, P, ring, slab, type LandmarkBuild } from './parts';
 
 // The TV Tower at Alexanderplatz, with the folded roofs at its foot, and what measures the machine around it. Which
 // model means what is decided in layout/tv-tower.ts, which also has their sizes. In meters: x from the middle, the
@@ -187,7 +187,7 @@ function thermometer(b: Builder): void {
   }
 }
 
-/** A fan in a round case, as large ones for tunnels are. */
+/** The round case of a fan, as large ones for tunnels are. */
 function fan(b: Builder): void {
   const mid: P2 = [0, 5.8];
   const n = b.detailed ? 32 : 14;
@@ -201,25 +201,18 @@ function fan(b: Builder): void {
   }
   ring(b, mid, [4.2, 4.8], -0.3, gray);
   ring(b, mid, [0, 4.3], -4, dark);
-  const blades = 7;
-  for (let i = 0; i < blades; i++) {
-    const a = (i * 2 * Math.PI) / blades;
-    const point = (r: number, turn: number, z: number): P3 => [
-      Math.cos(a + turn) * r,
-      mid[1] + Math.sin(a + turn) * r,
-      z,
-    ];
-    b.quad(
-      [point(0.8, -0.3, -2.4), point(4, -0.16, -2.6), point(4, 0.34, -1.6), point(0.8, 0.5, -1.6)],
-      steel,
-    );
-  }
-  ring(b, mid, [0, 1], -1.4, red);
   for (const x of [-3, 3]) {
     b.box([x - 0.5, x + 0.5], [0, 2.4], [-4, -0.8], P.iron);
   }
   b.box([-4.6, 4.6], [0, 0.4], [-4.6, -0.3], concrete);
 }
+
+const fanBlades = (b: Builder): void => {
+  const shape = { count: 7, hub: 1, radius: 4, wide: 0.8 };
+  blades(b, [0, 4.5], shape, [-1.3, -0.3], [steel, red]);
+  // A red tip, or nobody would see how fast it turns.
+  ring(b, [0, 7.9], [0, 0.3], -0.15, red);
+};
 
 const breeze = (b: Builder): void => {
   ring(b, [0, 5], [4.15, 4.9], -0.2, LAMP);
@@ -346,6 +339,7 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   },
   limit: { build: slab(MODELS.limit, red) },
   fan: { build: fan },
+  fanBlades: { build: fanBlades },
   breeze: { build: breeze },
   cabinet: { build: cabinet },
   cabinetBar: { build: slab(MODELS.cabinetBar) },

@@ -1,7 +1,7 @@
 # 33. The look: Berlin of today, from a kit that code builds
 
 - Date: 2026-12-22
-- Status: Accepted. Ends the plain phase of [ADR 0023](0023-plain-until-the-data-is-there.md) and takes up its direction for M6
+- Status: Accepted, in part replaced by [ADR 0035](0035-a-center-on-the-spree.md) (size and place of the landmarks). Ends the plain phase of [ADR 0023](0023-plain-until-the-data-is-there.md) and takes up its direction for M6
 
 ## Context
 

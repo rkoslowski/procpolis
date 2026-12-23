@@ -1,4 +1,4 @@
-import type { CivicPlan } from './civic-layout';
+import type { CivicPlan, Move } from './civic-layout';
 import {
   METER,
   numberOf,
@@ -44,6 +44,9 @@ const DEEPEST = MODELS.hallBay[2];
 const HIGHEST = 64;
 /** Rows of disks that stand next to each other, and the share of a row that is not a path. */
 const IN_A_ROW = 3;
+
+/** How often a second the train of the busiest disk goes to the other end and back. */
+const FASTEST = 0.25;
 
 const LUKS = 'crypto_LUKS';
 const isEncrypted = (device: Building): boolean => textOf(device, 'kind').startsWith('encrypted');
@@ -106,10 +109,26 @@ export function placeMetro(quarter: Quarter, ground: Rect): CivicPlan {
       const scale = high / LEVEL;
       if (level === 0) {
         const [long] = MODELS.metroCar;
-        const cars = Math.floor((wide * 0.92) / (long * scale));
+        const track = wide * 0.94;
+        // Short enough to have somewhere to go.
+        const most = Math.floor(track / (long * scale));
+        const cars = Math.min(most, Math.max(1, Math.floor(most * 0.6)));
+        const pace = device.pace ?? 0;
+        const move: Move = {
+          kind: 'drive',
+          pace: FASTEST * pace,
+          reach: ((track - cars * long * scale) / 2) * METER,
+        };
         for (let i = 0; i < cars; i++) {
-          const at = middle + (i - (cars - 1) / 2) * long * scale;
-          put('metroCar', device, [at, low + 1.2 * scale, front - deep * 0.3], { size: scale });
+          const at = [
+            middle + (i - (cars - 1) / 2) * long * scale,
+            low + 1.2 * scale,
+            front - deep * 0.3,
+          ] as const;
+          put('metroCar', device, at, { size: scale, move });
+          if (pace > 0) {
+            put('metroLight', device, at, { size: scale, move, tint: 'light', lit: true });
+          }
         }
       }
       if (textOf(device, 'filesystem') === LUKS) {

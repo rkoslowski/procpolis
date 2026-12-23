@@ -111,6 +111,9 @@ const PANE = paint(Surface.Pane, '#454e57');
 const SMALL = 0.42;
 /** Panes of the simple level float in front of their wall, or both would flicker. */
 const PANE_GAP = 0.06;
+/** The seed of a window that is lit as soon as anybody is there: every so many. The shader knows it. */
+const ALWAYS_LIT = 0.5;
+const LIT_FIRST = 12;
 
 /** The upper edge of an opening, from left to right. */
 function upperEdge({ u0, u1, v1, arch }: Opening): P2[] {
@@ -146,6 +149,9 @@ export class Builder {
   private readonly surfaceUvs: number[] = [];
   private readonly infos: number[] = [];
   private readonly indices: number[] = [];
+
+  /** How many openings there are so far. */
+  private windows = 0;
 
   constructor(readonly detailed: boolean) {}
 
@@ -195,7 +201,16 @@ export class Builder {
   }
 
   /** A rectangle in the plane of a wall, d in front of it. */
-  face(f: Frame, u0: number, u1: number, v0: number, v1: number, d: number, m: Paint): void {
+  face(
+    f: Frame,
+    u0: number,
+    u1: number,
+    v0: number,
+    v1: number,
+    d: number,
+    m: Paint,
+    seed = 0,
+  ): void {
     if (u1 - u0 < 1e-4 || v1 - v0 < 1e-4) {
       return;
     }
@@ -206,12 +221,29 @@ export class Builder {
       [u0, v1],
     ] as const;
     const [a, b, c, e] = corners;
-    this.quad([on(f, ...a, d), on(f, ...b, d), on(f, ...c, d), on(f, ...e, d)], m, [
-      [u0, f.y + v0],
-      [u1, f.y + v0],
-      [u1, f.y + v1],
-      [u0, f.y + v1],
-    ]);
+    this.quad(
+      [on(f, ...a, d), on(f, ...b, d), on(f, ...c, d), on(f, ...e, d)],
+      m,
+      [
+        [u0, f.y + v0],
+        [u1, f.y + v0],
+        [u1, f.y + v1],
+        [u0, f.y + v1],
+      ],
+      { seed, size: [0, 0] },
+    );
+  }
+
+  /**
+   * Decides about the room behind an opening: its colors, its curtains, and when it is lit. One of the first
+   * is ALWAYS_LIT, so that no building with somebody in it stays dark, however few windows it has.
+   */
+  private seedOf(f: Frame, { u0, v0 }: Opening): number {
+    if (this.windows++ % LIT_FIRST === 0) {
+      return ALWAYS_LIT;
+    }
+    const [x, y, z] = on(f, u0, v0);
+    return 1 + ((Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7)) * 43758.5) % 99);
   }
 
   /** A box on a wall, from depth d0 to d1, without a back side. */
@@ -275,7 +307,7 @@ export class Builder {
       this.face(f, u0, u1, v0, v1, 0, m);
       for (const o of openings) {
         const pane = o.fill === 'door' ? (o.frame ?? WHITE) : PANE;
-        this.face(f, o.u0, o.u1, o.v0, o.v1, PANE_GAP, pane);
+        this.face(f, o.u0, o.u1, o.v0, o.v1, PANE_GAP, pane, this.seedOf(f, o));
       }
       return;
     }
@@ -312,9 +344,7 @@ export class Builder {
     }
     this.quad([p([u0, v0], 0), p([u1, v0], 0), p([u1, v0], back), p([u0, v0], back)], m);
 
-    // The seed decides about the room behind it: its colors, curtains, and later its light.
-    const [x, y, z] = on(f, u0, v0);
-    const seed = (Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7)) * 43758.5) % 100;
+    const seed = this.seedOf(f, o);
     const pane = (glass: Paint, from: number): void => {
       for (const [a, b] of pairs(edge)) {
         this.quad(

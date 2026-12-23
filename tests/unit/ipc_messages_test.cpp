@@ -41,6 +41,15 @@ model::Batch full_batch() {
     link.meta.acl = {.access = {{.tag = proto::AclTag::User, .permissions = 5, .id = 7}},
                      .defaults = {{.tag = proto::AclTag::Mask, .permissions = 4, .id = 0}}};
     link.meta.xattrs = std::string{"user.a\0user.b\0", 14};
+    model::Entry script = entry("script", 12); // nothing but its content is special
+    script.meta.program =
+        proto::ProgramInfo{.kind = proto::ContentKind::Script, .interpreter = "python3"};
+    model::Entry program = entry("program", 13);
+    program.meta.program =
+        proto::ProgramInfo{.kind = proto::ContentKind::Program,
+                           .hardening = proto::ElfHardening::Checked | proto::ElfHardening::Pie};
+    model::Entry data = entry("data", 14); // looked at, and none of the known kinds
+    data.meta.program = proto::ProgramInfo{};
     model::Entry folder = entry("", 1);
     folder.meta.label = proto::Label::of("system_u:object_r:usr_t:s0");
     model::Batch batch;
@@ -49,7 +58,7 @@ model::Batch full_batch() {
                        {.dir = {}, .entry = {.name = "x", .key = {}, .meta = {}}, .gone = true}};
     batch.listings = {{.dir = {.dev = 2, .ino = 3, .birth_ns = 4},
                        .meta = std::nullopt,
-                       .entries = {entry("a", 1), link}},
+                       .entries = {entry("a", 1), link, script, program, data}},
                       {.dir = {}, .meta = folder.meta, .unreadable = true, .entries = {}}};
     batch.coverage = proto::Coverage{.scanning = true, .unwatched = 9};
     batch.mounts = {{.id = 1,

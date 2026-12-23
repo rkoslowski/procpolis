@@ -1,9 +1,12 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { GROUND, type FsStore } from '../store/fs-store';
+import { isOfSystem, NORTH_EDGE, SOUTH_EDGE } from './center';
+import { METER } from './landmark';
 
 // The city plan (ADR 0008): an ordered treemap. A directory is a rectangle that contains the
 // rectangles of its subdirectories and a grid with its files. Children keep their name order and
-// weights are rounded up to powers of two, so a single new file doesn't rearrange the city.
+// weights are rounded up to powers of two, so a single new file doesn't rearrange the city. Two of them
+// make the whole city: the folders of the system behind the center, all others in front (ADR 0035).
 // Pure TypeScript, no DOM and no Three.js, so it can move into a Web Worker.
 
 /** Ground per file, in world units, before borders. */
@@ -50,6 +53,8 @@ export interface Vacant {
   readonly from: number;
   readonly to: number;
 }
+
+const NOWHERE: Rect = { x: 0, z: 0, width: 0, depth: 0 };
 
 /** A box, given by its corner with the smallest coordinates and its size. */
 export interface Box extends Rect {
@@ -121,8 +126,10 @@ export class CityLayout {
   entries = new Uint32Array(0);
   /** Free ground, by folder. */
   readonly vacant = new Map<number, Vacant>();
-  /** Side length of the whole square city, centered on the origin. */
+  /** How wide the city is. Without the strip of the center, it is about as deep. */
   side = 0;
+  /** How far the files reach behind the center and in front of it. */
+  halves: { readonly system: Rect; readonly own: Rect } = { system: NOWHERE, own: NOWHERE };
 
   // What the last update saw, to find out what is different now.
   private parentRows = new Int32Array(0);
@@ -285,34 +292,61 @@ export class CityLayout {
       }
       return;
     }
-    const side = CELL * Math.sqrt(weight);
-    if (side !== this.side) {
-      this.side = side;
+    this.side = CELL * Math.sqrt(weight);
+    // Both halves touch the center and grow away from it, so one that grows doesn't move the other.
+    const depthOf = (isSystem: boolean): number => {
+      const rows = this.roots(isSystem);
+      const inside = rows.reduce((sum, row) => sum + 1 + (this.entries[row] ?? 0), 0);
+      return rows.length === 0 ? 0 : (CELL * CELL * roundUpToPowerOfTwo(inside)) / this.side;
+    };
+    const wide = { x: -this.side / 2, width: this.side };
+    const [behind, before] = [depthOf(true), depthOf(false)];
+    const system = { ...wide, z: NORTH_EDGE * METER - behind, depth: behind };
+    const own = { ...wide, z: SOUTH_EDGE * METER, depth: before };
+    const { halves } = this;
+    if (
+      halves.system.width !== wide.width ||
+      halves.system.depth !== behind ||
+      halves.own.depth !== before
+    ) {
+      this.halves = { system, own };
       this.stale.add(GROUND);
     }
   }
 
+  /** The roots that belong to the system, or the others. */
+  private roots(ofSystem: boolean): number[] {
+    return this.children(GROUND).filter((row) => isOfSystem(this.names[row] ?? '') === ofSystem);
+  }
+
   /** Divides the rectangle of `dir` among its children. Adds directories that moved to `moved`. */
   private placeChildren(store: FsStore, dir: number, moved: Set<number>): void {
-    const rows = this.children(dir);
-    let inner: Rect;
-    let floor = 0;
     if (dir === GROUND) {
-      const { side } = this;
-      inner = { x: -side / 2, z: -side / 2, width: side, depth: side };
-    } else {
-      const width = this.width[dir] ?? 0;
-      const depth = this.depth[dir] ?? 0;
-      const border = Math.min(4, 0.05 * Math.min(width, depth));
-      inner = {
-        x: (this.x[dir] ?? 0) + border,
-        z: (this.z[dir] ?? 0) + border,
-        width: width - 2 * border,
-        depth: depth - 2 * border,
-      };
-      floor = (this.base[dir] ?? 0) + SLAB;
+      this.divide(store, dir, this.roots(true), this.halves.system, 0, moved);
+      this.divide(store, dir, this.roots(false), this.halves.own, 0, moved);
+      return;
     }
+    const width = this.width[dir] ?? 0;
+    const depth = this.depth[dir] ?? 0;
+    const border = Math.min(4, 0.05 * Math.min(width, depth));
+    const inner = {
+      x: (this.x[dir] ?? 0) + border,
+      z: (this.z[dir] ?? 0) + border,
+      width: width - 2 * border,
+      depth: depth - 2 * border,
+    };
+    const floor = (this.base[dir] ?? 0) + SLAB;
+    this.divide(store, dir, this.children(dir), inner, floor, moved);
+  }
 
+  private divide(
+    store: FsStore,
+    dir: number,
+    rows: readonly number[],
+    inner: Rect,
+    floor: number,
+    moved: Set<number>,
+  ): void {
     let fileCount = 0;
     while (fileCount < rows.length && this.isDir[rows[fileCount] ?? 0] !== 1) {
       fileCount += 1;

@@ -1,5 +1,6 @@
 import { PLINTH } from '../../layout/landmark';
-import { BOARD, MODELS, WATER } from '../../layout/westhafen';
+import { WATER } from '../../layout/center';
+import { BOARD, MODELS } from '../../layout/westhafen';
 import {
   frame,
   paint,
@@ -255,12 +256,11 @@ function harborSite(b: Builder, r: Random): void {
   const back = -50;
   const level = PLINTH - WATER;
   b.box([-half, half], [0, PLINTH], [-depth, back], quay);
-  // The basin: a wall on three sides, and the water in it.
-  b.box([-half, half], [0, PLINTH], [-1.6, 0], wall, quay);
+  // The basin: a wall on two sides, and the water in it, which is that of the Spree.
   for (const s of [-1, 1]) {
-    b.box(s < 0 ? [-half, -half + 2] : [half - 2, half], [0, PLINTH], [back, -1.6], wall, quay);
+    b.box(s < 0 ? [-half, -half + 2] : [half - 2, half], [0, PLINTH], [back, 0], wall, quay);
   }
-  b.box([-half + 2, half - 2], [0, level], [back, -1.6], water);
+  b.box([-half + 2, half - 2], [0, level], [back, 0], water);
   // Bollards, the rails of the cranes, and boxes that wait for a ship.
   for (let i = 0; i < 9; i++) {
     const x = -32 + i * 8;

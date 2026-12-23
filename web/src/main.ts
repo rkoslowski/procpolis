@@ -7,6 +7,7 @@ import { SignalCause, SignalStore } from './store/signals';
 import { describeVictims, inspectFilesInUse, inspectSignals, inspectUsers } from './ui/events';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import { homeOf, processOf, sortPeople } from './layout/people';
+import { roadsFrom, type Road } from './layout/roads';
 import { programOf, type Registered } from './layout/registry';
 import { CityLayout } from './layout/treemap';
 import { takeToken } from './net/token';
@@ -39,14 +40,23 @@ import {
   type ProgramKey,
   type Pulses,
 } from './store/programs';
+import { Clock } from './ui/clock';
 import { EntityList, type ListItem } from './ui/entity-list';
 import { formatCount, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
 import { showMounts } from './ui/mount-panel';
 import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
-import { busiest, inspectProcess, libraryUsers, processName, relatives } from './ui/process';
+import {
+  busiest,
+  inspectProcess,
+  libraryUsers,
+  processName,
+  relatives,
+  summarize,
+} from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
+import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -61,6 +71,8 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 const UPDATE_SHARE = 0.25;
 /** How often the panels follow the city. */
 const PANEL_INTERVAL_MS = 500;
+/** How often all files are sorted again by the chosen lens: those changed lately get older. */
+const LENS_INTERVAL_MS = 60_000;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
 const MAX_BUSY = 8;
@@ -93,6 +105,14 @@ function run(token: string, status: StatusLine): void {
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
   const city = new City(canvas, element('labels', HTMLDivElement));
+  const clock = new Clock(
+    element('hour', HTMLInputElement),
+    element('hour-text', HTMLOutputElement),
+    element('hour-now', HTMLInputElement),
+    (hour) => {
+      city.setHour(hour);
+    },
+  );
   const log = new ChangeLog(MAX_CHANGES);
   let layout = new CityLayout();
   let mounts: readonly Mount[] = [];
@@ -109,11 +129,11 @@ function run(token: string, status: StatusLine): void {
   const denials = new DenialStore();
   const signals = new SignalStore();
   const accesses = new AccessStore();
-  /** What happened since the last picture: which programs were started, and how others ended. */
+  /** What happened since the last picture: which programs were started, and which failed. */
   const begun = new Set<ProgramKey>();
-  const ended = new Map<ProgramKey, 'endedWell' | 'failed' | 'outOfMemory'>();
-  /** The files that were read, and those that were written. */
-  const used = { read: new Set<number>(), written: new Set<number>() };
+  const failed = new Set<ProgramKey>();
+  /** The files that were written to. */
+  const written = new Set<number>();
   /** When the latest device came or went that the city has shown. Null: nothing is news yet. */
   let hotplugShown: number | null = null;
   /** Whether there are new facts, or other people. */
@@ -201,16 +221,32 @@ function run(token: string, status: StatusLine): void {
     }
     return typeof id === 'number' ? rowOf(id) : id;
   };
+  const roadsOfSelected = (): Road[] => {
+    const home = whereIs(selected);
+    if (home === null || selected === null) {
+      return [];
+    }
+    const process = processOf(selected);
+    const people =
+      process !== null
+        ? [process]
+        : ((typeof home === 'string' ? findPlace(home)?.building?.people : crowd.get(home)) ?? []);
+    return roadsFrom({ home, people }, processes, store, sockets, seconds());
+  };
   const showSelected = (): void => {
     const found = study(selected);
     if (found === null) {
       selected = null;
       city.select(null);
       inspector.hide();
+      city.showRoads([]);
       return;
     }
-    city.select(whereIs(selected));
+    city.select(whereIs(selected), processOf(selected) !== null);
     inspector.show(found.title, found.facts);
+    const roads = roadsOfSelected();
+    city.showRoads(roads);
+    showRoads(element('inspector-roads', HTMLElement), roads);
     if (!nearby.busy) {
       nearby.show(found.nearby());
     }
@@ -242,6 +278,8 @@ function run(token: string, status: StatusLine): void {
   const matchList = new EntityList(element('matches', HTMLElement), goTo);
   const lensChoice = element('lens', HTMLSelectElement);
   const lenses = [runningLens(processes), ...LENSES];
+  /** When time alone may have put files into another category. */
+  let lensDue = 0;
   let lens: LensView | null = null;
   const legend = new Legend(element('legend', HTMLElement), LENS_COLORS, () => {
     showMatches();
@@ -264,11 +302,12 @@ function run(token: string, status: StatusLine): void {
       MOUNT_LENSES.find(({ label }) => label === value)?.create(store, mounts) ??
       lenses.find(({ label }) => label === value);
     lens = chosen === undefined ? null : new LensView(chosen, store);
+    lensDue = performance.now() + LENS_INTERVAL_MS;
     city.setLens(lens);
     legend.open(lens);
     showMatches();
   };
-  lensChoice.add(new Option('Kind of file'));
+  lensChoice.add(new Option('Normal'));
   for (const { label } of [...lenses, ...MOUNT_LENSES]) {
     lensChoice.add(new Option(label));
   }
@@ -319,7 +358,7 @@ function run(token: string, status: StatusLine): void {
     if (!first && !coverage.scanning) {
       // Directories change with everything inside them; lighting them up would say nothing.
       const files = touched.filter((row) => store.kinds[row] === EntityKind.File);
-      city.highlight(files, now);
+      city.highlight(files, 'changed');
     }
     const took = performance.now() - start;
     updateDue = now + took / UPDATE_SHARE;
@@ -339,56 +378,60 @@ function run(token: string, status: StatusLine): void {
   const note = ({ starts, exits, signals: sent, accesses: uses }: Pulses): void => {
     for (const { program, cause } of sent) {
       if (cause === SignalCause.OutOfMemory && program !== 0) {
-        ended.set(program, 'outOfMemory');
+        failed.add(program);
       }
     }
-    for (const { file, written } of uses) {
-      used[written ? 'written' : 'read'].add(file);
+    for (const use of uses) {
+      if (use.written) {
+        written.add(use.file);
+      }
     }
     for (const start of starts) {
       begun.add(programKey(start));
     }
     for (const exit of exits) {
-      const key = programKey(exit);
-      // If some went well and one failed, the failure is what matters.
-      if (signals.isVictim(exit.process)) {
-        ended.set(key, 'outOfMemory');
-      } else if (!ended.has(key) || ended.get(key) === 'endedWell') {
-        ended.set(key, isFailure(exit) ? 'failed' : 'endedWell');
+      if (isFailure(exit) || signals.isVictim(exit.process)) {
+        failed.add(programKey(exit));
       }
     }
   };
   /** Shows what happened since the last picture. */
-  const showLives = (now: number): void => {
+  const showLives = (): void => {
     const rowsOf = (keys: Iterable<ProgramKey>): number[] =>
       [...keys].flatMap((key) => (typeof key === 'number' ? (rowOf(key) ?? []) : []));
-    // First, so that whatever else happened to the same building is what one sees.
-    for (const glow of ['read', 'written'] as const) {
-      city.highlight(rowsOf(used[glow]), now, glow);
-      used[glow].clear();
-    }
-    city.highlight(rowsOf(begun), now, 'started');
-    for (const glow of ['endedWell', 'failed', 'outOfMemory'] as const) {
-      const keys = [...ended].filter(([, how]) => how === glow).map(([key]) => key);
-      city.highlight(rowsOf(keys), now, glow);
-    }
+    // In this order, so that what matters most is what one sees.
+    city.highlight(rowsOf(written), 'changed');
+    city.highlight(rowsOf(begun), 'started');
+    city.highlight(rowsOf(failed), 'failed');
+    written.clear();
     begun.clear();
-    ended.clear();
+    failed.clear();
   };
 
   /** Lights up the devices that came or went since the last time. */
-  const showHotplugs = (now: number): void => {
+  const showHotplugs = (): void => {
     const all = hotplugs(facts);
     const news = all.filter(({ at }) => at > (hotplugShown ?? Infinity));
     for (const { id, vanished } of news) {
-      city.highlightPlace(id, now, vanished ? 'changed' : 'started');
+      city.highlightPlace(id, vanished ? 'changed' : 'started');
     }
     hotplugShown = Math.max(hotplugShown ?? 0, ...all.map(({ at }) => at));
   };
 
+  const loadOf = (people: readonly number[]): number =>
+    people.reduce((sum, id) => sum + (processes.load(id) ?? 0), 0);
   const updatePlaces = (): void => {
     const start = performance.now();
     crowd = sortPeople(processes, store);
+    city.showPeople(
+      new Map(
+        [...crowd].flatMap(([home, people]) =>
+          typeof home === 'number'
+            ? [[home, { count: people.length, load: loadOf(people) }] as const]
+            : [],
+        ),
+      ),
+    );
     plan = placeQuarters(
       planQuarters(
         facts,
@@ -452,15 +495,20 @@ function run(token: string, status: StatusLine): void {
     // In a build, somebody comes or goes in every frame.
     if (placesChanged && now >= placesDue) {
       updatePlaces();
-      showHotplugs(now);
+      showHotplugs();
       askPeople();
       placesChanged = false;
     }
-    if (begun.size + ended.size + used.read.size + used.written.size > 0) {
-      showLives(now);
+    if (begun.size + failed.size + written.size > 0) {
+      showLives();
+    }
+    if (lens !== null && now >= lensDue) {
+      city.recolor(lens.update(Array.from({ length: store.rowCount - 1 }, (_, i) => i + 1)));
+      lensDue = now + LENS_INTERVAL_MS;
     }
     if (connected && now >= panelsDue) {
       updatePanels();
+      clock.refresh();
       panelsDue = now + PANEL_INTERVAL_MS;
     }
   });
@@ -473,9 +521,13 @@ function run(token: string, status: StatusLine): void {
     if (typeof spot === 'number') {
       text = describe(store, layout, spot);
     } else if (spot !== null) {
+      const process = processes.byId.get(processOf(spot) ?? 0);
       const place = findPlace(spot);
       const about = place === undefined ? null : describePlace(place);
       text = about === null ? null : `${about.name}  ${about.summary}\n${about.where}`;
+      if (process !== undefined) {
+        text = `${processName(process)}\n${summarize(process, processes)}`;
+      }
     }
     tooltip.show(text, event.clientX, event.clientY);
   });

@@ -39,6 +39,14 @@ struct Capabilities {
   effective: bool;
 }
 
+/// What a file is, from its first bytes (proto::ProgramInfo).
+table Content {
+  kind: procpolis.proto.ContentKind;
+  interpreter: [ubyte];
+  /// ElfHardening bits.
+  hardening: ushort;
+}
+
 /// What a FileMeta can't hold, because its length varies. Absent if all of it is empty.
 table Extras {
   /// SELinux label.
@@ -47,6 +55,8 @@ table Extras {
   default_acl: [procpolis.proto.AclEntry];
   /// Names of the other extended attributes, each ending with a NUL byte.
   xattrs: [ubyte];
+  /// Only for files whose first bytes were read.
+  content: Content;
 }
 
 /// One name in a directory, and the inode behind it.

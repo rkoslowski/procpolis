@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, factsOf, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, factsOf, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { placeMetro } from './metro';
 import type { Building } from './quarter';
 
-const GROUND = { x: 1.83, z: -0.86, width: 0.2, depth: 0.3 };
+const GROUND = plotOf('Storage');
 const device = (id: string, facts: Record<string, string>, inside?: Building[]): Building =>
   thing(id, { facts: factsOf(facts), shade: 'plain', ...(inside && { inside }) });
 const plan = (...disks: Building[]) => placeMetro(quarterOf({ Disks: disks }), GROUND);
@@ -37,6 +37,20 @@ describe('placeMetro', () => {
     const all = plan(device('disk', { kind: 'disk' }, [UNLOCKED, LOCKED]));
     expect(modelsIn(all, 'vaultDoor').map(({ place }) => place)).toEqual(['locked']);
     expect(modelsIn(all, 'vaultOpen').map(({ place }) => place)).toEqual(['unlocked']);
+  });
+
+  it('drives the train of a disk that is read or written, with its lights on', () => {
+    const all = plan(thing('idle', { pace: 0 }), thing('busy', { pace: 0.5 }));
+    const trains = (model: 'metroCar' | 'metroLight') =>
+      new Map(modelsIn(all, model).map(({ place, move }) => [place, move?.pace]));
+    expect(trains('metroCar').get('idle')).toBe(0);
+    expect(trains('metroCar').get('busy')).toBeGreaterThan(0);
+    expect([...trains('metroLight').keys()]).toEqual(['busy']);
+    for (const { box, move } of modelsIn(all, 'metroCar')) {
+      // It never leaves the ground of its quarter.
+      expect(box.x - (move?.reach ?? 0)).toBeGreaterThanOrEqual(GROUND.x);
+      expect(box.x + box.width + (move?.reach ?? 0)).toBeLessThanOrEqual(GROUND.x + GROUND.width);
+    }
   });
 
   it('has stairs to the street only from where files are mounted', () => {

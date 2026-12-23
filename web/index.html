@@ -11,7 +11,7 @@
   <body>
     <canvas
       id="city"
-      aria-label="The city: districts are directories, buildings are files, people are running programs. Behind them, quarters show the state of the system."
+      aria-label="The city: districts are directories, buildings are files, lit windows are running programs. In the center, landmarks show the state of the system."
     ></canvas>
     <div id="labels" aria-hidden="true"></div>
     <div id="left" class="column">
@@ -48,12 +48,21 @@
         <div id="legend" class="legend"></div>
         <ol id="matches" class="entities"></ol>
       </section>
+      <section id="light-panel" class="panel">
+        <label
+          >Time of day
+          <output id="hour-text" for="hour"></output>
+          <input id="hour" type="range" min="0" max="24" step="0.25" value="15" />
+        </label>
+        <label><input id="hour-now" type="checkbox" /> Like the clock</label>
+      </section>
       <section id="inspector" class="panel" aria-labelledby="inspector-title" hidden>
         <header>
           <h2 id="inspector-title"></h2>
           <button id="inspector-go" type="button">Go there</button>
           <button id="inspector-close" type="button" aria-label="Close">✕</button>
         </header>
+        <div id="inspector-roads" class="legend"></div>
         <dl id="inspector-facts"></dl>
         <ol id="inspector-places" class="entities"></ol>
       </section>

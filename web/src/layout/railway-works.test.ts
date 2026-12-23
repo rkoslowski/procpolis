@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, factsOf, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, factsOf, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import { placeRailwayWorks } from './railway-works';
 import type { Building } from './quarter';
 
-const GROUND = { x: 1.56, z: -0.86, width: 0.24, depth: 0.3 };
+const GROUND = plotOf('Workshop');
 const usb = (name: string, behind = '', more: Partial<Building> = {}): Building =>
   thing(`usb devices/${name}`, { facts: factsOf({ behind }), shade: 'plain', ...more });
 

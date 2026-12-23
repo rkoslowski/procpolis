@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { placeCourtyards } from './courtyards';
-import { expectSound, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 
-const GROUND = { x: 1.31, z: -0.86, width: 0.22, depth: 0.3 };
+const GROUND = plotOf('Compounds');
 const inContainers = (...buildings: ReturnType<typeof thing>[]) =>
   placeCourtyards(quarterOf({ Containers: buildings }), GROUND);
 

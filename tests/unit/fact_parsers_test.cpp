@@ -169,6 +169,24 @@ TEST_CASE("parse_schedstat takes the time waited for each processor") {
           Facts{counter("cpu0", "waited for it", 2.5, FactUnit::Seconds)});
 }
 
+TEST_CASE("parse_disk_traffic counts bytes, and leaves out what was never used or makes no sense") {
+    const auto traffic = [](std::string_view text) {
+        FactList facts;
+        parse_disk_traffic("sda", text, facts);
+        return std::move(facts).take();
+    };
+    const Facts used{counter("sda", "read", 1024, FactUnit::Bytes),
+                     counter("sda", "written", 512, FactUnit::Bytes)};
+    CHECK(traffic("     7        0        2     9     3        0        1     4        0 5 6\n") ==
+          used);
+    CHECK(traffic("7 0 2 9 3 0 1") == used); // kernels only ever added numbers at the end
+    CHECK(traffic("0 0 0 0 0 0 0 0 0 0 0\n").empty());
+    CHECK(traffic("7 0 2 9 3 0").empty());
+    CHECK(traffic("7 0 x 9 3 0 1").empty());
+    CHECK(traffic("7 0 nan 9 3 0 inf").empty());
+    CHECK(traffic("").empty());
+}
+
 TEST_CASE("parse_microphones takes only what can record") {
     CHECK(parse(parse_microphones, "00-03: HDMI 0 : HDMI 0 : playback 1\n"
                                    "01-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1\n"

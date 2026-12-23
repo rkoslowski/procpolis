@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import { PLOTS } from '../layout/center';
 import {
   isGround,
   pickPlace,
@@ -9,14 +10,13 @@ import {
 } from '../layout/civic-layout';
 import type { Shade } from '../layout/quarter';
 import type { Box, Ray } from '../layout/treemap';
-import { GLOW_MS, GLOWS, type Glow } from './glows';
 import { heat } from './heat';
 import { Pieces, type Tint } from './pieces';
 
 const GROUND = 0x141b33;
 const SECTION = 0x1e2847;
-/** Compared with the height it lies at, which is at most a hundredth of the city. */
-const PLATE_LIGHT = 12;
+/** Per unit of height it lies at. */
+const PLATE_LIGHT = 0.04;
 const COLORS: Readonly<Record<Exclude<Shade, number>, number>> = {
   good: 0x4fb286,
   weak: 0xff7a59,
@@ -31,15 +31,14 @@ const EMPTY: CivicPlan = { places: [], pieces: [] };
 const LIGHTS = { light: new THREE.Color('#ffb84d'), alarm: new THREE.Color('#ff1a08') };
 /** What shines is darker to begin with, or the light would wash out its color. */
 const SHINING = 0.28;
-/** Models show their small parts when the camera is closer than this, in sides of the city. */
-const DETAILED_WITHIN = 0.5;
+/** Models show their small parts when the camera is closer than this. */
+const DETAILED_WITHIN = 170;
 
 /**
  * Draws the quarters (ADR 0016). They consist of models (Pieces). Only "Unsorted", with facts that
  * no landmark knows, has plain buildings: one unit cube drawn many times, all written anew while something moves.
  */
 export class Landmarks {
-  /** The plan measures in sides of the city, so this group is scaled by that side. */
   readonly group = new THREE.Group();
   private plan = EMPTY;
   /** The places that are drawn as boxes. */
@@ -53,7 +52,6 @@ export class Landmarks {
   private readonly solidMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6 });
   /** How high each solid part is drawn at the moment, by id of its place. */
   private heights = new Map<string, number>();
-  private readonly glows = new Map<string, { readonly until: number; readonly glow: Glow }>();
   private moving = false;
   private before = 0;
 
@@ -67,20 +65,7 @@ export class Landmarks {
     return this.byId.get(id);
   }
 
-  /** The box of a place in the units of the scene. */
-  worldBox({ box }: Place): Box {
-    const scale = this.group.scale.x;
-    return {
-      x: box.x * scale,
-      z: box.z * scale,
-      width: box.width * scale,
-      depth: box.depth * scale,
-      base: box.base * scale,
-      height: box.height * scale,
-    };
-  }
-
-  /** The height of the tallest model of a quarter, or 0 for anything else, in the units of the scene. */
+  /** The height of the tallest model of a quarter, or 0 for anything else. */
   skyline(id: string): number {
     const place = this.byId.get(id);
     if (place?.section !== null) {
@@ -88,20 +73,20 @@ export class Landmarks {
     }
     return this.plan.pieces
       .filter(({ quarter }) => quarter === place.quarter.name)
-      .reduce((top, { box }) => Math.max(top, (box.base + box.height) * this.group.scale.x), 0);
+      .reduce((top, { box }) => Math.max(top, box.base + box.height), 0);
   }
 
-  pick({ origin, direction }: Ray): { id: string; distance: number } | null {
-    const scale = this.group.scale.x;
-    const scaled = { x: origin.x / scale, y: origin.y / scale, z: origin.z / scale };
-    const hit = pickPlace(this.plan, { origin: scaled, direction });
-    return hit === null ? null : { id: hit.place.id, distance: hit.distance * scale };
+  pick(ray: Ray): { id: string; distance: number } | null {
+    const hit = pickPlace(this.plan, ray);
+    return hit === null ? null : { id: hit.place.id, distance: hit.distance };
   }
 
   show(plan: CivicPlan): void {
     this.plan = plan;
     this.byId = new Map(plan.places.map((place) => [place.id, place]));
-    this.boxes = plan.places.filter(({ isModeled }) => isModeled !== true);
+    this.boxes = plan.places.filter(
+      ({ isModeled, isDetail }) => isModeled !== true && isDetail !== true,
+    );
     for (const { quarter } of plan.pieces) {
       if (!this.pieces.has(quarter)) {
         const pieces = new Pieces();
@@ -120,39 +105,19 @@ export class Landmarks {
     this.moving = true;
   }
 
-  /** Lights up a building for a moment. */
-  highlight(id: string, now: number, glow: Glow): void {
-    this.glows.set(id, { until: now + GLOW_MS, glow });
-    this.pieces.forEach((pieces) => {
-      pieces.fill(this.tintOf);
-    });
-    if (this.solids !== null) {
-      this.color(this.solids);
-    }
-  }
-
-  private fadeGlows(now: number): void {
-    const done = [...this.glows].filter(([, { until }]) => until <= now);
-    done.forEach(([id]) => this.glows.delete(id));
-    if (done.length > 0) {
-      this.pieces.forEach((pieces) => {
-        pieces.fill(this.tintOf);
-      });
-    }
-    if (done.length > 0 && this.solids !== null) {
-      this.color(this.solids);
-    }
-  }
-
-  /** Brings the heights closer to what the facts say. */
+  /** Moves the pieces, and brings the heights closer to what the facts say. */
   animate(now: number): void {
     const elapsed = now - this.before;
     this.before = now;
-    this.fadeGlows(now);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!still) {
+      this.pieces.forEach((pieces) => {
+        pieces.animate(elapsed);
+      });
+    }
     if (!this.moving || this.solids === null) {
       return;
     }
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const step = still ? 1 : 1 - Math.exp(-elapsed / EASE_MS);
     this.moving = false;
     this.boxes.forEach(({ id, box }, i) => {
@@ -168,25 +133,19 @@ export class Landmarks {
 
   /** Chooses the level of detail of each quarter by its distance. */
   look(camera: THREE.Camera): void {
-    const scale = this.group.scale.x;
     const eye = camera.position;
-    for (const { quarter, section, box } of this.plan.places) {
-      const pieces = section === null ? this.pieces.get(quarter.name) : undefined;
-      if (pieces === undefined) {
-        continue;
+    for (const [name, pieces] of this.pieces) {
+      const plot = PLOTS[name];
+      if (plot !== undefined) {
+        const x = THREE.MathUtils.clamp(eye.x, plot.x, plot.x + plot.width);
+        const z = THREE.MathUtils.clamp(eye.z, plot.z, plot.z + plot.depth);
+        const near = Math.hypot(eye.x - x, eye.y, eye.z - z) < DETAILED_WITHIN;
+        this.shadowsStale = pieces.setDetailed(near) || this.shadowsStale;
       }
-      const x = THREE.MathUtils.clamp(eye.x, box.x * scale, (box.x + box.width) * scale);
-      const z = THREE.MathUtils.clamp(eye.z, box.z * scale, (box.z + box.depth) * scale);
-      const near = Math.hypot(eye.x - x, eye.y, eye.z - z) < DETAILED_WITHIN * scale;
-      this.shadowsStale = pieces.setDetailed(near) || this.shadowsStale;
     }
   }
 
-  private readonly tintOf = ({ place, tint, lit }: Piece): Tint | null => {
-    const glow = place === null ? undefined : this.glows.get(place);
-    if (glow !== undefined) {
-      return [GLOWS[glow.glow], 1];
-    }
+  private readonly tintOf = ({ tint, lit }: Piece): Tint | null => {
     if (tint === undefined) {
       return null;
     }
@@ -205,10 +164,7 @@ export class Landmarks {
     const color = new THREE.Color();
     this.boxes.forEach((place, i) => {
       const { section, building, box } = place;
-      const lit = this.glows.get(place.id);
-      if (lit !== undefined) {
-        color.copy(GLOWS[lit.glow]);
-      } else if (building === null || isGround(place)) {
+      if (building === null || isGround(place)) {
         // The higher a plate lies, the lighter it is.
         color.setHex(section === null ? GROUND : SECTION).offsetHSL(0, 0, PLATE_LIGHT * box.base);
       } else if (typeof building.shade === 'number') {

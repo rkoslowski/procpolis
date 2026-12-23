@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, factsOf, many, modelsIn, quarterOf, thing } from './landmark-testing';
+import { expectSound, factsOf, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
 import type { Building } from './quarter';
 import { MODELS, placeRotesRathaus } from './rotes-rathaus';
 
-const GROUND = { x: -1.03, z: -0.94, width: 0.35, depth: 0.38 };
+const GROUND = plotOf('Town hall');
 const plan = (sections: Parameters<typeof quarterOf>[0]) =>
   placeRotesRathaus(quarterOf(sections), GROUND);
 const from = (group: string, values: Parameters<typeof factsOf>[0]) =>
