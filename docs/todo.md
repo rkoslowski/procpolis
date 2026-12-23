@@ -62,7 +62,16 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       from outside.
   - Compounds
     - Remove the courtyards, the huts with fences, the lamps and the lit windows.
-    - Containers become real shipping containers. Open: the design for them, for Flatpak apps and for sandboxes.
+    - A container terminal takes their place, called "Container terminal", with everything on one concrete yard:
+      - Podman container: a large, colored shipping container with its name on the side.
+      - Toolbox or distrobox: the same with a wide open side, because it shares the home folder on purpose.
+      - Flatpak app: a large flat parcel on a pallet, with its name.
+      - Virtual machine: a container with a cooling unit and a generator of its own.
+      - All other sandboxes: one sandpit, with their number on the label and the list in its info panel.
+      - When something leads out: the doors or the lid stand open, with a red glow inside.
+  - Workshop
+    - One nice, large building replaces everything: the brick hall of the railway works with a closed roof. All devices,
+      drivers and firmware updates are in its info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
