@@ -18,8 +18,15 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - Reichstag
     - Keep the building, the dome and the lit doors.
     - The white domes (audit log) and the cabins (eBPF programs) become details in the info panel.
-    - The kernel's threads leave the corner towers. Open: how to show them.
-    - Open: something else for the flags on the lawn, for the entrance checks with their barriers, and for the modules.
+    - The flags on the lawn become security bollards, one per protection: up with a green ring when it holds, half up
+      with an orange ring when it could be stronger, sunk when it is off or there is nothing to judge. The large SELinux
+      flag on the roof stays.
+    - One glass visitor pavilion replaces the entrance checks and the barriers. It flashes red when SELinux refuses
+      something. The security modules and the refused actions are in its info panel.
+    - The kernel's threads leave the corner towers: the more of them work, the more windows of the building are lit. Up
+      close they walk on the forecourt.
+    - One long office building (Paul-Löbe-Haus) replaces the blocks of the modules. A window per module: lit when
+      something uses it, dark when it is only loaded, orange without a valid signature. The list is in its info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
