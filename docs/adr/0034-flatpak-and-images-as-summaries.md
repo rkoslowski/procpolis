@@ -1,7 +1,7 @@
 # 34. Flatpak apps and container images are summaries, not files
 
 - Date: 2026-12-23
-- Status: Accepted, not built yet. Amends [ADR 0029](0029-compounds.md): what is installed appears, not only what runs.
+- Status: Accepted. Amends [ADR 0029](0029-compounds.md): what is installed appears, not only what runs.
   Follows the rule of [ADR 0028](0028-fewer-stronger-rows.md)
 
 ## Context
@@ -58,6 +58,23 @@ decision doesn't add any.
 
 - No change of the protocol: apps, runtimes and images travel as facts (ADR 0015).
 - No new right: the sensor's service has `CAP_DAC_READ_SEARCH`. Without it (`just run` alone), the system-wide images are missing and some
-  folders of the user's storage can't be counted, and the city has to say so. Not tested in the service yet.
+  folders of the user's storage can't be counted, and the city says so.
 - Counting Flatpak took 1.2 s when the kernel had everything in memory. After a restart it takes longer; that is not measured.
 - Docker's images are left out, as its containers are not recognized either (ADR 0029).
+
+## As built
+
+What the decision left open, or what turned out differently:
+
+- **Add-ons are part of what they extend.** On the development machine, 70 of 77 runtimes are add-ons such as translations and
+  drivers. Those that name something installed are counted with it. The other 18 have a building of their own that says what they were made
+  for. That doesn't mean they are unneeded: themes and 32-bit parts are used by several.
+- **After a change, the whole Flatpak installation is counted again**, not only new apps: each file has to be compared with all others to know
+  what is shared. Between changes, nothing is counted, and the sensor rests at least 20 times as long as a count took. Layers never change, so
+  each of them is counted once.
+- **The first count comes after the list**: names, versions and permissions are there at once, and the heights follow some seconds later.
+- **Permissions are those of the installation.** What the user changed (`flatpak override`) is not read.
+- **Images are counted without what containers wrote**: the layer of a container is no part of its image.
+- **Only the overlay driver** of the container storage is known, Podman's default. With another one, its images are missing.
+- **An installation that is created while the sensor runs** is skipped by the file scanner only after the next server connects.
+- The totals match an independent count: 18.2 GiB for Flatpak with everything in its folder, 9.7 GiB for the images.

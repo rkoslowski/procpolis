@@ -92,7 +92,7 @@ const KINDS: Readonly<Record<string, string>> = {
   runtime:
     'A runtime: the libraries that Flatpak apps are built on. It is installed once, however many apps need it, so it doesn’t have to be in each of them.',
   'add-on':
-    'An add-on, such as a codec, a driver or a theme, for an app or a runtime that is not installed (any more).',
+    'An add-on, such as a codec, a driver or a theme, that belongs to no single app or runtime here. Several may use it.',
 };
 
 /** What an app may do outside its sandbox, as it was installed. */
@@ -132,11 +132,11 @@ function runtime(desk: Desk, one: Installed, users: readonly Installed[], run: R
     name: `${one.id} ${one.branch}`,
     height: heightOf(one.space.all),
     shade: isUsed ? 'plain' : 'quiet',
-    summary: `${sizeOf(one.space.all)}, ${isUsed ? `for ${count(users.length, 'app')}` : 'no app needs it'}`,
+    summary: `${sizeOf(one.space.all)}, ${isUsed ? `for ${count(users.length, 'app')}` : 'no app is built on it'}`,
     about: `${KINDS.runtime ?? ''} ${describeSpace(one.space, 'apps and other runtimes')}${
       isUsed
         ? ''
-        : ' No installed app needs it. `flatpak uninstall --unused` offers to remove such runtimes.'
+        : ' No installed app is built on it. `flatpak uninstall --unused` lists what can go.'
     }`,
     facts: desk.take(INSTALLED, one.item),
     // Whoever runs one of its apps runs its libraries.
@@ -150,9 +150,12 @@ function addOn(desk: Desk, one: Installed): Building {
     id: installedId(one.item),
     name: `${one.id} ${one.branch}`,
     height: heightOf(one.space.all),
-    shade: 'quiet',
     summary: sizeOf(one.space.all),
-    about: `${KINDS['add-on'] ?? ''} ${describeSpace(one.space, 'apps and runtimes')}`,
+    about: `${KINDS['add-on'] ?? ''}${
+      one.madeFor === ''
+        ? ''
+        : ` It was made for ${one.madeFor.replace(/^[^/]*\//, '')}, which is not installed.`
+    } ${describeSpace(one.space, 'apps and runtimes')}`,
     facts: desk.take(INSTALLED, one.item),
   });
 }
@@ -288,7 +291,7 @@ export function softwareQuarter(desk: Desk, processes: ProcessStore): Quarter {
       {
         name: 'Add-ons',
         about:
-          'Add-ons for something that is not installed. All others are part of what they extend.',
+          'Add-ons that belong to no single app or runtime here, such as themes. All others are part of what they extend.',
         buildings: of('add-on').map((one) => addOn(desk, one)),
       },
       {

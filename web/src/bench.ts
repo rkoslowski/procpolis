@@ -483,7 +483,7 @@ function madeUpSoftware(calm: boolean): ReturnType<typeof facts>[] {
           }),
         ),
         ...all(8, (i) => flatpak(26 + 2 * i, 'runtime', `org.example.Platform${String(i)}`)),
-        ...all(calm ? 0 : 3, (i) => flatpak(9 * i, 'add-on', `org.example.Codec${String(i)}`)),
+        ...all(3, (i) => flatpak(9 * i, 'add-on', `org.example.Codec${String(i)}`)),
       ) as Record<string, Record<string, number | string>>,
     ),
     facts(

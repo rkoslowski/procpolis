@@ -178,7 +178,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Namespace groups | M3 ride | Place | yes | Compounds, the sandboxes: who shares one with whom; processes of a container are in its compound instead (ADR 0029) |
 | User namespace mappings | M3 ride | Detail | yes | Inspector: who root in there really is |
 | Podman containers | R2 | Place | yes | A compound per running container, with the processes of its control group: name, image, who started it, namespaces, user mapping, rights, seccomp, SELinux, host folders. From the command line of `conmon`, the bundle's `config.json` and `containers.json`, only files of conmon's owner; no API (ADR 0029). Stopped containers have no conmon and don't appear |
-| Image layers | R2 | Detail | yes | On the compound: the image's layers below its own and their size, and the folder its writes go to; from `layers.json` (and `volatile-layers.json`), followed down from the container's own layer. Added 2026-12-23: a building per image, used or not; to be built in M6, step 5 (ADR 0034) |
+| Image layers | R2 | Detail | yes | On the compound: the image's layers below its own and their size, and the folder its writes go to; from `layers.json` (and `volatile-layers.json`), followed down from the container's own layer. Added 2026-12-23: a building per image, used or not, with the disk space it uses (ADR 0034, done in M6, step 5) |
 | toolbox / distrobox | R2 | Place | yes | A compound of that kind, which says what it shares on purpose: home, session, the host's files |
 | Flatpak sandboxes | R2 | Place | yes | A compound per running app with the processes of its scope; red if a permission leads out (host or home writable, `org.freedesktop.Flatpak`, the whole session bus), what it shares listed (network, all devices, X11, SSH agent, keyring). From `/.flatpak-info` through `/proc/PID/root`, only files of the process's owner (ADR 0029). Its processes then don't count as sandboxed in the safety check |
 | Container networking | R2 | Detail | yes | On the compound: pasta or slirp4netns (matched by the namespace path on their command line) with the ports forwarded from the host, a bridge, none, the host's network, or another container's (a pod) |
@@ -333,7 +333,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | XWayland apps | R1 | Detail | yes | The X11 sockets are local sockets in the City gates with their clients; the inspector of a process says which display its windows use, and the safety check notes that X11 keeps no program apart from another |
 | Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
-| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime. Changed 2026-12-23: every installed app and runtime gets a building, running or not, because they take much of the disk and nothing in the city says so; to be built in M6, step 5 (ADR 0034) |
+| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime. Changed 2026-12-23: every installed app and runtime gets a building, running or not, because they take much of the disk and nothing in the city said so (ADR 0034, done in M6, step 5) |
 | Session services | Out |  |  | Session bus, out of reach (ADR 0028) |
 | Media graph | Out |  |  | PipeWire, in the session of the user (ADR 0028) |
 | Notifications | Out |  |  | Session bus, out of reach (ADR 0028) |
@@ -355,7 +355,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
-| 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Decided 2026-12-23 |
+| 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries

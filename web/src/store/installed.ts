@@ -25,8 +25,10 @@ export interface Space {
 /** Something installed with Flatpak, with what it is allowed to do. */
 export interface Installed extends FlatpakApp {
   readonly item: string;
-  /** "app", "runtime", or "add-on" for one that belongs to nothing that is installed. */
+  /** "app", "runtime", or "add-on" for one that is not counted with what it extends. */
   readonly kind: string;
+  /** What an add-on says it extends, such as "runtime/org.example.Platform/x86_64/1"; '' if nothing. */
+  readonly madeFor: string;
   readonly name: string;
   readonly version: string;
   readonly branch: string;
@@ -73,6 +75,7 @@ export function installed(store: FactStore): Installed[] {
       ...readFlatpak(store, INSTALLED, item, text('id')),
       item,
       kind: text('kind'),
+      madeFor: text('made for'),
       name: text('name'),
       version: text('version'),
       branch: text('branch'),

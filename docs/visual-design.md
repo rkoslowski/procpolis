@@ -189,14 +189,20 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Virtual machines | A house of its own behind high walls: a whole computer in the computer |
 | Namespace groups | Huts in front of the yards, with a panel of fence for each kind of namespace that is their own: eight panels leave no gap |
 
-### Installed apps and images: what waits on the disk
+### Software: what is installed apart from the system
 
-Not built yet ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)); it comes after the landmarks. Its Berlin model is open.
+**Berlin model:** Potsdamer Platz for Flatpak, and the student village of shipping containers in Plänterwald for container images
+([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale for all of them: from 1 MB to
+10 GB, each factor of ten is the same step.
 
 | Row | Looks like |
 | --- | --- |
-| Flatpak apps | A building per app and per runtime: as tall as the disk space it uses, lit while the app runs. Flatpak's repository is one more |
-| Image layers | A building per container image: as tall as its disk space, lit while a container from it runs |
+| Flatpak apps | A glass tower each. Floors are lit while the app runs, more with more processes |
+| (runtimes) | A brick tower with a golden crown each, lit while one of its apps runs. Dark gray when no installed app is built on it |
+| (add-ons that belong to no single app or runtime) | Lower blocks with fronts of clay. All other add-ons count as part of what they extend |
+| (Flatpak's repository) | The round forum with the tent roof: as high as what belongs to no installed app. A kiosk when there is next to nothing |
+| Image layers | A stack of containers per image, lit while a container made from it runs. Dark gray without a name. The colors mean nothing |
+| (image storage) | A crane, as high as all layers together, each counted once |
 
 ### Workshop: devices
 

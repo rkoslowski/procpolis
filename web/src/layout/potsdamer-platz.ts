@@ -79,6 +79,13 @@ const CRATES = ['crateBlue', 'crateRed', 'crateSand'] as const;
 const bySize = (buildings: readonly Building[]): Building[] =>
   [...buildings].sort((a, b) => a.height - b.height);
 
+/** The list of a quarter has the order of its places, and there the largest are of most interest. */
+const largestFirst = (placed: (() => void)[]): void => {
+  placed.reverse().forEach((place) => {
+    place();
+  });
+};
+
 /** How many of `levels` have lights on: at least one if anybody is there, all with 100 processes. */
 const lightsOf = ({ people = [] }: Building, levels: number): number =>
   people.length === 0 ? 0 : litOf(Math.max(0.1, logarithmic(people.length, 100)), levels);
@@ -90,6 +97,7 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
   const towers = (name: string, kind: Tower, x: Span, z: Span): void => {
     const { buildings, place } = open(name, x, z);
     const wide = MODELS[kind.floor][0];
+    const placed: (() => void)[] = [];
     spread(bySize(buildings), x, z, wide, (building, atX, atZ, size) => {
       const gray = building.shade === 'quiet' ? { tint: 'quiet' as const } : {};
       const floors = Math.max(1, Math.round((building.height * TALLEST) / FLOOR));
@@ -111,13 +119,19 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
         y += FLOOR;
       }
       add(kind.crown);
-      place(building, around(atX, atZ, wide * size, [0, y + MODELS[kind.crown][1]]));
+      const box = around(atX, atZ, wide * size, [0, y + MODELS[kind.crown][1]]);
+      placed.push(() => {
+        place(building, box);
+      });
     });
+    largestFirst(placed);
   };
-  const has = (name: string): boolean =>
-    (quarter.sections.find((section) => section.name === name)?.buildings.length ?? 0) > 0;
-  // Without lone add-ons, the runtimes have the whole field.
-  const border = has('Add-ons') ? -94 : RUNTIMES[1];
+  const count = (name: string): number =>
+    quarter.sections.find((section) => section.name === name)?.buildings.length ?? 0;
+  // Runtimes are wider than add-ons. Without lone add-ons, they have the whole field.
+  const [runtimes, addOns] = [2 * count('Runtimes'), count('Add-ons')];
+  const share = addOns === 0 ? 0 : Math.min(0.5, Math.max(0.2, addOns / (runtimes + addOns)));
+  const border = RUNTIMES[1] - share * (RUNTIMES[1] - RUNTIMES[0]);
   towers('Apps', GLASS, APPS.x, APPS.z);
   towers('Runtimes', BRICK, MIDDLE, [RUNTIMES[0], border]);
   towers('Add-ons', CLAY, MIDDLE, [border + 3, RUNTIMES[1]]);
@@ -125,6 +139,7 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
   // --- container images: a stack of containers, turned from level to level ---
   const images = open('Container images', VILLAGE.x, VILLAGE.z);
   const crate = MODELS.crateBlue[0];
+  const stacks: (() => void)[] = [];
   spread(bySize(images.buildings), VILLAGE.x, VILLAGE.z, crate, (building, x, z, size) => {
     const gray = building.shade === 'quiet' ? { tint: 'quiet' as const } : {};
     const levels = Math.max(1, Math.round((building.height * TALLEST) / CRATE));
@@ -142,8 +157,12 @@ export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
     const top = levels * CRATE;
     const high = MODELS.crateRoof[1];
     put('crateRoof', building, [x, top, z], { size, high, ...gray });
-    images.place(building, around(x, z, crate * size, [0, top + high]));
+    const box = around(x, z, crate * size, [0, top + high]);
+    stacks.push(() => {
+      images.place(building, box);
+    });
   });
+  largestFirst(stacks);
 
   // --- where the files of all of them are kept ---
   const small: Parameters<typeof placeRest>[1][number][] = [];

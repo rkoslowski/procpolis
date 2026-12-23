@@ -31,7 +31,10 @@ function example(): FactStore {
         ...{ 'disk space': 1e9, 'only this': 1e9 },
       },
       [OLD]: { id: 'org.example.Platform', kind: 'runtime', branch: '0', user: 0 },
-      'runtime/org.gone.Codec/x86_64/2': { id: 'org.gone.Codec', kind: 'add-on', branch: '2' },
+      'runtime/org.gone.Codec/x86_64/2': {
+        ...{ id: 'org.gone.Codec', kind: 'add-on', branch: '2' },
+        'made for': 'app/org.gone.App/x86_64/2',
+      },
     }),
     facts('container images', {
       '1000:a1': {
@@ -128,6 +131,12 @@ describe('the quarter Software', () => {
     expect(buildings.get('container images/1000:b2')?.name).toBe('without a name (b2)');
     expect(buildings.get('container images/1000:b2')?.about).toContain('podman image prune');
     expect(buildings.get('container images/1000:a1')?.name).toBe('web:1');
+  });
+
+  it('says what an add-on was made for, and doesn’t call it unneeded', () => {
+    const codec = all(example()).get('installed apps/runtime/org.gone.Codec/x86_64/2');
+    expect(codec?.shade).toBe('plain');
+    expect(codec?.about).toContain('made for org.gone.App/x86_64/2, which is not installed');
   });
 
   it('says what could not be read or counted', () => {

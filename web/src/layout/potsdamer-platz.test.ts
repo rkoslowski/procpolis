@@ -42,6 +42,15 @@ describe('placePotsdamerPlatz', () => {
     expect(new Set(floors).size).toBe(floors.length);
   });
 
+  it('stands with the small ones in front, and lists the largest first', () => {
+    const { places } = place({
+      Apps: [thing('b', { height: 0.5 }), thing('c', { height: 0.9 }), thing('a', { height: 0.1 })],
+    });
+    const apps = places.filter((p) => p.building !== null);
+    expect(apps.map(({ id }) => id)).toEqual(['c', 'b', 'a']);
+    expect(apps[2]?.box.z).toBeGreaterThanOrEqual(apps[0]?.box.z ?? Infinity);
+  });
+
   it('has lights on only where something runs', () => {
     const plan = place({
       Apps: [thing('runs', { people: [1] }), thing('installed')],
