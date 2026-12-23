@@ -78,6 +78,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Each disk becomes a roundhouse, and it should look nice: ten stalls in a circle around a turntable, with a gap for
       one incoming track. A locomotive in a stall stands for each 10% that is full. The turntable turns while the disk
       is read or written, faster with more data. Partitions, encryption and compressed memory are in the info panel.
+  - Software
+    - It is called "Apps". Keep the glass towers with their lit floors, in three or four shapes, with the tallest in the
+      middle like a skyline.
+    - The stacks of the container images move to the back of the container terminal, and the yellow crane with them.
+    - Runtimes and add-ons are in the info panel of the apps that use them. The label says when some are not needed
+      anymore: "2 unused runtimes, 1.4 GB".
+    - Remove the building with the tent roof. The sizes of the storage are in the info panel.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
