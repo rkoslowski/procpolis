@@ -72,6 +72,9 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - Workshop
     - One nice, large building replaces everything: the brick hall of the railway works with a closed roof. All devices,
       drivers and firmware updates are in its info panel.
+    - Open: a red "on air" sign over the entrance while a program has the camera or a microphone open.
+  - Storage
+    - Remove the subway station and the cars in the yard. Open: a completely new design for the disks.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
