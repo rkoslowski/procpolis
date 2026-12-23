@@ -54,6 +54,68 @@ std::string untrusted(std::string_view value) {
     return bytes;
 }
 
+/// Calls `use(key, value)` for each "key=value" between spaces.
+void for_each_field(std::string_view text, auto&& use) {
+    while (!text.empty()) {
+        const auto end = text.find(' ');
+        const std::string_view token = text.substr(0, end);
+        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+        const auto equals = token.find('=');
+        if (equals == std::string_view::npos) {
+            continue;
+        }
+        std::string_view value = token.substr(equals + 1);
+        if (value.ends_with('\'')) {
+            value.remove_suffix(1); // the end of msg='...'
+        }
+        use(token.substr(0, equals), value);
+    }
+}
+
+void read_number(std::string_view value, std::uint32_t& into) {
+    std::from_chars(value.data(), value.data() + value.size(),
+                    into); // NOLINT(*-pointer-arithmetic)
+}
+
+// AppArmor writes its denials as records of the same type, in its own words: "apparmor="DENIED"
+// operation="open" class="file" profile="who" name="/etc/passwd" pid=2107 comm="who"
+// requested_mask="r" denied_mask="r" fsuid=0 ouid=0". Its rules are about a profile and a path, a
+// capability or a kind of network, not about two types. "ALLOWED" is what a profile that only
+// complains would have refused; "AUDIT" and "STATUS" are no denials.
+std::optional<proto::Denial> parse_apparmor(std::string_view text, bool from_program) {
+    proto::Denial denial{.from_program = from_program};
+    std::string verdict;
+    std::string kind; // the target of what isn't about a file
+    for_each_field(text, [&](std::string_view key, std::string_view value) {
+        if (key == "apparmor") {
+            verdict = untrusted(value);
+        } else if (key == "operation") {
+            denial.permissions = untrusted(value);
+        } else if (key == "class") {
+            denial.target_class = untrusted(value);
+        } else if (key == "profile" || key == "label") { // "label" in what the message bus reports
+            denial.source = untrusted(value);
+        } else if (key == "name") {
+            denial.name = untrusted(value);
+        } else if (key == "capname" || key == "family") {
+            kind = untrusted(value);
+        } else if (key == "pid") {
+            read_number(value, denial.pid);
+        } else if (key == "comm") {
+            denial.command = untrusted(value);
+        }
+    });
+    if ((verdict != "DENIED" && verdict != "ALLOWED") || denial.source.empty()) {
+        return std::nullopt;
+    }
+    denial.permissive = verdict == "ALLOWED";
+    denial.target = !denial.name.empty() ? denial.name : !kind.empty() ? kind : "?";
+    if (denial.target_class.empty()) {
+        denial.target_class = denial.name.empty() ? "request" : "file"; // before Linux 6.8
+    }
+    return denial;
+}
+
 } // namespace
 
 // "avc:  denied  { read write } for  pid=4711 comm="cat" name="shadow" dev="dm-0" ino=123
@@ -61,7 +123,11 @@ std::string untrusted(std::string_view value) {
 // msg='...', after the pid of the program that reports it, which is why only what follows "avc:"
 // counts.
 std::optional<proto::Denial> parse_denial(std::string_view text, bool from_program) {
+    // What stands first decides: names further on are chosen by whoever was refused.
     const auto avc = text.find("avc:");
+    if (const auto apparmor = text.find("apparmor=\""); apparmor < avc) {
+        return parse_apparmor(text.substr(apparmor), from_program);
+    }
     if (avc == std::string_view::npos) {
         return std::nullopt;
     }
@@ -78,27 +144,11 @@ std::optional<proto::Denial> parse_denial(std::string_view text, bool from_progr
                          .from_program = from_program};
     std::string path;
     std::uint32_t sender = 0; // spid: who sent a message on the bus
-    for (rest.remove_prefix(close + 1); !rest.empty();) {
-        const auto end = rest.find(' ');
-        std::string_view token = rest.substr(0, end);
-        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
-        const auto equals = token.find('=');
-        if (equals == std::string_view::npos) {
-            continue;
-        }
-        const std::string_view key = token.substr(0, equals);
-        std::string_view value = token.substr(equals + 1);
-        if (value.ends_with('\'')) {
-            value.remove_suffix(1); // the end of msg='...'
-        }
-        const auto number = [&](std::uint32_t& into) {
-            std::from_chars(value.data(), value.data() + value.size(),
-                            into); // NOLINT(*-pointer-arithmetic)
-        };
+    for_each_field(rest.substr(close + 1), [&](std::string_view key, std::string_view value) {
         if (key == "pid") {
-            number(denial.pid);
+            read_number(value, denial.pid);
         } else if (key == "spid") {
-            number(sender);
+            read_number(value, sender);
         } else if (key == "comm") {
             denial.command = untrusted(value);
         } else if (key == "name") {
@@ -114,7 +164,7 @@ std::optional<proto::Denial> parse_denial(std::string_view text, bool from_progr
         } else if (key == "permissive") {
             denial.permissive = value == "1";
         }
-    }
+    });
     if (denial.source.empty() || denial.target.empty() || denial.target_class.empty()) {
         return std::nullopt;
     }

@@ -383,6 +383,25 @@ describe('planQuarters', () => {
     expect(shipyard?.summary).toBe('1 image, updated 2023-11-14');
   });
 
+  it('claims no image where packages change the system', () => {
+    const store = storeWith(facts('boot', { 'this boot': { 'in all': 25, kernel: 2.9 } }));
+    const shipyard = planQuarters(store).find(({ name }) => name === 'Shipyard');
+    expect(shipyard?.summary).toBe('no images, only packages');
+    expect(shipyard?.sections[0]).toMatchObject({
+      name: 'System',
+      buildings: [{ name: 'This boot' }],
+    });
+  });
+
+  it('gives AppArmor the flag where it does the job of SELinux', () => {
+    const off = facts('security', { SELinux: { value: 'off' } });
+    const flag = (store: FactStore) => find(store, 'security/SELinux');
+    expect(flag(storeWith(off))).toMatchObject({ name: 'SELinux', shade: 'weak' });
+    expect(
+      flag(storeWith(off, facts('security modules', { apparmor: { position: 5 } }))),
+    ).toMatchObject({ name: 'AppArmor', shade: 'good' });
+  });
+
   it('tells on the running image how long this boot took', () => {
     const image = find(storeWith(...SYSTEM), 'images/a.0');
     expect(image.about).toContain(

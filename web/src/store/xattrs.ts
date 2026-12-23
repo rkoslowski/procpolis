@@ -58,6 +58,9 @@ export function describeAcl(
     .join(', ');
 }
 
+/** Whether a label of a security module is one of SELinux: "user:role:type:level". AppArmor writes a profile. */
+export const isSelinuxLabel = (label: string): boolean => /^[^:/]+:[^:]+:[^:]+/.test(label);
+
 /** The type of an SELinux label: "bin_t" in "system_u:object_r:bin_t:s0". Empty if it has none. */
 export function selinuxType(label: string): string {
   return label.split(':')[2] ?? '';

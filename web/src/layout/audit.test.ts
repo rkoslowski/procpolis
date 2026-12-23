@@ -38,6 +38,23 @@ describe('the denials', () => {
     expect([...(denials.list()[0]?.permissions ?? [])]).toEqual(['read', 'open']);
   });
 
+  it('are grouped by profile and path for AppArmor, whose rules know no types', () => {
+    const denials = new DenialStore();
+    const refused = { source: 'who', permissions: 'open' };
+    denials.apply([
+      denial({ ...refused, target: '/etc/passwd', name: '/etc/passwd' }),
+      denial({ ...refused, target: '/etc/passwd', name: '/etc/passwd' }),
+      denial({ ...refused, target: '/etc/a:b:c:d', permissive: true }),
+    ]);
+    expect(denials.list()).toMatchObject([
+      { source: 'who', target: '/etc/passwd', count: 2 },
+      { source: 'who', target: '/etc/a:b:c:d', count: 1 },
+    ]);
+    const [noted, refusal] = pavilion([], denials.list(), 0).buildings;
+    expect(refusal?.about).toContain('AppArmor in the kernel refused who to open /etc/passwd');
+    expect(noted?.about).toContain('Its profile only notes');
+  });
+
   it('forget the rule seen longest ago when there are too many', () => {
     const denials = new DenialStore();
     for (let i = 0; i <= 1000; i++) {

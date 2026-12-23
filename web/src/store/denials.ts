@@ -1,8 +1,8 @@
-import { selinuxType } from './xattrs';
+import { isSelinuxLabel, selinuxType } from './xattrs';
 
-// What SELinux refused (ADR 0027). Free of DOM and Three.js.
+// What SELinux or AppArmor refused (ADR 0027). Free of DOM and Three.js.
 
-/** SELinux refused something, or would have refused it if its domain weren't permissive. */
+/** Something was refused, or would have been if the domain or profile didn't only note it. */
 export interface Denial {
   /** ID of the process, or 0 if it isn't in the city. */
   readonly process: number;
@@ -13,7 +13,7 @@ export interface Denial {
   readonly permissions: string;
   /** What kind of thing it wanted: "file", "dbus", "tcp_socket", … */
   readonly targetClass: string;
-  /** Labels of who asked and of what it asked for. */
+  /** SELinux: the labels of who asked and of what it asked for. AppArmor: its profile, and the path or right. */
   readonly source: string;
   readonly target: string;
   /** The file or name, if the record says. */
@@ -23,6 +23,10 @@ export interface Denial {
   /** Reported by a program that enforces SELinux itself, such as the message bus. */
   readonly fromProgram: boolean;
 }
+
+/** What the rules are about: the type in an SELinux label, all of it for AppArmor, whose rules name no types. */
+const subject = (denial: Denial, label: string): string =>
+  isSelinuxLabel(denial.source) ? selinuxType(label) : label;
 
 /** All denials of one rule: who, of what kind, what. */
 export interface Refusal {
@@ -49,13 +53,13 @@ export class DenialStore {
   apply(denials: readonly Denial[], now = 0): void {
     for (const denial of denials) {
       this.total += 1;
-      const key = [selinuxType(denial.source), selinuxType(denial.target), denial.targetClass].join(
-        '\0',
-      );
+      const source = subject(denial, denial.source);
+      const target = subject(denial, denial.target);
+      const key = [source, target, denial.targetClass].join('\0');
       const refusal = this.refusals.get(key) ?? {
         key,
-        source: selinuxType(denial.source),
-        target: selinuxType(denial.target),
+        source,
+        target,
         targetClass: denial.targetClass,
         permissions: new Set<string>(),
         count: 0,

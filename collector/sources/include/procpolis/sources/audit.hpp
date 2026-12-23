@@ -15,7 +15,8 @@ namespace procpolis::sources {
 
 /// The denial in the text of an audit record of type AVC (the kernel's) or USER_AVC (a program's,
 /// such as the message bus). Nothing if it is no denial: also not for "granted", which a policy
-/// can ask to log as well. `pid` is that of who was refused; `process` stays 0.
+/// can ask to log as well. `pid` is that of who was refused; `process` stays 0. AppArmor's denials
+/// come in the same records: there, `source` is the profile and `target` the path or the right.
 [[nodiscard]] std::optional<proto::Denial> parse_denial(std::string_view text, bool from_program);
 
 /// The name of an audit record type, such as "AVC" or "SYSCALL", or its number for others.
