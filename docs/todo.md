@@ -97,6 +97,8 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Programs stay red brick, libraries become yellow brick, archives light concrete, so that they can be told apart
       from far away.
     - Towers begin at about 10 MB instead of 1 MB.
+  - Figures
+    - Remove the people: too complicated. Open: something simpler for running programs.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
