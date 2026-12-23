@@ -200,6 +200,7 @@ void InstalledSoftware::read_flatpak(const SystemRoot& root, const SoftwareFolde
         std::string ref;
         std::string kind;
         std::string extends;
+        bool is_runtime{};
         std::optional<FlatpakInfo> info;
         Deployment deployment;
         std::vector<std::string> add_ons;
@@ -231,6 +232,7 @@ void InstalledSoftware::read_flatpak(const SystemRoot& root, const SoftwareFolde
                     all.emplace(ref, Installed{.ref = ref,
                                                .kind = std::string{kind},
                                                .extends = extended_ref(*metadata),
+                                               .is_runtime = is_runtime(*metadata),
                                                .info = parse_flatpak_info(*metadata),
                                                .deployment = parse_deployment(
                                                    root.read_owned(active + "/deploy", folder.owner,
@@ -277,10 +279,8 @@ void InstalledSoftware::read_flatpak(const SystemRoot& root, const SoftwareFolde
         take_until(rest, "/"); // the architecture
         auto& facts = lists.apps;
         facts.text(item, "id", id);
-        facts.text(item, "kind",
-                   one.kind == "app"     ? "app"
-                   : one.extends.empty() ? "runtime"
-                                         : "add-on");
+        facts.text(item, "kind", one.kind == "app" ? "app" : one.is_runtime ? "runtime" : "add-on");
+        facts.text(item, "made for", one.extends);
         facts.text(item, "name", one.deployment.name);
         facts.text(item, "version", one.deployment.version);
         facts.text(item, "branch", rest);

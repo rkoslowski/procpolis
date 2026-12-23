@@ -43,6 +43,10 @@ struct FlatpakInfo {
 /// "app/org.example.App/x86_64/stable". Empty for everything else.
 [[nodiscard]] std::string extended_ref(std::string_view metadata);
 
+/// Whether this is the `metadata` of a runtime or an SDK: those name themselves as what they are
+/// built on. Flatpak keeps add-ons in the same folder, and some don't say what they belong to.
+[[nodiscard]] bool is_runtime(std::string_view metadata);
+
 /// What Flatpak noted when it installed something (the file `deploy`).
 struct Deployment {
     /// Where it came from: "flathub".

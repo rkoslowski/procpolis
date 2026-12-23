@@ -169,7 +169,8 @@ TEST_CASE("Installed Flatpak apps are counted with their add-ons, and shared fil
     system.install(app, kApp);
     system.write(at + app + "/c0/deploy", "flathub\0commit\0\0appdata-name\0\0\0\0Notes\0\0s"s);
     system.install(locale, "[Runtime]\nname=x\n[ExtensionOf]\nref=" + app + "\n");
-    system.install(platform, "[Runtime]\nname=org.example.Platform\n");
+    system.install(platform, "[Runtime]\nname = org.example.Platform\n"
+                             "runtime = org.example.Platform/x86_64/1\n");
     system.install(orphan, "[Runtime]\nname=x\n[ExtensionOf]\nref=app/org.gone.App/x86_64/2\n");
     system.write(at + app + "/c0/files/big", std::string(100'000, 'a'));
     system.write(at + app + "/c0/files/both", std::string(50'000, 'b'));
@@ -193,6 +194,7 @@ TEST_CASE("Installed Flatpak apps are counted with their add-ons, and shared fil
     CHECK(apps[mine + app + "|add-ons"] == "org.example.Notes.Locale/x86_64/stable");
     CHECK(apps[mine + platform + "|kind"] == "runtime");
     CHECK(apps[mine + orphan + "|kind"] == "add-on");
+    CHECK(apps[mine + orphan + "|made for"] == "app/org.gone.App/x86_64/2");
     CHECK_FALSE(apps.contains(mine + locale + "|kind"));
     CHECK_FALSE(apps.contains(mine + app + "|disk space")); // not counted yet
 

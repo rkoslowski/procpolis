@@ -22,6 +22,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (extended_ref(bytes).size() > 1024) {
         std::abort();
     }
+    static_cast<void>(is_runtime(bytes));
     if (const auto found = parse_deployment(bytes);
         found.name.size() > 256 || found.version.size() > 256 || found.origin.size() > 255) {
         std::abort();

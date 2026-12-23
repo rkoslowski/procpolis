@@ -72,7 +72,24 @@ TEST_CASE("extended_ref finds what an add-on belongs to") {
           "app/org.example.App/x86_64/stable");
     CHECK(extended_ref("[Application]\nname=org.example.App\nref=app/other\n").empty());
     CHECK(extended_ref("").empty());
+    // Written by another tool, with spaces.
+    CHECK(extended_ref("[ExtensionOf]\nref = runtime/org.example.Platform/x86_64/1\n") ==
+          "runtime/org.example.Platform/x86_64/1");
+    CHECK(extended_ref("[ExtensionOf]\nreference=x\n[Other]\nref=y\n").empty());
     CHECK(extended_ref("[ExtensionOf]\nref=" + std::string(5000, 'a')).size() == 1024);
+}
+
+TEST_CASE("is_runtime tells runtimes and SDKs from add-ons") {
+    CHECK(is_runtime("[Runtime]\nname = org.example.Platform\n"
+                     "runtime = org.example.Platform/x86_64/1\nsdk = org.example.Sdk/x86_64/1\n"));
+    CHECK(is_runtime("[Runtime]\nname=org.example.Sdk\n"
+                     "runtime=org.example.Platform/x86_64/1\nsdk=org.example.Sdk/x86_64/1\n"));
+    // An add-on that doesn't say what it belongs to.
+    CHECK_FALSE(is_runtime("[Runtime]\nname=org.example.Platform.codec\n"
+                           "runtime=org.example.Platform/x86_64/1\n"));
+    CHECK_FALSE(is_runtime("[Runtime]\nname=org.example\nruntime=org.example.Platform/x86_64/1\n"));
+    CHECK_FALSE(is_runtime("[Runtime]\nname=\nruntime=/x86_64/1\n"));
+    CHECK_FALSE(is_runtime(""));
 }
 
 TEST_CASE("parse_deployment finds the texts in a GVariant") {
