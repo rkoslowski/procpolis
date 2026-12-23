@@ -312,6 +312,17 @@ TEST_CASE("Block devices: disk, partition, encryption and btrfs, each on the one
                 "nvme0n1p2|filesystem|crypto_LUKS"});
 }
 
+TEST_CASE("Disk traffic is read for whole devices that were used") {
+    const FakeSystem system;
+    const std::string disk = "sys/devices/pci0000:00/nvme/nvme0/nvme0n1";
+    system.write(disk + "/stat", "5 0 100 1 5 0 200 1 0 1 1\n");
+    system.write(disk + "/nvme0n1p1/stat", "5 0 100 1 5 0 200 1 0 1 1\n");
+    system.link("sys/block/nvme0n1", "../devices/pci0000:00/nvme/nvme0/nvme0n1");
+    system.write("sys/devices/virtual/block/loop0/stat", "0 0 0 0 0 0 0 0 0 0 0\n");
+    system.link("sys/block/loop0", "../devices/virtual/block/loop0");
+    CHECK(system.read("disk traffic") == Lines{"nvme0n1|read|51200", "nvme0n1|written|102400"});
+}
+
 TEST_CASE("GPUs: how busy, their memory, and the displays; a sleeping one is left asleep") {
     const FakeSystem system;
     const std::string gpu = "sys/devices/pci0000:00/0000:00:08.1/0000:c4:00.0";

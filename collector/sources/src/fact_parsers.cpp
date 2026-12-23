@@ -389,6 +389,24 @@ void parse_schedstat(std::string_view text, FactList& facts) {
     });
 }
 
+void parse_disk_traffic(std::string_view device, std::string_view text, FactList& facts) {
+    // Requests, merged ones, sectors and milliseconds for reads, then the same four for writes.
+    constexpr std::size_t kRead = 2;
+    constexpr std::size_t kWritten = 6;
+    std::array<std::optional<double>, kWritten + 1> numbers;
+    for (auto& number : numbers) {
+        number = to_number(take_word(text));
+    }
+    const auto read = numbers[kRead];
+    const auto written = numbers[kWritten];
+    if (!read || !written || *read + *written <= 0) {
+        return;
+    }
+    constexpr double kSectorBytes = 512; // whatever the disk uses
+    facts.counter(device, "read", *read * kSectorBytes, proto::FactUnit::Bytes);
+    facts.counter(device, "written", *written * kSectorBytes, proto::FactUnit::Bytes);
+}
+
 void parse_microphones(std::string_view text, FactList& facts) {
     each_line(text, [&](std::string_view line) {
         // "01-00: ALC257 Analog : ALC257 Analog : playback 1 : capture 1". The name can be empty.

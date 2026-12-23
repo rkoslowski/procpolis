@@ -95,6 +95,10 @@ void parse_slabinfo(std::string_view text, double page_size, FactList& facts);
 /// over all of them. So how fast it grows is how many wait, on average.
 void parse_schedstat(std::string_view text, FactList& facts);
 
+/// /sys/block/<device>/stat: how much was read from a block device and written to it since it is there.
+/// Nothing for one that was never used, as most loop devices are.
+void parse_disk_traffic(std::string_view device, std::string_view text, FactList& facts);
+
 /// /proc/asound/pcm: the devices that sound can be recorded from, as pcmCxDyc.
 void parse_microphones(std::string_view text, FactList& facts);
 
