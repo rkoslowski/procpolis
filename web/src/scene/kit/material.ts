@@ -37,7 +37,7 @@ bool isLit(float seed, float house, float share) {
 }
 `;
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float hash1(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash2(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);

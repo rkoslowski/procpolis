@@ -113,7 +113,7 @@ Details that need care:
 
 ## Part 4: the city of files
 
-### Step 12: buildings, parks and ground
+### ✓ Step 12: buildings, parks and ground
 
 - **Buildings:** libraries of yellow brick, archives of light concrete, towers from about 10 MB.
 - **Parks:** folders grow in steps of a quarter instead of doubling, so that at most about a fifth is free. Groups of trees from

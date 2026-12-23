@@ -25,10 +25,12 @@ import {
 } from './kit/material';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
-import { Lawns } from './lawns';
+import { Parks } from './parks';
 import { Ring } from './ring';
 import { Roads } from './roads';
 import { Shine } from './shine';
+import { Streets } from './streets';
+import { Surroundings } from './surroundings';
 import { Models } from './models';
 import { Pieces } from './pieces';
 
@@ -46,6 +48,8 @@ const FLIGHT_MS = 700;
 const SKYLINE = 200;
 /** How long the river is, compared with the city: it ends in the haze. */
 const RIVER_REACHES = 5;
+/** The same for the land around it. */
+const LAND_REACHES = 12;
 /** From this far away, the center has one name instead of one for each landmark. */
 const ONE_NAME_FROM = 1500;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
@@ -96,7 +100,9 @@ export class City {
   private readonly ring = new Ring();
   private readonly roads = new Roads();
   private readonly roadStart = new THREE.Vector3();
-  private readonly lawns = new Lawns(this.openBox, this.material);
+  private readonly parks = new Parks(this.openBox, this.material);
+  private readonly streets = new Streets();
+  private readonly surroundings = new Surroundings();
   private readonly daylight: Daylight;
   /** Which building each row has. */
   private buildings = new Uint8Array(0);
@@ -157,13 +163,14 @@ export class City {
     this.scene.add(this.outline, this.beam, this.landmarks.group, this.ground.group);
     this.scene.add(
       this.models.group,
-      this.lawns.group,
+      this.parks.group,
+      this.streets.group,
+      this.surroundings.group,
       this.shine.group,
       this.glows.group,
       this.ring.mesh,
       this.roads.group,
     );
-    this.daylight.resize(this.extent);
     this.fitCamera(); // facts can arrive before the first file
 
     window.addEventListener('resize', () => {
@@ -187,13 +194,15 @@ export class City {
     this.store = store;
     this.modelsStale = true;
     if (layout !== previous || changed.length > 0) {
-      this.lawns.show(layout);
+      this.parks.show(layout);
+      this.streets.show(layout);
       this.shine.show(layout, this.lights);
     }
     if (layout.side !== this.side) {
       this.side = layout.side;
       this.fitCamera();
     }
+    this.fitLand();
     const capacity = this.mesh?.instanceMatrix.count ?? 0;
     if (this.mesh === null || layout !== previous || store.rowCount > capacity) {
       this.rebuild(store.rowCount);
@@ -578,6 +587,8 @@ export class City {
         this.writeBox(mesh, row);
       }
       this.upload(mesh.instanceMatrix, swapped);
+      this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
+      this.streets.light(this.camera.position);
       shadows ||= this.modelsStale || swapped.length > 0;
       this.modelsStale = false;
       this.modelsDue = now + MODEL_INTERVAL_MS;
@@ -668,10 +679,24 @@ export class City {
     return Math.max(CENTER.width, this.side + CENTER.depth);
   }
 
+  /** Adapts the land around the city to the ground that is built on. */
+  private fitLand(): void {
+    const { system, own } = this.layout?.halves ?? { system: null, own: null };
+    this.surroundings.show(
+      {
+        side: Math.max(CENTER.width, this.side),
+        north: system?.z ?? CENTER.z,
+        south: own === null ? CENTER.z + CENTER.depth : own.z + own.depth,
+      },
+      this.extent * LAND_REACHES,
+    );
+  }
+
   /** Adapts the view to the size of the city, which can grow during a scan. */
   private fitCamera(): void {
     const { extent } = this;
     this.daylight.resize(extent);
+    this.fitLand();
     this.ground.show(groundOf(extent * RIVER_REACHES), () => null);
     this.controls.maxDistance = extent * 3;
     if (!this.cameraMoved) {

@@ -559,6 +559,14 @@ function makeStore(): FsStore {
       batch = [];
     }
   }
+  if (view === 'park') {
+    // One folder with so many files that its free ground becomes a park.
+    batch.push(dir(++id, 2));
+    const parent = id;
+    for (let i = 0; i < 1290; i++) {
+      batch.push(file(++id, parent, 4 ** (i % 9), `p${String(i)}.txt`));
+    }
+  }
   store.applyCreates(columns(batch));
   return store;
 }
@@ -792,6 +800,28 @@ if (landmark !== undefined) {
     new THREE.Vector3(0, s * 0.42, z + s * 0.78),
     new THREE.Vector3(0, 0, z - s * 0.06),
   );
+} else if (view === 'park') {
+  // The folder with the most free ground.
+  const [largest] = [...layout.vacant.values()].sort(
+    (a, b) =>
+      (b.to - b.from) * b.cellWidth * b.cellDepth - (a.to - a.from) * a.cellWidth * a.cellDepth,
+  );
+  if (largest !== undefined) {
+    const { x, z, cellWidth, cellDepth, columns, from, to } = largest;
+    const middle = new THREE.Vector3(
+      x + (columns / 2) * cellWidth,
+      0,
+      z + ((from + to) / 2 / columns) * cellDepth,
+    );
+    const up = Math.max(40, columns * cellWidth * 0.16);
+    city.lookFrom(new THREE.Vector3(middle.x, up, middle.z + up * 1.3), middle);
+  }
+} else if (view === 'edge') {
+  // From a corner of the city to the land around it.
+  const { own } = layout.halves;
+  const x = own.x + own.width;
+  const z = own.z + own.depth;
+  city.lookFrom(new THREE.Vector3(x - 260, 150, z - 200), new THREE.Vector3(x + 40, 0, z + 60));
 } else if (view === 'close') {
   // A house of text in the middle stage near the middle of the city, with its neighbors.
   let best = GROUND;

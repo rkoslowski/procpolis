@@ -63,7 +63,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Sparse files | M1 ride | Detail | yes | Allocated blocks vs size in the inspector; no lens (ADR 0028) |
 | Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
-| Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
+| Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. The roundhouse in the center shows how full a disk is |
 | Block devices | R4 | Place | yes | The quarter Storage: a roundhouse for each disk, with a locomotive for each 10% that is full; its partitions, and what is mapped from them (LUKS, LVM, RAID), zram and loop devices are details (ADR 0035). From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which turns its turntable |
 | btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the device in the storage stack: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |

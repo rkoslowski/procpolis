@@ -13,7 +13,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 | Channel | Means | Example |
 | --- | --- | --- |
-| Ground | Where something lives: a folder, a mount, a quarter | A district is a plate; its material shows the filesystem |
+| Ground | Where something lives: a folder, a mount, a quarter | A district is a plate, and a subfolder a plate on it |
 | Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
 | Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
@@ -43,14 +43,14 @@ and its label says so.
 
 | Row | Looks like |
 | --- | --- |
-| Directory tree | Districts are plates, subfolders plates on plates; a big folder is a wide plaza |
-| Free places in a folder | Park with trees: room for more files here. The grid of a folder grows by doubling, so up to half of it is free |
+| Directory tree | Districts are plates, subfolders plates on plates: the deeper, the higher. Between large parts of a folder run streets with asphalt, white lines and lamps; small folders keep the paving |
+| Free places in a folder | Park with trees: room for more files here. A folder grows in steps of an eighth to a quarter, so on average a tenth of it is free, and rarely more than a fifth. The largest parks have paths and a pond, like the Tiergarten |
 | File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
 | File types | Shape: a directory is a plaza, a file a building, everything else a kiosk with a signpost |
 | Content type | Shape of the building, see the table below |
 | Mount tree | A mount starts a new plate, raised or lowered, with a border |
-| Filesystem types, Volatile dirs | Ground material: btrfs stone, ext4 brick, tmpfs water-like glass (it is gone at the next start), overlay/composefs metal grating, vfat sand |
-| Disk usage | A gauge at the edge of the mount's plate; a nearly full plate gets cracks |
+| Filesystem types, Volatile dirs | The view "Filesystem" (recolors). No ground of its own |
+| Disk usage | The roundhouse in the center, see Storage |
 | setuid / world-writable / capabilities | The view "Security" (recolors), in three groups; the inspector says which right it is |
 | File change events | White glow |
 | Live file I/O | White glow while written (`just sensor-up files`); who reads is only in the inspector |
@@ -64,13 +64,18 @@ and its label says so.
 | File | Building |
 | --- | --- |
 | Program | Gewerbehof: red brick, large arched workshop windows, a chimney |
-| Library | Long brick warehouse with many loading doors |
+| Library | Long warehouse of yellow brick with many loading doors |
 | Text, documents, settings | Mietshaus: the ochre house that grows from Laube to Hochhaus |
 | Script or source code | Office block with a stone grid. One building for both, decided on 2026-12-23: the data has one category for them |
 | Pictures, sounds, media | Baugruppe: white, wood, a lot of glass |
-| Archive | Grain silo: round tubes of brick, so nobody takes it for the warehouse of the libraries |
+| Archive | Grain silo: round tubes of light concrete, so nobody takes it for the brick of programs and libraries |
 | Link, socket, pipe, device | Kiosk with a signpost: it leads somewhere else. Always the same size |
 | Unknown | Plattenbau: plain, and nothing says what is inside |
+
+The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower.
+
+**Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
+cost the same in a city of any size.
 
 ### Inhabitants: the processes
 
