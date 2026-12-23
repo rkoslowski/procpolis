@@ -97,6 +97,9 @@ just inspect FILE  # check a recording and say what is in it
 in the link is the only way in, so treat it like a password. Details, including the
 hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
 
+The city shows `/usr`, your home folder, `/run`, `/tmp` and `/dev/shm`. `PROCPOLIS_FOLDER=~/projects just run` shows another folder
+instead of your home.
+
 ## Repository
 
 | Path | Contents |

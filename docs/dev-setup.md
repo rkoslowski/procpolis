@@ -27,8 +27,10 @@ just web-install
   box; on the host they enter the box themselves.
 - `just run` builds everything (release) and the web app, starts the sensor and the server on the host
   and prints a URL with an access token. Open it in your browser. Ctrl+C stops both.
-  It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
-  other trees, start the two programs yourself (`--help` explains the options):
+  It shows `/usr`, your home folder, `/run`, `/tmp` and `/dev/shm`. For another folder of your own, set
+  `PROCPOLIS_FOLDER`, once (`PROCPOLIS_FOLDER=~/projects just run`) or for good in the profile of your shell. `just sensor-up`
+  takes the same setting. Once that sensor runs, `just run` shows the folder that `sensor-up` was started with. A home with a million
+  files takes about 15 to 30 seconds to read, and the city grows meanwhile. For completely other trees, start the two programs yourself (`--help` explains the options):
 
   ```sh
   build/release/collector/sensor/procpolis-sensor --root DIR --socket /run/user/$UID/sensor.sock &

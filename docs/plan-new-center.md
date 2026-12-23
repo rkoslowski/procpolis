@@ -130,7 +130,7 @@ Details that need care:
 
 ## Part 5: other machines
 
-### Step 14: the user's own folder
+### ✓ Step 14: the user's own folder
 
 - A setting for `just run` and `just sensor-up`, with the home folder as the default. Today it is the folder that this repository
   is in.
