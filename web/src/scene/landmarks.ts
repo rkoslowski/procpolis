@@ -144,15 +144,20 @@ export class Landmarks {
     }
   }
 
-  /** Brings the heights closer to what the facts say. */
+  /** Moves the pieces, and brings the heights closer to what the facts say. */
   animate(now: number): void {
     const elapsed = now - this.before;
     this.before = now;
     this.fadeGlows(now);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!still) {
+      this.pieces.forEach((pieces) => {
+        pieces.animate(elapsed);
+      });
+    }
     if (!this.moving || this.solids === null) {
       return;
     }
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const step = still ? 1 : 1 - Math.exp(-elapsed / EASE_MS);
     this.moving = false;
     this.boxes.forEach(({ id, box }, i) => {

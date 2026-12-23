@@ -54,6 +54,21 @@ export const MODELS = {
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
+/** What a piece does all the time. Motion means flow: work, data or traffic, and the more of it, the faster. */
+export interface Move {
+  /**
+   * spin: turns like a wheel. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
+   * the back, again and again. rise: up like a puff of smoke, again and again. blink: its light goes on and off.
+   */
+  readonly kind: 'spin' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
+  /** Rounds per second. */
+  readonly pace: number;
+  /** How far: in radians for a swing, or else in sides of the city. */
+  readonly reach?: number;
+  /** Where in its round it begins, from 0 to 1. */
+  readonly start?: number;
+}
+
 /** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
 export interface Piece {
   /** The name of the quarter. */
@@ -71,6 +86,7 @@ export interface Piece {
   readonly tint?: Shade | 'light' | 'alarm';
   /** Whether it shines. */
   readonly lit?: boolean;
+  readonly move?: Move;
 }
 
 /** Whether other things stand on it. */

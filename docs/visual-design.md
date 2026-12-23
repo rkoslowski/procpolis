@@ -20,7 +20,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes. At night their light falls on the street, so it shows from far away too |
 | Glow, for a moment | Something just happened | Blue: started; green: ended well; red: failed; purple: ended for lack of memory; white: changed |
 | Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
-| Motion | Flow: work, data, traffic | Turbines turn with the clock rate, lights run along the roads to the network |
+| Motion | Flow: work, data, traffic. The more, the faster; what stands still has nothing to do | Turbines turn with the clock rate, trains drive while a disk is read or written, lights run along the roads to the network |
 | Figures | Processes, the inhabitants | They walk or sit in front of their program's building, once the camera is close |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
@@ -90,8 +90,8 @@ Only the network has lights, because only for TCP does the kernel say how much f
 | Row | Looks like |
 | --- | --- |
 | CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot |
-| CPU usage | The busier a thread, the more windows of its hall are lit; the busier the core, the higher the steam |
-| CPU frequency and idle states | An idle core goes dark. The clock rate is in the inspector; turbines that turn with it come with motion |
+| CPU usage | The busier a thread, the more windows of its hall are lit; the busier the core, the higher and faster the steam |
+| CPU frequency and idle states | An idle core goes dark. The clock rate is in the inspector; the turbine on the roof of the hall turns with it, once a second at 5 GHz, and stands while there is nothing to do |
 | Run queue per CPU, Scheduler | Up to four coal wagons in front of each hall: programs that wait for it |
 | Uptime and load average | The load tower: three bars (1, 5, 15 minutes), full when as many programs want to run as there are processors, and red above that |
 | Memory pressure, PSI | The control room: a dial for each thing that programs wait for |
@@ -109,7 +109,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | What the kernel counts nowhere | The ring "Drivers": what remains when all other parts are counted, mostly memory of a graphics chip without its own |
 | Huge pages and THP | A yard with room for 18 large blocks, one for each 18th of all memory |
 | Swap, zram and swap | zram is a ball, because gas under pressure is kept in balls, with a scale; swap on a disk is a small gas holder that rises |
-| Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. Moving parts come with motion |
+| Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. They travel along the pipe, the more is moved the faster |
 | Programs that the kernel ended because memory ran out | A flare, which burns while it happens |
 
 ### Bell tower: interrupts
@@ -118,9 +118,8 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| Interrupts | A bell per device, in rows between the dark slabs of the tower. One that rings hangs askew and shines, from blue to red with how often; a silent one is plain bronze. Calls between processors ring in a frame in front of it, on the left |
+| Interrupts | A bell per device, in rows between the dark slabs of the tower. One that rings swings and shines, from blue to red with how often; a silent one is plain bronze. Calls between processors ring in a frame in front of it, on the left |
 | Softirqs | Smaller bells in the frame on the right |
-| (with step 6) | Bells swing as often as they ring |
 
 ### TV Tower: temperatures and power
 
@@ -129,7 +128,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Row | Looks like |
 | --- | --- |
 | Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. At the foot stands a thermometer per sensor: the height is the temperature, the color how close it is to its limit, and a red mark is that limit, where the driver tells |
-| Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with motion |
+| Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with its speed, sixty times slower than the real ones |
 | Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
 | Power and battery | A battery of ten slices, lit as far as it is charged, orange when nearly empty. A charger per socket, green and with a cable when plugged in |
 | (whole city) | Heat haze and a warmer light when hot, with step 6. Daylight or night as you choose: the panel "Time of day" |
@@ -235,6 +234,7 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | Row | Looks like |
 | --- | --- |
 | Block devices, Storage devices | A cut through the ground, one level per layer: the disk is the tunnel at the bottom, its partitions the halls above it, LUKS or LVM above those. Half of the width is shared out by size, the other half evenly, so that small partitions can be seen. Lamps are on in what is used |
+| Disk traffic | The train in the tunnel: it drives to and fro with its lights on while the disk is read or written, the more the faster. Below 1 KiB per second it stands, dark |
 | LUKS | The wall in front of an encrypted partition with its vault door: open when unlocked, closed when not. The hall above it, with its lockers, is the readable side |
 | Mounts, btrfs subvolumes | A lit shaft up to an entrance with a blue U on the street, where the files are. Which subvolumes, the inspector says |
 | zram, loop devices | Cars in the yard in front of the cut, because they are no disks. A removed device is a flat trolley |
@@ -247,13 +247,13 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | --- | --- |
 | Hierarchy, Units, Unit to process mapping, User instance | Squares on squares (slices), with a block of flats per service and app: height is memory |
 | CPU (of a group) | The floors that are lit, from blue to red |
-| Unit states | Failed: a red light on the roof; starting or stopping: a blue one, which will blink with step 6 |
+| Unit states | Failed: a red light on the roof; starting or stopping: a blue one that blinks |
 | Units without processes | Small houses with closed shutters; a porter's booth for a socket that waits for the first program |
 | Freezer | Ice on the roof |
 | Timers, Scheduled jobs | Panels around the World Clock, in the order they run next; the next one is in front and lit |
 | Clocks and time sync | The clock in the tower of the town hall: green when synchronized, orange when not |
 | Journal, live stream | A red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) for who has no block of its own. The messages themselves are in the inspector |
-| Core dumps, Crashes | Burnt-out houses that still smoke, the larger the more often. Smoke from the building of the program itself comes with step 6 |
+| Core dumps, Crashes | Burnt-out houses with dark smoke rising, the larger the more often. Smoke from the building of the program itself comes with step 6 |
 | Users and groups | A house per user, as large as what they run, lit while they run something, its door open in red light when they may become root without a password; clubhouses for the groups |
 | Security exposure score | Grouping of the inhabitants (well, partly, hardly locked in) |
 | (registry) | A board with a line for each program started in the last minute, the longer the more often, green to red by how many failed |

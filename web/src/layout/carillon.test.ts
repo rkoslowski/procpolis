@@ -26,4 +26,19 @@ describe('placeCarillon', () => {
     expect(peal).toMatchObject({ place: '1', tint: 0.7, lit: true });
     expect(others).toEqual([]);
   });
+
+  it('swings bells that ring, the more often the faster, with what shines on them', () => {
+    const plan = placeCarillon(
+      quarterOf({
+        Devices: ['quiet' as const, 0.1, 0.9].map((shade, i) => thing(String(i), { shade })),
+      }),
+      GROUND,
+    );
+    const paces = modelsIn(plan, 'bell').map(({ move }) => move?.pace ?? 0);
+    expect(paces[0]).toBe(0);
+    expect(paces[2]).toBeGreaterThan(paces[1] ?? 0);
+    expect(modelsIn(plan, 'peal').map(({ move }) => move)).toEqual(
+      modelsIn(plan, 'bell').flatMap(({ move }) => (move ? [move] : [])),
+    );
+  });
 });

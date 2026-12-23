@@ -1,4 +1,4 @@
-import type { CivicPlan } from './civic-layout';
+import type { CivicPlan, Move } from './civic-layout';
 import { cells, METER, PLINTH, planOn, room, type Size, type Span } from './landmark';
 import type { Quarter } from './quarter';
 import type { Rect } from './treemap';
@@ -24,8 +24,9 @@ const TOWER_Z = -122;
 /** The same in a frame on the ground. */
 const FRAME: { readonly x: Span; readonly y: Span } = { x: [-19, 19], y: [2, 15.4] };
 const FRAMES_Z = -58;
-/** A ringing bell hangs askew. It swings with step 6. */
+/** How far a ringing bell swings, and how often a second: from hardly ever to all the time. */
 const SWING = 0.3;
+const swings = (often: number): number => 0.3 + 0.9 * often;
 
 export function placeCarillon(quarter: Quarter, ground: Rect): CivicPlan {
   const { plan, around, put, open, placeRest } = planOn(quarter, ground, MODELS);
@@ -54,11 +55,20 @@ export function placeCarillon(quarter: Quarter, ground: Rect): CivicPlan {
       const low = atY - (tall * size) / 2;
       place(building, around(atX, z, wide * size, [low, low + tall * size], deep * size));
       const rings = building.shade !== 'quiet';
-      const lean = rings ? (i % 2 === 0 ? SWING : -SWING) : 0;
-      put('bell', building, [atX, low, z], { size, lean });
-      if (rings) {
-        put('peal', building, [atX, low, z], { size, lean, tint: building.shade, lit: true });
+      if (!rings) {
+        put('bell', building, [atX, low, z], { size });
+        return;
       }
+      const often = typeof building.shade === 'number' ? building.shade : 0;
+      // Not all at once, or they would look like one.
+      const move: Move = {
+        kind: 'swing',
+        pace: swings(often),
+        reach: SWING,
+        start: (i * 0.37) % 1,
+      };
+      put('bell', building, [atX, low, z], { size, move });
+      put('peal', building, [atX, low, z], { size, move, tint: building.shade, lit: true });
     });
   };
 

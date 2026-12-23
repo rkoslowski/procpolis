@@ -557,24 +557,6 @@ function burntHouse(b: Builder, r: Random): void {
   b.strut([-half + 1, height - 1.2, -depth / 2], [half - 2, height - 1.8, -depth / 2], 0.45, char);
 }
 
-function smoke(b: Builder, r: Random): void {
-  const [, height, depth] = MODELS.smoke;
-  for (let i = 0; i < 9; i++) {
-    const share = i / 8;
-    const radius = 1.1 + 1.3 * share + r() * 0.3;
-    ball(
-      b,
-      [
-        -1.4 + 2.8 * share + (r() - 0.5),
-        1.2 + share * (height - 3.8),
-        -depth / 2 + (r() - 0.5) * 1.6,
-      ],
-      radius,
-      smokeGray,
-    );
-  }
-}
-
 /** Nobody works here now: the shutters are down. */
 function closedHouse(b: Builder): void {
   const [width, , depth] = MODELS.closedHouse;
@@ -836,7 +818,12 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   },
   burntHouse: { build: burntHouse },
   ember: { build: slab(MODELS.ember) },
-  smoke: { build: smoke, made: 'steam' },
+  smoke: {
+    build: (b) => {
+      ball(b, [0, 2.5, -2.5], 2.4, smokeGray);
+    },
+    made: 'smoke',
+  },
   closedHouse: { build: closedHouse },
   porter: { build: porter },
   userHouse: { build: userHouse },

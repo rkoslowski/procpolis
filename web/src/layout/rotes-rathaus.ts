@@ -34,7 +34,7 @@ export const MODELS = {
   boardLamp: [2.4, 1.6, 1.2],
   burntHouse: [11, 12, 10],
   ember: [7.6, 7, 0.4],
-  smoke: [9, 18, 9],
+  smoke: [5, 5, 5],
   closedHouse: [8, 7, 8],
   porter: [4.6, 5.4, 4.6],
   userHouse: [8, 9, 8],
@@ -91,6 +91,10 @@ const flagOf = (building: Building): 'weak' | 'light' | null =>
       ? 'light'
       : null;
 
+/** How high smoke rises, and in how many puffs. */
+const SMOKE = 13;
+const PUFFS = 7;
+
 export function placeRotesRathaus(quarter: Quarter, ground: Rect): CivicPlan {
   const { plan, boxAt, around, put, fill, spread, open, placeRest } = planOn(
     quarter,
@@ -106,7 +110,12 @@ export function placeRotesRathaus(quarter: Quarter, ground: Rect): CivicPlan {
     const changes = building.shade === 'info' && textOf(building, 'frozen') !== 'yes';
     if (failed || changes) {
       const tint = failed ? 'alarm' : 'info';
-      put('beacon', building, [x - 2.4 * size, y, z], { size, tint, lit: true });
+      put('beacon', building, [x - 2.4 * size, y, z], {
+        size,
+        tint,
+        lit: true,
+        ...(!failed && { move: { kind: 'blink', pace: 0.8 } }),
+      });
     }
     const flag = flagOf(building);
     if (flag !== null) {
@@ -252,7 +261,13 @@ export function placeRotesRathaus(quarter: Quarter, ground: Rect): CivicPlan {
       tint: 'alarm',
       lit: true,
     });
-    put('smoke', building, [x, 0.8 * h * size, z], { size });
+    for (let n = 0; n < PUFFS; n++) {
+      const aside = Math.sin(n * 2.4) * 0.8 * size;
+      put('smoke', building, [x + aside, 0.75 * h * size, z], {
+        size,
+        move: { kind: 'rise', pace: 0.07, reach: SMOKE * size * METER, start: n / PUFFS },
+      });
+    }
   });
   const stopped = open('Units without processes', STOPPED.x, STOPPED.z);
   spread(stopped.buildings, STOPPED.x, STOPPED.z, 11, (building, x, z, size) => {

@@ -64,7 +64,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
 | Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
-| Block devices | R4 | Place | yes | The quarter Storage, east of the workshop: each disk the tunnel of a U-Bahn station cut open, with its partitions as halls above it, and above those what is mapped from them (LUKS, LVM, RAID); zram and loop devices as cars in the yard. From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Gray: nothing mounted |
+| Block devices | R4 | Place | yes | The quarter Storage, east of the workshop: each disk the tunnel of a U-Bahn station cut open, with its partitions as halls above it, and above those what is mapped from them (LUKS, LVM, RAID); zram and loop devices as cars in the yard. From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Gray: nothing mounted. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which drives its train |
 | btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the device in the storage stack: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
@@ -355,7 +355,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
-| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows, a figure per process up close, roads from what is selected |
+| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows, a figure per process up close, roads from what is selected, moving landmarks (turbines, steam, fans, bells, pumps, trains) |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

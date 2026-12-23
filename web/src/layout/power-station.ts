@@ -23,9 +23,11 @@ import type { Box, Rect } from './treemap';
 export const MODELS = {
   powerSite: [122, 14, 211],
   coolingTower: [26, 42, 26],
-  steam: [26, 34, 26],
+  steam: [12, 12, 12],
   hall: [13, 9, 9],
   hallLight: [2, 5.4, 0.6],
+  turbine: [6.8, 6.6, 2.4],
+  rotor: [5.6, 5.6, 0.8],
   siding: [13, 0.4, 2.6],
   wagon: [2.8, 2.4, 2.2],
   loadTower: [9, 38, 9],
@@ -67,6 +69,11 @@ const CONTROL_ROOM = 32;
 const LOAD_TOWER = -5;
 const PYLONS: Span = [-54, -18];
 const MOST_WAGONS = 4;
+/** How high steam rises, and in how many puffs. */
+const STEAM = 24;
+const PUFFS = 12;
+/** The clock rate at which a turbine turns once a second. */
+const ONE_TURN = 5e9;
 /** The columns that leave the most room for each, and how large it can be. */
 function gridFor(count: number, wide: number, deep: number): { columns: number; scale: number } {
   let best = { columns: 1, scale: 0 };
@@ -231,20 +238,45 @@ export function placePowerStation(quarter: Quarter, ground: Rect): CivicPlan {
     const busy = core.reduce((sum, { level }) => sum + (level ?? 0), 0) / core.length;
     if (busy >= IDLE) {
       const size = scale * (0.35 + 0.65 * clamp(busy));
-      put('steam', core[0] ?? null, [x, (towerHigh - 1) * scale, towerZ], { size });
+      const [puff] = MODELS.steam;
+      const move = {
+        kind: 'rise',
+        pace: 0.05 + 0.1 * clamp(busy),
+        reach: STEAM * size * METER,
+      } as const;
+      for (let n = 0; n < PUFFS; n++) {
+        // Not in a straight line, but always the same one.
+        const [aside, back] = [Math.sin(n * 2.4) * 3.2, Math.cos(n * 2.4) * 2.6];
+        const at = [
+          x + aside * size,
+          towerHigh * scale - (puff / 3) * size,
+          towerZ + back * size,
+        ] as const;
+        put('steam', core[0] ?? null, at, { size, move: { ...move, start: n / PUFFS } });
+      }
     }
     const each = (towerWide * scale) / core.length;
-    const [hallWide, hallHigh, hallDeep] = MODELS.hall;
+    const [hallWide, , hallDeep] = MODELS.hall;
     const wide = Math.min(hallWide * scale, each * 0.97);
     core.forEach((thread, k) => {
       const at = x + (k - (core.length - 1) / 2) * each;
       const hallZ = z + CORE.hall * scale;
-      threads.place(thread, around(at, hallZ, wide, [0, hallHigh * scale], hallDeep * scale), {
+      const stretch = wide / hallWide;
+      const wheel = scale * Math.min(1, stretch);
+      const [roofY, roofZ] = [7.45 * scale, hallZ + (hallDeep / 2 - 1.5) * scale];
+      const top = roofY + MODELS.turbine[1] * wheel;
+      threads.place(thread, around(at, hallZ, wide, [0, top], hallDeep * scale), {
         // The tower belongs to all threads of its core, so each gets a slice of it.
         also: [around(at, towerZ, each, [0, towerHigh * scale], towerWide * scale)],
       });
       put('hall', thread, [at, 0, hallZ], { size: scale, wide });
-      const stretch = wide / hallWide;
+      put('turbine', thread, [at, roofY, roofZ], { size: wheel });
+      const clock = numberOf(thread, 'cpu', 'frequency') ?? 0;
+      put('rotor', thread, [at, roofY + 0.7 * wheel, roofZ + 0.5 * wheel], {
+        size: wheel,
+        // A processor that has nothing to do sleeps, whatever its clock rate.
+        move: { kind: 'spin', pace: (thread.level ?? 0) < IDLE ? 0 : clock / ONE_TURN },
+      });
       for (let n = 0; n < litOf(thread.level ?? 0, HALL.windows); n++) {
         const window = at + (n - (HALL.windows - 1) / 2) * HALL.bay * stretch;
         put('hallLight', thread, [window, 0.8 * scale, hallZ + (hallDeep / 2 - 0.35) * scale], {

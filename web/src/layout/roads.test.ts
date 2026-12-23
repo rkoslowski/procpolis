@@ -111,4 +111,8 @@ describe('roadsFrom', () => {
   it('has none for what nobody uses', () => {
     expect(city().from({ file: 2 })).toEqual([]);
   });
+
+  it('has none for a processor, where programs only pass through', () => {
+    expect(city().from({ home: 'cpu/cpu3', people: [10] })).toEqual([]);
+  });
 });

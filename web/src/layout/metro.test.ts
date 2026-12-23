@@ -39,6 +39,20 @@ describe('placeMetro', () => {
     expect(modelsIn(all, 'vaultOpen').map(({ place }) => place)).toEqual(['unlocked']);
   });
 
+  it('drives the train of a disk that is read or written, with its lights on', () => {
+    const all = plan(thing('idle', { pace: 0 }), thing('busy', { pace: 0.5 }));
+    const trains = (model: 'metroCar' | 'metroLight') =>
+      new Map(modelsIn(all, model).map(({ place, move }) => [place, move?.pace]));
+    expect(trains('metroCar').get('idle')).toBe(0);
+    expect(trains('metroCar').get('busy')).toBeGreaterThan(0);
+    expect([...trains('metroLight').keys()]).toEqual(['busy']);
+    for (const { box, move } of modelsIn(all, 'metroCar')) {
+      // It never leaves the ground of its quarter.
+      expect(box.x - (move?.reach ?? 0)).toBeGreaterThanOrEqual(GROUND.x);
+      expect(box.x + box.width + (move?.reach ?? 0)).toBeLessThanOrEqual(GROUND.x + GROUND.width);
+    }
+  });
+
   it('has stairs to the street only from where files are mounted', () => {
     const unused = thing('unused', { shade: 'quiet' });
     const swap = device('swap', { filesystem: 'swap' });

@@ -117,8 +117,8 @@ void read_swap(const SystemRoot& root, FactList& facts) {
 void read_disk_traffic(const SystemRoot& root, FactList& facts) {
     // Whole devices only: what reaches a partition reaches its disk as well.
     for (const auto& device : root.list("sys/block")) {
-        parse_disk_traffic(device,
-                           root.read(std::format("sys/block/{}/stat", device)).value_or(""), facts);
+        parse_disk_traffic(device, root.read(std::format("sys/block/{}/stat", device)).value_or(""),
+                           facts);
     }
 }
 

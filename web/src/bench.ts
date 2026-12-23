@@ -190,6 +190,12 @@ function madeUpKernel(calm: boolean): FactStore {
       BigInt(reading) * 1_000_000_000n,
     ),
   ];
+  const disks = (reading: number) =>
+    facts(
+      'disk traffic',
+      { nvme0n1: { read: reading * bad(2e8, 0), written: reading * bad(3e6, 200) } },
+      BigInt(reading) * 1_000_000_000n,
+    );
   const moved = { pgpgin: 90_000, pgpgout: 4_000, pswpin: bad(900, 0), pswpout: bad(20_000, 0) };
   const cleaned = { pgfault: 400_000, pgmajfault: 12, pgsteal_kswapd: bad(50_000, 0) };
   const paging = (reading: number) =>
@@ -445,6 +451,7 @@ function madeUpKernel(calm: boolean): FactStore {
     ...townFacts(calm),
     traffic(0),
     ...rings(0),
+    disks(0),
     ...work(0),
     paging(0),
   ]);
@@ -453,6 +460,7 @@ function madeUpKernel(calm: boolean): FactStore {
     groups(1),
     traffic(1),
     ...rings(1),
+    disks(1),
     ...work(1),
     paging(1),
   ]);

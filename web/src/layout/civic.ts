@@ -201,7 +201,7 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The programs below ran here last.',
+        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The turbine on the roof turns with the clock rate, and stands while there is nothing to do. The programs below ran here last.',
       facts,
       people: lastOn.get(item) ?? [],
     });
@@ -591,7 +591,10 @@ function tvTower(desk: Desk): Quarter {
         level: share,
         shade: unit === FactUnit.Rpm ? share : 'info',
         summary: formatFact(main, null),
-        about: unit === FactUnit.Rpm ? 'A fan.' : 'A meter for electricity.',
+        about:
+          unit === FactUnit.Rpm
+            ? 'A fan. Its blades turn with its speed, but much slower, or you couldn’t see them.'
+            : 'A meter for electricity.',
         facts,
       }),
     );

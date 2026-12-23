@@ -96,7 +96,7 @@ export function planOn<M extends LandmarkModel>(
     model: M,
     building: Building | null,
     [x, y, z]: readonly [number, number, number],
-    more: Partial<Pick<Piece, 'turn' | 'lean' | 'tint' | 'lit'>> & {
+    more: Partial<Pick<Piece, 'turn' | 'lean' | 'tint' | 'lit' | 'move'>> & {
       readonly size?: number;
       readonly high?: number;
       readonly wide?: number;

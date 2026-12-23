@@ -44,6 +44,9 @@ const ENDS: readonly (readonly [string, RoadKind])[] = [
   ['unix/', 'socket'],
 ];
 
+/** Processes only pass through a processor or a graphics card, so what they are connected with isn't its own. */
+const PASSED_THROUGH = ['cpu/', 'gpus/'];
+
 const oneEnd = (local: Uint8Array, port: number, other: Uint8Array, otherPort: number): string =>
   `${formatAddress(local, port)} ${formatAddress(other, otherPort)}`;
 
@@ -54,6 +57,9 @@ export function roadsFrom(
   sockets: SocketStore,
   now: number,
 ): Road[] {
+  if (typeof home === 'string' && PASSED_THROUGH.some((group) => home.startsWith(group))) {
+    return [];
+  }
   const roads = new Map<string, { -readonly [Key in keyof Road]: Road[Key] }>();
   const add = (kind: RoadKind, to: Home, sent = 0, received = 0): void => {
     if (to === home) {

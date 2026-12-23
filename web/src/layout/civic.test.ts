@@ -353,6 +353,20 @@ describe('planQuarters', () => {
     expect(others?.buildings.map(({ id }) => id)).toEqual(['block devices/zram0']);
   });
 
+  it('says how much is read from a disk and written to it, and that a train stands for almost nothing', () => {
+    const store = storeWith(facts('block devices', { sda: { kind: 'disk', size: 2 ** 30 } }));
+    const total = (read: number, written: number, at: bigint) =>
+      facts('disk traffic', { sda: { read, written } }, at);
+    const disk = () => find(store, 'block devices/sda');
+    store.apply([total(0, 0, 0n)]);
+    expect(disk().pace).toBe(0);
+    store.apply([total(3 * 2 ** 20, 2 ** 20, 1_000_000_000n)]);
+    expect(disk().summary).toBe('disk, 1.0 GiB, 4.0 MiB/s');
+    expect(disk().pace).toBeCloseTo(0.6, 1);
+    store.apply([total(3 * 2 ** 20 + 500, 2 ** 20, 2_000_000_000n)]);
+    expect(disk().pace).toBe(0);
+  });
+
   it('says when the system was updated last', () => {
     const shipyard = planQuarters(storeWith(...SYSTEM)).find(({ name }) => name === 'Shipyard');
     expect(shipyard?.summary).toBe('1 image, updated 2023-11-14');
