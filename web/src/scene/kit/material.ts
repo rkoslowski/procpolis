@@ -315,11 +315,11 @@ export const litShare = (level: number): number =>
 /** Wall and roof of each building from far away, in the order of Building. */
 export const FAR_WALLS: readonly THREE.ColorRepresentation[] = [
   '#96543f', // program
-  '#b59b6f', // library
+  '#c9ac70', // library
   '#aaa597', // source code
   '#d4bf97', // text
   '#cdc8bb', // media
-  '#7d4a3a', // archive
+  '#c1beb5', // archive
   '#3f5f50', // links and special files
   '#b3aa9b', // unknown
   '#857f75', // folder

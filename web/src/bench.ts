@@ -66,7 +66,7 @@ const ENDINGS: readonly (readonly [string, number])[] = [
 /** One file of each kind and size in one folder: a row per size, in the order of these endings. */
 function everyKind(): FsStore {
   const endings = ['', '.so', '.py', '.txt', '.svg', '.gz', '.link', '.dat'];
-  const sizes = [8e6, 3e5, 2e4, 4e3, 500];
+  const sizes = [3e7, 3e5, 2e4, 4e3, 500];
   const items = sizes.flatMap((size, row) =>
     endings.map((ending, i): Item => {
       const id = 2 + row * endings.length + i;

@@ -8,9 +8,10 @@ import { buildingHeight } from './treemap';
 
 describe('buildings', () => {
   it('grows from a shed to a tower', () => {
-    const sizes = [0, 2 * 1024, 8 * 1024, 48 * 1024, 1024 * 1024, 2 ** 40];
+    const sizes = [0, 2 * 1024, 8 * 1024, 48 * 1024, 10 * 1024 * 1024, 2 ** 40];
     expect(sizes.map((size) => stageOf(buildingHeight(size)))).toEqual([0, 1, 2, 3, 4, 4]);
     expect(stageOf(buildingHeight(2 * 1024 - 1))).toBe(0);
+    expect(stageOf(buildingHeight(9 * 1024 * 1024))).toBe(3); // no tower yet
     expect(STAGES).toBe(5);
   });
 
