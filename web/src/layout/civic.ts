@@ -990,34 +990,49 @@ function shipyard(desk: Desk): Quarter {
   };
 }
 
-function guestHouse(_desk: Desk, crowd: Crowd): Quarter {
-  const blocks = [
+/** Who has no building of its own: those who should start again, and those whose program the city can't show. */
+function tacheles(crowd: Crowd, processes: ProcessStore): Quarter {
+  const of = (block: string): readonly number[] => crowd.get(block) ?? [];
+  const homeless = of(BLOCKS.homeless);
+  const programs = new Set(homeless.map((id) => processes.byId.get(id)?.name ?? id)).size;
+  const old = {
+    ...blockOf(
+      BLOCKS.homeless,
+      'Program deleted',
+      'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
+      homeless,
+    ),
+    label:
+      programs === 0
+        ? 'Nothing needs a restart'
+        : programs === 1
+          ? '1 program needs a restart'
+          : `${String(programs)} programs need a restart`,
+  };
+  const hostel = [
     blockOf(
       BLOCKS.foreign,
       'From elsewhere',
       'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps are at the container terminal.',
-      crowd.get(BLOCKS.foreign) ?? [],
+      of(BLOCKS.foreign),
     ),
     blockOf(
       BLOCKS.hidden,
       'Hidden',
       'The kernel doesn’t tell us which program they run, because they belong to another user.',
-      crowd.get(BLOCKS.hidden) ?? [],
-    ),
-    blockOf(
-      BLOCKS.homeless,
-      'Program deleted',
-      'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
-      crowd.get(BLOCKS.homeless) ?? [],
+      of(BLOCKS.hidden),
     ),
   ];
-  const count = blocks.reduce((sum, { people }) => sum + (people?.length ?? 0), 0);
+  const count = [old, ...hostel].reduce((sum, { people }) => sum + (people?.length ?? 0), 0);
   return {
-    name: 'Guest house',
+    name: 'Tacheles',
     about: 'Running programs whose file has no building in the city.',
     summary: formatPeople(count),
     // All three or none, so that they keep their places.
-    sections: [{ name: 'Guests', buildings: count === 0 ? [] : blocks }],
+    sections: [
+      { name: 'Old programs', buildings: count === 0 ? [] : [old] },
+      { name: 'Hostel', buildings: count === 0 ? [] : hostel },
+    ],
   };
 }
 
@@ -1065,8 +1080,8 @@ export function planQuarters(
     gasometer,
     tvTower,
     shipyard,
-    guestHouse,
-    (d: Desk) => cityGates(d, { sockets, processes }),
+    () => tacheles(crowd, processes),
+    (d: Desk) => cityGates(d, { sockets, processes, now }),
     (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
@@ -1074,7 +1089,7 @@ export function planQuarters(
     (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]
-    .map((plan) => plan(desk, crowd))
+    .map((plan) => plan(desk))
     .map((quarter) => ({
       ...quarter,
       sections: quarter.sections.filter(({ buildings }) => buildings.length > 0),

@@ -104,6 +104,15 @@ export function bundled(buildings: readonly Building[], most: number): readonly 
   });
 }
 
+/** A number that a text always has, for what should look or stand the same every time (FNV-1a). */
+export function numberFor(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
 type More = Pick<Place, 'also' | 'label'>;
 export type PlaceIt = (building: Building, box: Box, more?: More) => void;
 
@@ -212,32 +221,13 @@ export function planOn<M extends LandmarkModel>(
     };
     return { buildings, place };
   };
-  /** Plain houses for `others` and for all sections that nobody opened, so nothing gets lost. */
-  const placeRest = (
-    model: M,
-    others: readonly { readonly building: Building; readonly place: PlaceIt }[],
-    x: Span,
-    z: Span,
-  ): void => {
-    const known = new Set(places.map((place) => place.section));
-    const all = [...others];
-    for (const section of quarter.sections.filter((one) => !known.has(one))) {
-      const place: PlaceIt = (building, box) => {
-        add(section, building, building.id, box);
-      };
-      all.push(...section.buildings.map((building) => ({ building, place })));
-    }
-    const spots = cells(all.length, x, z);
-    const size = room(spots, 5);
-    const [wide] = sizes[model];
-    all.forEach(({ building, place }, i) => {
-      const [atX, atZ] = spots[i] ?? [0, 0];
-      const high = 2 + 14 * building.height;
-      place(building, around(atX, atZ, size, [0, high]));
-      put(model, building, [atX, 0, atZ], { size: size / wide, high, tint: building.shade });
-    });
-  };
-
   add(null, null, id, { ...ground, base: 0, height: PLINTH * METER });
-  return { plan, middle, front, boxAt, around, put, fill, spread, open, placeRest };
+  /** What stands for the whole quarter, so that a click on it leads there. */
+  const stands = (...also: readonly Box[]): void => {
+    const [whole] = places;
+    if (whole !== undefined) {
+      places[0] = { ...whole, also };
+    }
+  };
+  return { plan, middle, front, boxAt, around, put, fill, spread, open, stands };
 }

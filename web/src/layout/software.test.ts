@@ -78,7 +78,7 @@ function people(): ProcessStore {
 const planOf = (store: FactStore) => planQuarters(store, new Map(), people());
 const quarterIn = (store: FactStore, name: string) =>
   planOf(store).find((quarter) => quarter.name === name);
-const software = (store: FactStore) => quarterIn(store, 'Software');
+const software = (store: FactStore) => quarterIn(store, 'Apps');
 /** Everything in this quarter and at the container terminal. */
 const all = (store: FactStore): Map<string, Building> =>
   new Map(
@@ -87,11 +87,11 @@ const all = (store: FactStore): Map<string, Building> =>
       .flatMap(({ buildings }) => buildings.map((b) => [b.id, b])),
   );
 
-describe('the quarter Software', () => {
+describe('the quarter Apps', () => {
   it('has a building for everything that is installed, as high as the disk space it uses', () => {
     const quarter = software(example());
     expect(quarter?.sections.map(({ name, buildings }) => [name, buildings.length])).toEqual([
-      ['Apps', 2],
+      ['Installed apps', 2],
       ['Runtimes', 2],
       ['Add-ons', 1],
       ['Repositories', 1],
@@ -137,6 +137,17 @@ describe('the quarter Software', () => {
       [`installed apps/${RUNTIME}`, [7]],
       ['container images/1000:a1', [8]],
     ]);
+  });
+
+  it('says on its label how much could go', () => {
+    const label = (store: FactStore) =>
+      software(store)?.sections.find(({ name }) => name === 'Installed apps')?.label;
+    expect(label(example())).toBe('1 unused runtime'); // nobody has counted yet
+    const runtime = { id: 'org.example.Platform', kind: 'runtime', branch: '0', user: 0 };
+    const app = { id: 'org.example.Notes', kind: 'app', name: 'Notes' };
+    const store = new FactStore();
+    store.apply([facts('installed apps', { [APP]: app, [OLD]: { ...runtime, 'only this': 5e8 } })]);
+    expect(label(store)).toBe('1 unused runtime, 476.8 MiB');
   });
 
   it('says what nobody needs', () => {

@@ -1,145 +1,95 @@
 import type { CivicPlan } from './civic-layout';
-import { litOf, METER, PLINTH, planOn, type Size, type Span } from './landmark';
+import { litOf, METER, numberFor, PLINTH, planOn, type Size, type Span } from './landmark';
 import { logarithmic, type Building, type Quarter } from './quarter';
 import type { Rect } from './treemap';
 
-// Potsdamer Platz and the container village (ADR 0033, ADR 0034, docs/visual-design.md): what is
-// installed apart from the system. Glass towers are apps, brick ones the runtimes below them, and
-// container images are stacks of real containers, as in Berlin's student village. This says where each
-// thing stands and which model it has; scene/kit/potsdamer-platz.ts builds the models. In meters, see
-// landmark.ts. Pure TypeScript, no DOM and no Three.js.
+// Potsdamer Platz (ADR 0033, ADR 0035, docs/visual-design.md): a glass tower for each installed app, the highest in the
+// middle. What they are built on, their add-ons and their storage are details. This says where each tower stands and which
+// parts it has; scene/kit/potsdamer-platz.ts builds the models. In meters, see landmark.ts. Pure TypeScript, no DOM and no
+// Three.js.
 
-/** Height of a floor, and of a container. */
+/** Height of a floor. */
 const FLOOR = 4;
+
+/** The ground plans of the towers. Which one an app has says nothing, it only makes a skyline of them. */
+export const SHAPES = ['bow', 'round', 'wedge', 'cut'] as const;
+export type Shape = (typeof SHAPES)[number];
+/** Pieces of a tower, from the ground up. The light goes behind the windows of a floor. */
+const PARTS = {
+  Lobby: [14, 6, 14],
+  Floor: [14, FLOOR, 14],
+  Light: [14, FLOOR, 14],
+  Crown: [14, 6, 14],
+} as const satisfies Record<string, Size>;
+type Part = keyof typeof PARTS;
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
-  platzSite: [222, 14, 188],
-  glassLobby: [14, 6, 14],
-  glassFloor: [14, FLOOR, 14],
-  glassLight: [14, FLOOR, 14],
-  glassCrown: [14, 5, 14],
-  brickLobby: [16, 6, 16],
-  brickFloor: [16, FLOOR, 16],
-  brickLight: [16, FLOOR, 16],
-  brickCrown: [16, 7, 16],
-  clayFloor: [12, FLOOR, 12],
-  clayRoof: [12, 2, 12],
-  forumTent: [44, 40, 44],
-  platzKiosk: [6, 4, 6],
-} as const satisfies Record<string, Size>;
+  platzSite: [140, 14, 132] as Size,
+  ...(Object.fromEntries(
+    SHAPES.flatMap((shape) =>
+      Object.entries(PARTS).map(([part, size]) => [`${shape}${part}`, size]),
+    ),
+  ) as Record<`${Shape}${Part}`, Size>),
+};
 
-/** How high the height 1 is, above the lobby or the ground. The same for all, so they can be compared. */
+/** How high the height 1 is, above the lobby. */
 const TALLEST = 64;
-/** A storage without anything to speak of is a kiosk, not a tent. */
-const SMALL = 0.1;
-
-/** From west to east: the apps, the tent with the runtimes behind it, a street, and the village. */
-const APPS: { readonly x: Span; readonly z: Span } = { x: [-108, 2], z: [-184, -12] };
-const MIDDLE: Span = [8, 54];
-const RUNTIMES: Span = [-184, -64];
-const TENTS: Span = [-56, -10];
-/** The street between the tent and the village, and what stands on its corner. */
-export const STREET: Span = [56, 62];
-
-/** Pieces of a tower, from the ground up. */
-interface Tower {
-  readonly lobby?: 'glassLobby' | 'brickLobby';
-  readonly floor: 'glassFloor' | 'brickFloor' | 'clayFloor';
-  readonly light?: 'glassLight' | 'brickLight';
-  readonly crown: 'glassCrown' | 'brickCrown' | 'clayRoof';
-}
-const GLASS: Tower = {
-  lobby: 'glassLobby',
-  floor: 'glassFloor',
-  light: 'glassLight',
-  crown: 'glassCrown',
-};
-const BRICK: Tower = {
-  lobby: 'brickLobby',
-  floor: 'brickFloor',
-  light: 'brickLight',
-  crown: 'brickCrown',
-};
-const CLAY: Tower = { floor: 'clayFloor', crown: 'clayRoof' };
-
-/** Small ones in front, or the high ones would hide them. */
-const bySize = (buildings: readonly Building[]): Building[] =>
-  [...buildings].sort((a, b) => a.height - b.height);
-
-/** The list of a quarter has the order of its places, and there the largest are of most interest. */
-const largestFirst = (placed: (() => void)[]): void => {
-  placed.reverse().forEach((place) => {
-    place();
-  });
-};
+const FIELD: { readonly x: Span; readonly z: Span } = { x: [-61, 61], z: [-128, -4] };
 
 /** How many of `levels` have lights on: at least one if anybody is there, all with 100 processes. */
 const lightsOf = ({ people = [] }: Building, levels: number): number =>
   people.length === 0 ? 0 : litOf(Math.max(0.1, logarithmic(people.length, 100)), levels);
 
 export function placePotsdamerPlatz(quarter: Quarter, ground: Rect): CivicPlan {
-  const { plan, around, put, spread, open, placeRest } = planOn(quarter, ground, MODELS);
+  const { plan, around, put, open } = planOn(quarter, ground, MODELS);
   put('platzSite', null, [0, -PLINTH, -ground.depth / METER / 2]);
+  const { buildings, place } = open('Installed apps', FIELD.x, FIELD.z);
 
-  const towers = (name: string, kind: Tower, x: Span, z: Span): void => {
-    const { buildings, place } = open(name, x, z);
-    const wide = MODELS[kind.floor][0];
-    const placed: (() => void)[] = [];
-    spread(bySize(buildings), x, z, wide, (building, atX, atZ, size) => {
-      const gray = building.shade === 'quiet' ? { tint: 'quiet' as const } : {};
-      const floors = Math.max(1, Math.round((building.height * TALLEST) / FLOOR));
-      let y = 0;
-      /** Only as wide as there is room, but as high as it was built. */
-      const add = (part: keyof typeof MODELS, more: Parameters<typeof put>[3] = gray): void => {
-        put(part, building, [atX, y, atZ], { size, high: MODELS[part][1], ...more });
-      };
-      if (kind.lobby !== undefined) {
-        add(kind.lobby);
-        y += MODELS[kind.lobby][1];
+  // The highest get the places nearest to the middle.
+  const { spots, size } = towerSpots(buildings.length);
+  const tallestFirst = [...buildings].sort((a, b) => b.height - a.height);
+  tallestFirst.forEach((building, i) => {
+    const [x, z] = spots[i] ?? [0, 0];
+    const shape = SHAPES[numberFor(building.id) % SHAPES.length] ?? 'bow';
+    const floors = Math.max(1, Math.round((building.height * TALLEST) / FLOOR));
+    let y = 0;
+    /** Only as wide as there is room, but as high as it was built. */
+    const add = (part: Part, more: Parameters<typeof put>[3] = {}): void => {
+      put(`${shape}${part}`, building, [x, y, z], { size, high: PARTS[part][1], ...more });
+    };
+    add('Lobby');
+    y += PARTS.Lobby[1];
+    const lit = lightsOf(building, floors);
+    for (let k = 0; k < floors; k++) {
+      add('Floor');
+      if (k < lit) {
+        add('Light', { tint: 'light', lit: true });
       }
-      const lit = kind.light === undefined ? 0 : lightsOf(building, floors);
-      for (let i = 0; i < floors; i++) {
-        add(kind.floor);
-        if (kind.light !== undefined && i < lit) {
-          add(kind.light, { tint: 'light', lit: true });
-        }
-        y += FLOOR;
-      }
-      add(kind.crown);
-      const box = around(atX, atZ, wide * size, [0, y + MODELS[kind.crown][1]]);
-      placed.push(() => {
-        place(building, box);
-      });
-    });
-    largestFirst(placed);
-  };
-  const count = (name: string): number =>
-    quarter.sections.find((section) => section.name === name)?.buildings.length ?? 0;
-  // Runtimes are wider than add-ons. Without lone add-ons, they have the whole field.
-  const [runtimes, addOns] = [2 * count('Runtimes'), count('Add-ons')];
-  const share = addOns === 0 ? 0 : Math.min(0.5, Math.max(0.2, addOns / (runtimes + addOns)));
-  const border = RUNTIMES[1] - share * (RUNTIMES[1] - RUNTIMES[0]);
-  towers('Apps', GLASS, APPS.x, APPS.z);
-  towers('Runtimes', BRICK, MIDDLE, [RUNTIMES[0], border]);
-  towers('Add-ons', CLAY, MIDDLE, [border + 3, RUNTIMES[1]]);
-
-  // --- where the files of all of them are kept ---
-  const small: Parameters<typeof placeRest>[1][number][] = [];
-  const storage = (name: string, model: 'forumTent', x: Span, z: Span): void => {
-    const { buildings, place } = open(name, x, z);
-    small.push(
-      ...buildings.filter(({ height }) => height < SMALL).map((building) => ({ building, place })),
-    );
-    const [wide, , deep] = MODELS[model];
-    const large = buildings.filter(({ height }) => height >= SMALL);
-    spread(large, x, z, wide, (building, atX, atZ, size) => {
-      const high = 6 + building.height * TALLEST;
-      place(building, around(atX, atZ, wide * size, [0, high], deep * size));
-      put(model, building, [atX, 0, atZ], { size, high });
-    });
-  };
-  storage('Repositories', 'forumTent', MIDDLE, TENTS);
-  placeRest('platzKiosk', small, APPS.x, [-9, -2]);
+      y += FLOOR;
+    }
+    add('Crown');
+    place(building, around(x, z, PARTS.Floor[0] * size, [0, y + PARTS.Crown[1]]));
+  });
   return plan;
+}
+
+/** Places for so many towers in staggered rows, those in the middle first, and how large the towers can be there. */
+function towerSpots(count: number): { spots: (readonly [number, number])[]; size: number } {
+  const [wide, deep] = [FIELD.x[1] - FIELD.x[0], FIELD.z[1] - FIELD.z[0]];
+  const middle = (FIELD.z[0] + FIELD.z[1]) / 2;
+  // Every second row is moved by half a step, which needs room for that half.
+  let columns = 1;
+  while (columns * columns < count) {
+    columns++;
+  }
+  const step = Math.min(wide / (columns + 0.5), deep / columns, 26);
+  const spots = Array.from({ length: columns * columns }, (_, i): readonly [number, number] => {
+    const row = Math.floor(i / columns);
+    return [
+      ((i % columns) - (columns - 1) / 2 + (row % 2 === 0 ? -0.25 : 0.25)) * step,
+      middle + (row - (columns - 1) / 2) * step,
+    ];
+  }).sort(([ax, az], [bx, bz]) => Math.hypot(ax, az - middle) - Math.hypot(bx, bz - middle));
+  return { spots, size: Math.min(1, (step * 0.75) / PARTS.Floor[0]) };
 }

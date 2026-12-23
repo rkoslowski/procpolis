@@ -15,12 +15,23 @@ const WIND = 0.25;
 const YOUNG = 0.55;
 const FADES = 0.75;
 
+/** Rounds per second of what only wants to get home. */
+const HOMEWARD = 0.03;
+
 /** What moves together: all parts of one kind at one place, such as the cars of a train. */
 export const runnerOf = ({ place }: Piece, { kind }: Move): string => `${place ?? ''} ${kind}`;
 
+interface Runner {
+  phase: number;
+  pace: number;
+  target: number;
+  /** Whether it stops only where it started. */
+  readonly goesHome: boolean;
+}
+
 /** How far each has come, so that a new pace or a new reading never makes anything jump. */
 export class Runners {
-  private readonly runners = new Map<string, { phase: number; pace: number; target: number }>();
+  private readonly runners = new Map<string, Runner>();
 
   /** Takes over the paces of all that move now. The others are forgotten. */
   set(pieces: readonly Piece[]): void {
@@ -33,7 +44,8 @@ export class Runners {
       known.add(key);
       const runner = this.runners.get(key);
       if (runner === undefined) {
-        this.runners.set(key, { phase: 0, pace: piece.move.pace, target: piece.move.pace });
+        const { pace, kind } = piece.move;
+        this.runners.set(key, { phase: 0, pace, target: pace, goesHome: kind === 'round' });
       } else {
         runner.target = piece.move.pace;
       }
@@ -48,6 +60,13 @@ export class Runners {
   advance(elapsedMs: number): void {
     const elapsed = Math.min(LONGEST_MS, elapsedMs);
     for (const runner of this.runners.values()) {
+      if (runner.goesHome && runner.target === 0) {
+        const next = runner.phase + (Math.max(HOMEWARD, runner.pace) * elapsed) / 1000;
+        const isHome = runner.phase === 0 || next >= 1;
+        runner.phase = isHome ? 0 : next;
+        runner.pace = isHome ? 0 : runner.pace;
+        continue;
+      }
       runner.pace += (runner.target - runner.pace) * (1 - Math.exp(-elapsed / EASE_MS));
       runner.phase = (runner.phase + (runner.pace * elapsed) / 1000) % 1;
     }
@@ -64,6 +83,17 @@ export class Runners {
 
 const step = new THREE.Matrix4();
 
+/** How far something looks ahead and back on its way to know its direction, in points of the path. */
+const LOOK = 1.2;
+/** Where something is on a closed path, from 0 to 1. */
+function along(path: NonNullable<Move['path']>, phase: number): readonly [number, number] {
+  const at = (((phase % 1) + 1) % 1) * path.length;
+  const i = Math.floor(at) % path.length;
+  const [x0, z0] = path[i] ?? [0, 0];
+  const [x1, z1] = path[(i + 1) % path.length] ?? [0, 0];
+  return [x0 + (x1 - x0) * (at % 1), z0 + (z1 - z0) * (at % 1)];
+}
+
 /** Where a piece is at a moment of its round: moves the unit cube with its corner at the origin there. */
 export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THREE.Matrix4 {
   const { box, turn = 0, lean = 0, move } = piece;
@@ -73,6 +103,7 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
   let around = turn;
   let pivot = box.height / 2;
   let [wide, high] = [1, 1];
+  let away: readonly [number, number] = [0, 0];
   switch (move?.kind) {
     case 'spin':
       angle -= 2 * Math.PI * phase;
@@ -103,6 +134,15 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
       angle += 0.07 * Math.sin(4 * Math.PI * phase);
       pivot = 0;
       break;
+    case 'round':
+      if (move.path !== undefined && move.path.length > 0) {
+        // Its front looks along the way.
+        const look = LOOK / move.path.length;
+        const [ahead, behind] = [along(move.path, phase + look), along(move.path, phase - look)];
+        away = along(move.path, phase);
+        around = Math.atan2(ahead[0] - behind[0], ahead[1] - behind[1]);
+      }
+      break;
     default: // it stands still, or only its light changes
   }
   size = Math.max(size, 1e-3); // a matrix of zeros can't be turned around for the light
@@ -112,6 +152,8 @@ export function poseOf(piece: Piece, phase: number, matrix: THREE.Matrix4): THRE
   matrix.setPosition(-w / 2, -pivot * size, -d / 2);
   matrix.premultiply(step.makeRotationZ(angle).setPosition(x, pivot + y, z));
   return matrix.premultiply(
-    step.makeRotationY(around).setPosition(box.x + box.width / 2, box.base, box.z + box.depth / 2),
+    step
+      .makeRotationY(around)
+      .setPosition(box.x + box.width / 2 + away[0], box.base, box.z + box.depth / 2 + away[1]),
   );
 }

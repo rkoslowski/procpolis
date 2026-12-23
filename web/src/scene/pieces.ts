@@ -85,7 +85,10 @@ export class Pieces {
     const drawn = pieces
       // Light and steam have no shadow. shortcut: that of what moves stays as it was when shadows were drawn last;
       // give the landmarks a shadow map of their own if that ever shows.
-      .filter(({ model, lit }) => lit !== true && model !== 'steam' && model !== 'smoke')
+      .filter(
+        ({ model, lit }) =>
+          lit !== true && model !== 'steam' && model !== 'smoke' && model !== 'van',
+      )
       .map(({ model, box }) => `${model} ${String(box.x)} ${String(box.z)} ${String(box.height)}`)
       .join();
     const moved = drawn !== this.drawn;
@@ -188,7 +191,8 @@ export class Pieces {
       capacity,
     );
     mesh.frustumCulled = false; // its bounds would have to follow every change
-    mesh.castShadow = made === undefined;
+    // Shadows are drawn once, and a van would leave its own behind.
+    mesh.castShadow = made === undefined && model !== 'van';
     mesh.receiveShadow = made === undefined;
     this.levels[level].add(mesh);
     this.batches.set(key, mesh);

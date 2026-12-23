@@ -55,6 +55,23 @@ describe('poseOf', () => {
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
   });
 
+  it('drives a round trip with its front ahead, and ends where it began', () => {
+    const path = [
+      [0, 0],
+      [0, 4],
+      [4, 4],
+      [4, 0],
+    ] as const;
+    const van = piece({ kind: 'round', pace: 1, path });
+    const middle = (phase: number) => at(van, phase, 0.5, 0, 0.5);
+    expect(middle(0)).toEqual([11, 5, 21]);
+    expect(middle(0.25)).toEqual([11, 5, 25]);
+    expect(middle(0.625)).toEqual([15, 5, 23]);
+    expect(middle(1)).toEqual(middle(0));
+    // Between the second and the third point it goes to the east, and so does its front.
+    expect(at(van, 0.375, 0.5, 0, 1)[0]).toBeGreaterThan(middle(0.375)[0] ?? Infinity);
+  });
+
   it('keeps the foot of a flame where it is, and ends a round as it began', () => {
     const flame = piece({ kind: 'flicker', pace: 1 });
     const tips = [0, 0.1, 0.3, 0.6].map((phase) => {
@@ -89,6 +106,28 @@ describe('Runners', () => {
     const after = runners.phaseOf(still);
     run(runners, 1000);
     expect(runners.phaseOf(still)).toBeCloseTo(after);
+  });
+
+  it('finishes a round trip before it stops, and then waits at home', () => {
+    const runners = new Runners();
+    const path = [
+      [0, 0],
+      [0, 1],
+    ] as const;
+    const [busy, idle] = [0.5, 0].map((pace) => piece({ kind: 'round', pace, path }));
+    if (busy === undefined || idle === undefined) {
+      throw new Error('no pieces');
+    }
+    runners.set([busy]);
+    run(runners, 400);
+    runners.set([idle]);
+    run(runners, 400);
+    expect(runners.phaseOf(idle)).toBeGreaterThan(0.3); // still on its way
+    run(runners, 40_000);
+    expect(runners.phaseOf(idle)).toBe(0);
+    runners.set([busy]);
+    run(runners, 2000);
+    expect(runners.phaseOf(busy)).toBeGreaterThan(0);
   });
 
   it('moves the parts of one thing together, and forgets what is gone', () => {

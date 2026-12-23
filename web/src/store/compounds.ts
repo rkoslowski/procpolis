@@ -23,6 +23,8 @@ export function compoundIdOf(cgroup: string): string | null {
 }
 
 export interface Compound {
+  /** "dev", "App". */
+  readonly name: string;
   /** "distrobox dev", "Flatpak app org.example.App". */
   readonly title: string;
   readonly reach: Reach;
@@ -34,11 +36,18 @@ export function compoundOf(cgroup: string, facts: FactStore): Compound | null {
   const container = id === null ? null : containerById(facts, id);
   if (container !== null) {
     return {
+      name: container.name || container.id.slice(0, 12),
       title: `${KIND_NAMES[container.kind] ?? container.kind} ${container.name}`,
       reach: reachOf(container, homeFolderOf(facts, container.user)),
     };
   }
   const appId = flatpakOf(cgroup);
   const app = appId === null ? null : flatpakById(facts, appId);
-  return app === null ? null : { title: `Flatpak app ${app.id}`, reach: reachOfApp(app) };
+  return app === null
+    ? null
+    : {
+        name: app.id.replace(/^.*\./, ''),
+        title: `Flatpak app ${app.id}`,
+        reach: reachOfApp(app),
+      };
 }

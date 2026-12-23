@@ -26,7 +26,7 @@ high as the disk space they use) and the Rotes Rathaus (services, users, timers 
 seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
 
 Every process belongs to the building of its program, and a click on the building lists them. Kernel threads are the staff of the
-Reichstag, and processes whose program has no building, such as those in containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
+Reichstag, and processes whose program has no building, such as those in containers, are at the container terminal or in the Tacheles. The collector consists of two programs now: a sensor that reads the system, and a
 server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
 
 The town hall shows who belongs together: control groups (systemd units and apps), sandboxes and users. A process's
@@ -40,9 +40,9 @@ hall counts who was started in the last minute. With `just sensor-up syscalls`, 
 system calls go through them, and with `just sensor-up files`, files light up while a process writes to them.
 
 The City gates show the network: the Brandenburg Gate is the interface of the default route and holds the routing rules, the
-others are bridges; the more traffic, the more of their passages are lit. The neighbors wait outside. Doors are the sockets
-where programs wait for others; a door that every network can reach stands open in red light. Connections are vans, and the Unix
-sockets of the desktop (the display, the message bus) market stalls.
+others are bridges; the more traffic, the more of their passages are lit. In front of them runs a painted wall like the East Side
+Gallery, with a red-lit gap for each program that can be reached from outside. Each program with connections has a van, which
+drives through the gate while data flows. The Unix sockets of the desktop (the display, the message bus) meet in a market hall.
 
 Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
 shows what SELinux refused, one building per broken rule, and how many records of each type came.

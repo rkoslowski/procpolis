@@ -42,11 +42,11 @@ const SOUTH: readonly (readonly Plot[])[] = [
     ['Gasometer', 122, 148],
     ['Storage', 112, 112],
   ],
-  [['City gates', 133, 166]],
+  [['City gates', 134, 112]],
   [
-    ['Software', 222, 188],
-    ['Workshop', 133, 166],
-    ['Guest house', 89, 166],
+    ['Apps', 140, 132],
+    ['Workshop', 112, 80],
+    ['Tacheles', 104, 60],
   ],
   // At the end, because it is empty most of the time.
   [['Unsorted', 60, 60]],

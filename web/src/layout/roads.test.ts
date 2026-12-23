@@ -74,7 +74,7 @@ describe('roadsFrom', () => {
     expect(counts(from({ people: [10] }))).toEqual({
       // One pipe, though two processes there hold it, two Unix sockets, and TCP that never leaves this computer.
       [`program ${String(row(3))}`]: 4,
-      'network quarter/City gates': 1,
+      'network vans/program 2': 1,
     });
     expect(from({ people: [10] }).map(({ pipes }) => pipes)).toEqual([1, 0]);
   });

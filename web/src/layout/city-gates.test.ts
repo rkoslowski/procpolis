@@ -35,6 +35,7 @@ describe('city gates', () => {
     const gates = section(store, 'Interfaces');
     expect(only(gates, 'eth0').summary).toBe('in 2.0 KiB/s, out 0 B/s');
     expect(only(gates, 'eth0').shade).toBe('good');
+    expect(gates.map(({ label }) => label)).toEqual(['Loopback', 'Cable', 'Wi-Fi']);
     expect(only(gates, 'eth0').height).toBeGreaterThan(only(gates, 'wlan0').height);
     expect(only(gates, 'lo').shade).toBe('good'); // "unknown": the driver doesn't say
     expect(only(gates, 'wlan0').summary).toBe('down');
@@ -52,7 +53,7 @@ describe('city gates', () => {
     expect(only(section(store, 'Interfaces'), 'eth0').shade).toBe('weak');
   });
 
-  it('gives each gate its addresses and routes, and the main gate the rules; neighbors wait outside', () => {
+  it('gives each gate its addresses and routes, and the main gate the rules; neighbors are a click away', () => {
     const store = new FactStore();
     store.apply([
       links(0, 0n),
@@ -72,7 +73,11 @@ describe('city gates', () => {
       }),
     ]);
     const quarter = cityGates(new Desk(store));
-    expect(quarter.sections.map(({ name }) => name)).toEqual(['Interfaces', 'Neighbors']);
+    expect(quarter.sections.map(({ name }) => name)).toEqual([
+      'Interfaces',
+      'Firewall',
+      'Neighbors',
+    ]);
     const lines = (gate: string) =>
       only(section(store, 'Interfaces'), gate).facts.flatMap(({ key, value }) =>
         ['address', 'route', 'rule'].includes(key) ? [`${key}: ${String(value)}`] : [],
@@ -87,6 +92,10 @@ describe('city gates', () => {
     expect(lines('lo')).toEqual(['address: 127.0.0.1/8, host']);
     expect(only(section(store, 'Interfaces'), 'eth0').summary).toMatch(/^main gate/);
     expect(only(section(store, 'Interfaces'), 'lo').summary).not.toMatch(/main gate/);
+    expect(only(section(store, 'Interfaces'), 'eth0').links).toEqual([
+      'neighbors/192.0.2.1',
+      'neighbors/192.0.2.9',
+    ]);
     const neighbors = section(store, 'Neighbors');
     expect(only(neighbors, '192.0.2.1').summary).toBe('reachable, a router');
     expect(only(neighbors, '192.0.2.9').shade).toBe('weak');

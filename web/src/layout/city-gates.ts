@@ -1,6 +1,6 @@
 import { describeZone, FIREWALL, isWide, portsLetIn } from '../store/firewall';
 import { formatSize } from '../ui/format';
-import { channelSections, type Channels } from './channels';
+import { channelSections, OPENINGS, type Channels } from './channels';
 import {
   building,
   type GroupedFact,
@@ -12,9 +12,8 @@ import {
   type Shade,
 } from './quarter';
 
-// The network (ADR 0024): every interface is a gate of the city, with its addresses and routes as
-// facts (ADR 0028). Neighbors wait outside. Pure
-// TypeScript, no DOM and no Three.js.
+// The network (ADR 0024): every interface is a gate of the city, with its addresses and routes as facts (ADR 0028) and
+// links to the devices nearby. Pure TypeScript, no DOM and no Three.js.
 
 /** Traffic that makes a gate as tall as it gets: 100 MB/s. */
 const BUSY = 1e8;
@@ -28,6 +27,17 @@ const ABOUT_KIND: Readonly<Record<string, string>> = {
   veth: 'One end of a virtual cable, whose other end is usually in a container.',
   tun: 'An interface whose packets go to a program, usually a VPN.',
   wireguard: 'A VPN in the kernel.',
+};
+
+/** What people call them, instead of "wlp2s0". */
+const LABELS: Readonly<Record<string, string>> = {
+  loopback: 'Loopback',
+  wired: 'Cable',
+  'Wi-Fi': 'Wi-Fi',
+  tun: 'VPN',
+  wireguard: 'VPN',
+  bridge: 'Bridge',
+  veth: 'Container',
 };
 
 const traffic = (received: number | null, sent: number | null): string =>
@@ -98,9 +108,6 @@ const WIFI = 'Wi-Fi';
 const STRONG = -60;
 const FAINT = -80;
 
-const isFaint = (desk: Desk, item: string): boolean =>
-  (desk.store.number(WIFI, item, 'signal in dBm') ?? 0) < FAINT;
-
 /** The radio network behind a gate, if it has one. */
 function describeWifi(desk: Desk, item: string): { summary: string; about: string } {
   const network = desk.store.text(WIFI, item, 'network');
@@ -131,13 +138,14 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
     total += kind === 'loopback' ? 0 : both;
     // "unknown": the driver doesn't say, as for the loopback and VPNs. A switched-off one is "down".
     const isUp = state === 'up' || state === 'unknown';
-    const shade: Shade = errors > 0 || isFaint(desk, item) ? 'weak' : isUp ? 'good' : 'quiet';
+    const shade: Shade = errors > 0 ? 'weak' : isUp ? 'good' : 'quiet';
     const isMain = item === main;
     const wifi = describeWifi(desk, item);
     const isFiltered = store.text('interfaces', item, 'eBPF packet filter (XDP)') !== null;
     return building({
       id: `interfaces/${item}`,
       name: item,
+      label: LABELS[kind] ?? item,
       height: 0.08 + 0.92 * logarithmic(both, BUSY),
       shade,
       summary: [
@@ -162,6 +170,10 @@ function interfaces(desk: Desk): { gates: Building[]; total: number } {
         ...desk.take(WIFI, item),
         ...(byGate.get(item) ?? []),
       ],
+      links: store
+        .items('neighbors')
+        .filter((near) => (store.text('neighbors', near, 'interface') ?? main) === item)
+        .map((near) => `neighbors/${near}`),
     });
   });
   return { gates, total };
@@ -230,16 +242,32 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
       facts: desk.take(FIREWALL, zone),
     }),
   );
+  const sections = channels === undefined ? [] : channelSections(channels, desk);
+  const openings = sections.find(({ name }) => name === OPENINGS)?.buildings ?? [];
+  const reachable = `${openings.length === 1 ? '1 program' : `${String(openings.length)} programs`} can be reached from outside`;
   return {
     name: 'City gates',
     about:
-      'The network: interfaces with the addresses of this computer and where packets go, and who is near.',
-    summary: gates.length === 0 ? '' : `${formatSize(total)}/s`,
+      'The network: the ways out of this computer, who is on them, and who can come in from outside.',
+    summary: [
+      gates.length === 0 ? '' : `${formatSize(total)}/s`,
+      openings.length === 0 ? '' : reachable,
+    ]
+      .filter((part) => part !== '')
+      .join(', '),
     sections: [
-      { name: 'Interfaces', buildings: gates, weight: Math.max(gates.length, 3) },
+      { name: 'Interfaces', buildings: gates },
+      ...sections.filter(({ name }) => name !== OPENINGS),
+      {
+        name: OPENINGS,
+        label: openings.length === 0 ? 'Nobody gets in from outside' : reachable,
+        about:
+          zones.length === 0
+            ? 'A painted wall like the East Side Gallery. Each gap with a red light is a program that waits for others on every network. No firewall is known here, because firewalld doesn’t run.'
+            : 'A painted wall like the East Side Gallery. It is closed where the firewall (firewalld) keeps others out. Each gap with a red light is a program that can be reached from outside. The zones say for each network what is let in.',
+        buildings: [...openings, ...zones],
+      },
       { name: 'Neighbors', buildings: neighbors },
-      ...(zones.length === 0 ? [] : [{ name: 'Firewall', buildings: zones }]),
-      ...(channels === undefined ? [] : channelSections(channels, desk)),
     ],
   };
 }

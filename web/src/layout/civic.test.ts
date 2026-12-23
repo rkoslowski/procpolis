@@ -452,11 +452,11 @@ describe('placeQuarters', () => {
     const blocks = buildingsOf(planQuarters(new FactStore(), crowd));
     expect(blocks.map(({ id, people }) => [id, people])).toEqual([
       [BLOCKS.staff, [2]],
+      [BLOCKS.homeless, []],
       [BLOCKS.foreign, []],
       [BLOCKS.hidden, [3, 4]],
-      [BLOCKS.homeless, []],
     ]);
-    const [, nobody, two] = blocks;
+    const [, , nobody, two] = blocks;
     expect(two?.height).toBeGreaterThan(nobody?.height ?? 1);
     expect(planQuarters(new FactStore())).toEqual([]); // an old recording without processes
   });
@@ -514,7 +514,7 @@ describe('placeQuarters', () => {
     const built = new Set(bare.places.map(({ quarter }) => quarter.name));
     expect(built).toContain('Power station');
     expect(built).toContain('Gasometer');
-    for (const name of ['Storage', 'TV Tower', 'Software', 'Workshop', 'City gates']) {
+    for (const name of ['Storage', 'TV Tower', 'Apps', 'Workshop', 'City gates']) {
       expect(parks).toContain(name);
     }
     expect([...parks].filter((name) => built.has(name))).toEqual([]);

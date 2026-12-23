@@ -1,22 +1,19 @@
 import type { CivicPlan } from './civic-layout';
 import { litOf, METER, PLINTH, planOn, type Size } from './landmark';
-import { BLOCKS } from './people';
-import type { Quarter } from './quarter';
+import { logarithmic, type Building, type Quarter } from './quarter';
 import type { Rect } from './treemap';
 
-// The Tacheles, a ruin that people still lived and worked in (ADR 0033, docs/visual-design.md): who runs a program that
-// has no building in the city. This says where each house stands and which model it has; scene/kit/tacheles.ts builds the
-// models. In meters, see landmark.ts. Pure TypeScript, no DOM and no Three.js.
+// The Tacheles, a ruin that people still lived and worked in (ADR 0033, ADR 0035, docs/visual-design.md): programs that
+// go on running although their file is gone, and next to it a hostel for those whose file the city doesn't show. This says
+// where the houses stand and which windows are lit; scene/kit/tacheles.ts builds the models. In meters, see landmark.ts.
+// Pure TypeScript, no DOM and no Three.js.
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
-  guestSite: [89, 14, 166],
+  guestSite: [104, 14, 60],
   ruin: [72, 34, 30],
-  inn: [26, 29, 20],
-  shuttered: [26, 23, 20],
+  hostel: [22, 17, 16],
   guestLight: [1.7, 2.4, 0.2],
-  guestCrack: [0.3, 2.2, 0.2],
-  guestHut: [6, 4, 6],
 } as const satisfies Record<string, Size>;
 
 /** Windows in a front: one per bay and floor. A ruin has lost some of its floors. */
@@ -41,8 +38,7 @@ export const FRONTS = {
     floors: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 3, 3, 2, 1, 1],
     gate: [6, 7, 8, 9],
   },
-  inn: { bay: 4, floor: 4, base: 5, sill: 0.9, floors: [3, 3, 3, 3, 3, 3] },
-  shuttered: { bay: 4, floor: 4, base: 1, sill: 0.9, floors: [4, 4, 4, 4, 4, 4] },
+  hostel: { bay: 4, floor: 3.4, base: 3.8, sill: 0.6, floors: [3, 3, 3, 3, 3] },
 } as const satisfies Record<string, Front>;
 /** Floors that the arch of the ruin takes. */
 export const GATE_FLOORS = 3;
@@ -64,43 +60,45 @@ const scattered = <T>(list: readonly T[]): T[] =>
     .sort((a, b) => a.at - b.at)
     .map(({ item }) => item);
 
-/** Who lives where. The ruin is the landmark, so the others leave it in view. */
-const HOUSES = [
-  { id: BLOCKS.foreign, model: 'inn', light: 'guestLight', x: -30, z: -56, size: 1 },
-  { id: BLOCKS.hidden, model: 'shuttered', light: 'guestCrack', x: 30, z: -56, size: 1 },
-  { id: BLOCKS.homeless, model: 'ruin', light: 'guestLight', x: 0, z: -118, size: 1.18 },
-] as const;
+const Z = -28;
+const RUIN = -13;
+const HOSTEL = 39;
 
 export function placeTacheles(quarter: Quarter, ground: Rect): CivicPlan {
-  const { plan, around, put, open, placeRest } = planOn(quarter, ground, MODELS);
+  const { plan, around, put, open } = planOn(quarter, ground, MODELS);
   put('guestSite', null, [0, -PLINTH, -ground.depth / METER / 2]);
-  const guests = open('Guests', [-42, 42], [-140, -44]);
-  for (const { id, model, light, x, z, size } of HOUSES) {
-    const building = guests.buildings.find((one) => one.id === id) ?? null;
-    put(model, building, [x, 0, z], { size });
-    if (building === null) {
-      continue;
-    }
-    const [wide, high, deep] = MODELS[model];
-    guests.place(building, around(x, z, wide * size, [0, high * size], deep * size));
-    const windows = scattered(windowsOf(FRONTS[model]));
-    const lit = building.shade === 'quiet' ? 0 : litOf(building.height, windows.length);
+  /** The more programs, the more windows are lit. */
+  const lights = (
+    house: keyof typeof FRONTS,
+    building: Building | null,
+    x: number,
+    count: number,
+  ) => {
+    const windows = scattered(windowsOf(FRONTS[house]));
+    const front = Z + MODELS[house][2] / 2 - 0.4;
+    const lit = count === 0 ? 0 : Math.max(1, litOf(logarithmic(count, 1000), windows.length));
     for (const [atX, atY] of windows.slice(0, lit)) {
-      put(light, building, [x + atX * size, atY * size, z + (deep / 2 - 0.4) * size], {
-        size,
-        tint: 'light',
-        lit: true,
-      });
+      put('guestLight', building, [x + atX, atY, front], { tint: 'light', lit: true });
     }
+  };
+
+  const [wide, high, deep] = MODELS.ruin;
+  const old = open('Old programs', [RUIN - wide / 2, RUIN + wide / 2], [Z - deep / 2, -4]);
+  const [block] = old.buildings;
+  put('ruin', block ?? null, [RUIN, 0, Z]);
+  if (block !== undefined) {
+    old.place(block, around(RUIN, Z, wide, [0, high], deep));
+    lights('ruin', block, RUIN, block.people?.length ?? 0);
   }
-  const known: readonly string[] = HOUSES.map(({ id }) => id);
-  placeRest(
-    'guestHut',
-    guests.buildings
-      .filter(({ id }) => !known.includes(id))
-      .map((building) => ({ building, place: guests.place })),
-    [-42, 42],
-    [-160, -142],
-  );
+
+  // One house for all others: who they are is in its info panel.
+  const [w, h, d] = MODELS.hostel;
+  const walls = around(HOSTEL, Z, w, [0, h], d);
+  const { buildings } = open('Hostel', [HOSTEL - w / 2, HOSTEL + w / 2], [Z - d / 2, -4], 0, [
+    walls,
+  ]);
+  put('hostel', null, [HOSTEL, 0, Z]);
+  const count = buildings.reduce((sum, { people = [] }) => sum + people.length, 0);
+  lights('hostel', null, HOSTEL, count);
   return plan;
 }

@@ -29,7 +29,7 @@ export interface Place {
   readonly building: Building | null;
   /** It is drawn as `pieces` of the plan, not as its box. */
   readonly isModeled?: boolean;
-  /** It stands nowhere and is only in the list of its landmark, whose ground is its box. */
+  /** It stands nowhere and is only in the list of its landmark. Its box is the ground of its section or landmark. */
   readonly isDetail?: boolean;
   /** More boxes that belong to it, if it can't be clicked on in a single one. */
   readonly also?: readonly Box[];
@@ -60,13 +60,16 @@ export type LandmarkModel = keyof typeof MODELS;
 export interface Move {
   /**
    * spin: turns like a wheel. turn: like a turntable. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
-   * the back, again and again. rise: up like a puff of smoke, again and again. flicker: like a flame. blink: its light goes on and off.
+   * the back, again and again. rise: up like a puff of smoke, again and again. flicker: like a flame. round: along its `path` and back to where it starts. blink: its light goes on and off.
    */
-  readonly kind: 'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'flicker' | 'blink';
+  readonly kind:
+    'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'flicker' | 'round' | 'blink';
   /** Rounds per second. */
   readonly pace: number;
   /** How far: in radians for a swing, or else in units of the city. */
   readonly reach?: number;
+  /** The way of a round trip: points at equal distances, from where it stands and in units of the city. */
+  readonly path?: readonly (readonly [x: number, z: number])[];
   /** Where in its round it begins, from 0 to 1. */
   readonly start?: number;
 }
@@ -94,8 +97,8 @@ export interface Piece {
 }
 
 /** Whether other things stand on it. */
-export const isGround = ({ building }: Place): boolean =>
-  building === null || building.inside !== undefined;
+export const isGround = ({ building, isModeled }: Place): boolean =>
+  building === null || (building.inside !== undefined && isModeled !== true);
 
 export interface CivicPlan {
   /** Quarters come before their sections, and those before their buildings. */
@@ -115,8 +118,8 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Container terminal': placeTerminal,
   Workshop: placeRailwayWorks,
   Storage: placeRoundhouses,
-  Software: placePotsdamerPlatz,
-  'Guest house': placeTacheles,
+  Apps: placePotsdamerPlatz,
+  Tacheles: placeTacheles,
   Shipyard: placeWesthafen,
 };
 const UNSORTED: Rect = PLOTS.Unsorted ?? { x: 0, z: 0, width: 30, depth: 30 };
@@ -179,7 +182,11 @@ const withInside = (building: Building): Building[] => [
 function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place[] {
   const placed = new Set(places.map(({ building }) => building?.id));
   const box = places[0]?.box ?? { ...ground, base: 0, height: QUARTER_SLAB };
-  const grounds = new Set(places.map(({ section }) => section));
+  const grounds = new Map(
+    places.flatMap((place) =>
+      place.section !== null && place.building === null ? [[place.section, place.box]] : [],
+    ),
+  );
   return quarter.sections.flatMap((section) => [
     ...(grounds.has(section)
       ? []
@@ -192,7 +199,11 @@ function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place
     ...section.buildings
       .flatMap(withInside)
       .filter(({ id }) => !placed.has(id))
-      .map((building) => ({ id: building.id, box, quarter, section, building, isDetail: true })),
+      .map((building) => ({
+        id: building.id,
+        box: grounds.get(section) ?? box,
+        ...{ quarter, section, building, isDetail: true },
+      })),
   ]);
 }
 

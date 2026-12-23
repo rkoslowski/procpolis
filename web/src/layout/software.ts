@@ -11,6 +11,7 @@ import {
 } from '../store/installed';
 import type { ProcessStore } from '../store/processes';
 import type { FactStore } from '../store/facts';
+import { formatSize } from '../ui/format';
 import { count, describeSpace, heightOf, sizeOf, storages, totalOf } from './disk-space';
 import { building, type Building, type Desk, type Quarter } from './quarter';
 
@@ -132,14 +133,19 @@ export function softwareQuarter(desk: Desk, processes: ProcessStore): Quarter {
   const runtimes = of('runtime').map((one) =>
     runtime(desk, one, users.get(one.item) ?? [], running),
   );
+  const unused = of('runtime').filter(({ item }) => !users.has(item));
+  const freed = unused.reduce((sum, { space }) => sum + (space.alone ?? 0), 0);
   return {
-    name: 'Software',
+    name: 'Apps',
     about:
-      'What is installed apart from the system: Flatpak apps with the runtimes they need. The higher, the more disk space. What runs has lights on, and is in the container terminal as well.',
+      'What is installed apart from the system: Flatpak apps with the runtimes they need. The higher a tower, the more disk space its app takes. What runs has lights on, and is a parcel at the container terminal as well.',
     summary: `${sizeOf(totalOf(folders))}: ${count(apps.length, 'Flatpak app')}, ${count(runtimes.length, 'runtime')}`,
     sections: [
       {
-        name: 'Apps',
+        name: 'Installed apps',
+        ...(unused.length > 0 && {
+          label: `${count(unused.length, 'unused runtime')}${freed > 0 ? `, ${formatSize(freed)}` : ''}`,
+        }),
         about:
           'Flatpak apps, whether they run or not. Read from the folders in which Flatpak installs them, for the system and for each user.',
         buildings: apps,

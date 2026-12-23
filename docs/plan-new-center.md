@@ -81,7 +81,7 @@ Before the landmarks, because each of them uses it.
 ### ✓ Step 6: roads, glow and views
 
 - **Roads:** two colors, one line each, lights in the direction of the data, faint when silent. None to libraries. One network road
-  per program. It leads to the connections at the City gates until the vans are there (step 11).
+  per program. It leads to its van at the City gates.
 - **Glow:** white, blue and red, on the edges of the roof and on the street. It fades out, and red stays for ten seconds. Today all
   glows last equally long, and the code that ends them relies on that, so it has to change.
 - **Views:** Normal, Running programs, Kind of file, Recently changed, Security, Filesystem. "Recently changed" gets older by itself, so
@@ -99,7 +99,7 @@ meters; small things that say something two to three times larger; where the siz
 | ✓ 8 | **Government** | Reichstag: bollards, visitor pavilion, long office building with a window per module, windows lit by working kernel threads. TV Tower: three thermometers, flat computer fans, highest temperature on the label. Town hall: about 20 high-rises in two blocks, World Clock, burnt-out houses, one house per real person | Flags on the lawn, entrance checks, barriers, white domes, cabins, module blocks; gray cabinets; squares on squares, signs on roofs, board, tiny houses |
 | ✓ 9 | **Storage** | Gasometer: total on the label, shorter chimney with a flame that flickers. Roundhouse per disk: ten stalls, incoming track, turntable | Brick tower, yard of huge pages; subway station and its cars |
 | ✓ 10 | **Harbor** | Shipyard: labels that say what a ship is, one crane, low shed. Container terminal: containers, parcels, sandpit, open doors with a red glow, stacks of images and the yellow crane at the back | Boot menu, warehouse; courtyards, huts |
-| 11 | **Programs and City gates** | Apps: glass towers in three or four shapes, the tallest in the middle, unused runtimes on the label. Workshop: one large brick hall. Tacheles: ruin and one hostel. City gates: gate, bridge, vans that drive, market hall, East Side Gallery, readable labels | Runtime towers, add-ons, tent building; machines, benches, camera, parcel; inn, house with shutters, sculptures; antenna, doors, stalls, tents, toll house |
+| ✓ 11 | **Programs and City gates** | Apps: glass towers in three or four shapes, the tallest in the middle, unused runtimes on the label. Workshop: one large brick hall. Tacheles: ruin and one hostel. City gates: gate, bridge, vans that drive, market hall, East Side Gallery, readable labels | Runtime towers, add-ons, tent building; machines, benches, camera, parcel; inn, house with shutters, sculptures; antenna, doors, stalls, tents, toll house |
 
 Details that need care:
 

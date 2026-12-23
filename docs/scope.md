@@ -104,7 +104,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
 | Run queue per CPU | R5 | Detail | yes | In the info panel of the power station, a queue for each processor: how many wait, on average (`/proc/schedstat`) |
-| Deleted executables | M3 ride | Place | yes | The ruin in the guest house |
+| Deleted executables | M3 ride | Place | yes | The ruin of the Tacheles; its label says how many programs need a restart (ADR 0035) |
 
 ## Memory (done 15, open 0, out 5)
 
@@ -139,7 +139,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Unit states | R3 | Look | yes | Failed units red, blue while systemd starts, stops or reloads them (blinking waits for the visual pass, M6); the state in words in the inspector |
 | Dependency graph | R3 | Detail | yes | Needs, wants, starts after, wanted by, as names in the inspector; no graph drawn. Not clickable yet: the inspector has no links between facts (M6) |
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
-| Socket activation | R3 | Detail | yes | On the door or Unix socket in the City gates, matched by port or path: "systemd holds it and starts X when the first program connects", or "handed it to X, which runs"; with the socket unit's facts (listens on, starts, one process per connection). Sockets that nobody holds open now are units without processes in the town hall |
+| Socket activation | R3 | Detail | yes | On the door or Unix socket in the info panel of the City gates, matched by port or path: "systemd holds it and starts X when the first program connects", or "handed it to X, which runs"; with the socket unit's facts (listens on, starts, one process per connection). Sockets that nobody holds open now are units without processes in the town hall |
 | Timers | R3 | Place | yes | The timetable in the town hall: one building per timer of the system, with what it starts, when (its OnCalendar= and the like), when it ran last and runs next, and whether it catches up missed times. Timers of the user's own manager are not on the system bus |
 | User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are squares and blocks of flats, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
 | Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
@@ -208,8 +208,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Audit subsystem | T1 | Detail | yes | Info panel of the Reichstag: records by type, and whether the log is read (ADR 0027). The rules loaded in the kernel need `CAP_AUDIT_CONTROL`, which the user declined on 2026-12-18 |
 | Kernel keyrings | Out |  |  | `/proc/keys` shows a reader only the keys it may view, so the sensor sees its own and not the keys the kernel trusts for modules (2026-12-19) |
 | Module signing and IMA/EVM | R1 | Look | yes | Reichstag, bollards: module signatures (`sig_enforce`), IMA (how many files it measured) and EVM (on or off), from securityfs with `CAP_DAC_READ_SEARCH`. IMA's rules need `CAP_SYS_ADMIN`, so whether it refuses changed files stays unknown |
-| Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, as buildings in the City gates, with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
-| Listening attack surface | M5 | Look | yes | City gates, the doors: red when open to every network (ADR 0025) |
+| Firewall | R3 | Look | yes | Over the read-only D-Bus of firewalld, no new right (ADR 0030): the zones in use and the default one, in the info panel of the painted wall at the City gates (ADR 0035), with their services and the ports those stand for; red when a zone lets in everything or more than a thousand ports (Fedora Workstation lets in 1025 to 65535). A door that listens on every network is red only if a zone lets others in to its port, and blue if the firewall keeps them out. Any zone in use counts, not only that of the interface (a door on every address has none). The sensor never starts a stopped firewalld. No hit counters, no nftables rules of other firewalls |
+| Listening attack surface | M5 | Look | yes | City gates: a gap with a red light in the painted wall for each program that can be reached from outside (ADR 0025, ADR 0035). Doors that only this computer can use are in the info panel |
 | CPU vulnerability mitigations | M2 ride | Look | yes | Reichstag, the panes of the dome |
 | Portal permissions | Out |  |  | On the session bus of the user, out of reach; the Flatpak permissions in the compounds say most of it (ADR 0028) |
 | Input device readers | R1 | Detail | yes | The inspector of a process names the input devices it has open (fd links; name from sysfs, kind from udev's database); the safety check worries about a keyboard read by anything but the desktop |
@@ -223,8 +223,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Interfaces | M5 | Place | yes | City gates, one gate each, with kind and state, from rtnetlink (ADR 0024) |
 | Addresses | M5 | Detail | yes | On their gate; the blocks go (ADR 0028) |
 | Routes and rules | M5 ride | Detail | yes | On their gate, and the default route marks the main gate; the blocks go (ADR 0028) |
-| Neighbors | M5 ride | Place | yes | City gates. MACs removed in public recordings |
-| TCP/UDP sockets | M5 | Place | yes | City gates, doors and connections, from sock_diag |
+| Neighbors | M5 ride | Detail | yes | In the info panel of their gate, because tents in front of it said nothing without a click (ADR 0035). MACs removed in public recordings |
+| TCP/UDP sockets | M5 | Place | yes | City gates, from sock_diag: a van per program with connections; single sockets in the info panel (ADR 0035) |
 | Socket owner | M5 | Detail | yes | The inodes from `/proc/PID/fd`, joined in the browser; the people of a door or connection |
 | Exposure | M5 | Look | yes | Any address, the loopback, or one address |
 | Connection health | M5 ride | Detail | yes | `tcp_info`: round trip, packets sent again, bytes, in the inspector |
@@ -248,7 +248,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | --- | --- | --- | --- | --- |
 | Anonymous pipes | M5 | Detail | yes | Who a process is connected to by pipes, in its inspector; the blocks in the City gates go, roads from the selected process since M6, step 6 (ADR 0028). Which end reads is left out |
 | Named pipes (FIFOs) | M1 ride | Detail | yes | File type from `statx`. Who uses one is not shown: in `/proc/PID/fd` it is a path, not `pipe:[…]` |
-| Unix domain sockets | M5 | Place | yes | City gates, one block per listening socket with those connected (sock_diag peers) |
+| Unix domain sockets | M5 | Place | yes | City gates: one market hall, with each listening socket and those connected in its info panel (sock_diag peers, ADR 0035) |
 | D-Bus system bus | R3 | Detail | yes | The well-known names a process owns (org.freedesktop.NetworkManager, ...), in its inspector; asked of the broker every 10 seconds, with systemd's units (ADR 0030). Not the unique names every connection has, nor who talks to whom |
 | D-Bus session bus | Out |  |  | Out of reach for the sensor and the server (ADR 0028) |
 | D-Bus messages live | Out |  |  | Needs root, and messages carry private data (ADR 0028) |
@@ -298,12 +298,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Power and battery | M2 ride | Place | yes | Power station: ten containers and a post for charging |
 | Energy use | R4 | Look | yes | Watts of the whole chip and of its cores, in the substation of the power station and on its power lines (RAPL, with `CAP_DAC_READ_SEARCH`) |
 | GPU | R4 | Place | yes | A solar field per GPU at the power station (`/sys/class/drm/cardN`): lit as far as it is busy, with clock, VRAM and mapped RAM (GTT) and the displays it drives, where the driver tells (amdgpu); a GPU that sleeps is not woken to ask. Per process in the inspector: how busy it keeps the GPU now, its GPU time and graphics memory, from `/proc/PID/fdinfo` of `/dev/dri/*` (drm-usage-stats; schema `Activity.gpu_time`, `gpu_memory`). Its users are listed there when there is one GPU. Temperature and power are at the TV Tower (hwmon) |
-| PCI tree | R4 | Place | yes | The workshop, section PCI devices: one building per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact, not drawn as a tree yet (M6). Gray: no driver |
-| USB tree | R4 | Place | yes | The workshop, section USB devices: one building per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
+| PCI tree | R4 | Detail | yes | In the info panel of the workshop, one hall for all devices (ADR 0035): one entry per device, named from udev's hardware database (`/run/udev/data`), with its kind, vendor and model; the bridge it is behind as a fact. Gray: no driver |
+| USB tree | R4 | Detail | yes | In the info panel of the workshop (ADR 0035): one entry per device and per bus, with the kinds of its interfaces, its speed and the hub it hangs on. Names from the database, else what the device calls itself; never its serial number |
 | Hotplug events | R4 | Look | yes | Devices appear and vanish within a second in the workshop and the storage quarter: a new one lights up, a removed one stays for ten minutes as a flat, gray plate. udev announces them over netlink once it has named them (`sd_device_monitor`, no right needed); the sensor then reads the devices again and compares (group "hotplug") |
 | Device to driver to module | R4 | Detail | yes | On each PCI and USB device: its driver and the module of that, from the links in sysfs. Not clickable yet: the inspector has no links between facts (M6) |
-| Input devices | R4 | Place | yes | The workshop, section Input devices: one building per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
-| Camera and microphone | R4 | Look | yes | The device lights up in the workshop while a process has it open, at most a few seconds late; the inspector names who (often PipeWire). From the links in `/proc/PID/fd` |
+| Input devices | R4 | Detail | yes | In the info panel of the workshop (ADR 0035): one entry per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
+| Camera and microphone | R4 | Detail | yes | First in the info panel of the workshop while a process has it open (ADR 0035), at most a few seconds late; the inspector names who (often PipeWire). From the links in `/proc/PID/fd` |
 | Sound cards | Out |  |  | They appear in the workshop as devices anyway |
 | Storage devices | R4 | Place | yes | Detail on the disk in the storage stack: model, size, flash or spinning, how it is connected, and its controller in the workshop; no SMART (needs raw rights) |
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
@@ -329,11 +329,11 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Wayland clients | M5 ride | Place | yes | The people of the block `wayland-0` in the City gates |
+| Wayland clients | M5 ride | Detail | yes | The people of the socket `wayland-0` in the market hall of the City gates (ADR 0035) |
 | XWayland apps | R1 | Detail | yes | The X11 sockets are local sockets in the City gates with their clients; the inspector of a process says which display its windows use, and the safety check notes that X11 keeps no program apart from another |
 | Windows and owners | Out |  |  | Needs a GNOME Shell extension; Wayland hides this by design |
 | Desktop portals | Out |  |  | Session bus, out of reach (ADR 0028) |
-| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime. Changed 2026-12-23: every installed app and runtime gets a building, running or not, because they take much of the disk and nothing in the city said so (ADR 0034, done in M6, step 5) |
+| Flatpak apps | R2 | Place | yes | Running apps are compounds, with app ID and runtime. Changed 2026-12-23: every installed app gets a building (runtimes are in the info panel since ADR 0035), running or not, because they take much of the disk and nothing in the city said so (ADR 0034, done in M6, step 5) |
 | Session services | Out |  |  | Session bus, out of reach (ADR 0028) |
 | Media graph | Out |  |  | PipeWire, in the session of the user (ADR 0028) |
 | Notifications | Out |  |  | Session bus, out of reach (ADR 0028) |
@@ -354,7 +354,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
-| 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
+| 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Apps, and the back of the Container terminal |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, bells, pumps, trains) |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries

@@ -34,7 +34,7 @@ the files of the system, in front of it all others. One meter of a landmark is a
 | Bank | From west to east |
 | --- | --- |
 | North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
-| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Software, Workshop, Guest house) |
+| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Apps, Workshop, Tacheles) |
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
 and its label says so.
@@ -84,7 +84,7 @@ and its label says so.
 
 | Color | Leads to |
 | --- | --- |
-| Orange | The network: one road per program to the City gates. Lights run outward for what is sent and inward for what is received, more of them for more bytes. A silent road is thin and faint |
+| Orange | The network: one road per program to its van at the City gates. Lights run outward for what is sent and inward for what is received, more of them for more bytes. A silent road is thin and faint |
 | Turquoise | Other programs on this computer, over pipes or local sockets |
 
 Only the network has lights, because only for TCP does the kernel say how much flows. The legend in the inspector counts all of them,
@@ -167,29 +167,27 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 | ostree / composefs deployments | Ships, and their labels say which is which: "Running" in the water with lights on, "After the next restart" on the ramp next to the crane, "Previous" in the dry dock. The version is in the info panel |
 | Boot entries, boot timeline | Only in the info panel |
 
-### Guest house: programs from elsewhere
+### Tacheles: programs without a building
 
-**Berlin model:** the Tacheles, a ruin that people still lived and worked in.
+**Berlin model:** the Tacheles, a ruin that people still lived and worked in, and a small hostel next to it.
 
 | Row | Looks like |
 | --- | --- |
-| Deleted executables | A ruin: the program is gone, its people are still there. The more they are, the more windows are lit |
-| (from elsewhere) | An inn with foreign flags, lit in the same way |
-| (hidden) | A house with closed shutters. Only cracks of light tell how many live there |
+| Deleted executables | The ruin: the program is gone, but it still runs. The more processes, the more windows are lit. The label says what to do: "5 programs need a restart" |
+| (from elsewhere, hidden) | One hostel for both, lit in the same way. The groups are in its info panel |
 
 ### City gates: the network
 
-**Berlin model:** the Brandenburg Gate for the interface with the default route, the Oberbaumbrücke for the others.
+**Berlin model:** the Brandenburg Gate for the interface with the default route, the Oberbaumbrücke for the others, and the East Side
+Gallery in front of them. The paintings are made up and mean nothing.
 
 | Row | Looks like |
 | --- | --- |
-| Interfaces, Interface traffic | The Brandenburg Gate for the default route; it stands there even when there is none. For each other interface a piece of the Oberbaumbrücke over the river; side by side they are one bridge. Up to five passages or arches are lit, from blue to red with the traffic. Errors turn the Quadriga or the flag orange, and an interface that is down has a gray flag |
-| Wi-Fi | An antenna on its gate with up to four signal bars |
-| Neighbors | Tents outside, in front of the gate; the router is a cart with a mast. Red: it doesn't answer |
-| TCP/UDP sockets, Listening attack surface, Exposure | A doorway each. Open, in red light: anybody can come in. Closed: green when only this computer can use it, blue when it is on one address or the firewall keeps others out |
-| Connections | A van each on the street behind the gate, with a load as high as what it carried; gray when it is closing |
-| Firewall | A toll house in front of the gate for each zone. Its bar is up when it lets in nearly everything |
-| Unix domain sockets, Wayland clients | A market behind the gate, where clients meet their server (display, message bus): the more are connected, the larger the stall |
+| Interfaces, Interface traffic | The Brandenburg Gate for the default route; it stands there even when there is none. For each other interface a piece of the Oberbaumbrücke over the river; side by side they are one bridge. Up to five passages or arches are lit, from blue to red with the traffic. Errors turn the Quadriga or the flag orange, and an interface that is down has a gray flag. The labels say "Wi-Fi", "Cable" or "VPN" |
+| Firewall, Listening attack surface, Exposure | The painted wall across the front. A gap with a red light for each program that can be reached from outside, IPv4 and IPv6 together. Closed everywhere else. Without firewalld, every program that listens to all networks is a gap |
+| Connections | A van per program with connections to other computers; all programs of a container or an app share one. It drives through the gate and back while data flows, the more the faster, and parks when none does. It always finishes its round |
+| Unix domain sockets, Wayland clients | One market hall behind the gate, where the programs of this computer meet. Its info panel lists them |
+| Wi-Fi signal, neighbors, zones of the firewall, who waits only for this computer, connections inside it | Only in the info panel |
 | Connections, Anonymous pipes (motion) | Roads from what is selected, see "Inhabitants" |
 
 ### Container terminal: containers and sandboxes
@@ -208,31 +206,25 @@ real ones, and their colors mean nothing.
 | Image layers | At the back, a stack of containers per image. The higher, the more disk space, from 1 MB to 10 GB, each factor of ten the same step. Dark without a name |
 | (image storage) | The yellow crane. Its label says how much space all images take together, each layer counted once |
 
-### Software: what is installed apart from the system
+### Apps: what is installed apart from the system
 
 **Berlin model:** Potsdamer Platz
-([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale for all of them: from 1 MB to
-10 GB, each factor of ten is the same step.
+([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale with the container images: from
+1 MB to 10 GB, each factor of ten is the same step.
 
 | Row | Looks like |
 | --- | --- |
-| Flatpak apps | A glass tower each. Floors are lit while the app runs, more with more processes |
-| (runtimes) | A brick tower with a golden crown each, lit while one of its apps runs. Dark gray when no installed app is built on it |
-| (add-ons that belong to no single app or runtime) | Lower blocks with fronts of clay. All other add-ons count as part of what they extend |
-| (Flatpak's repository) | The round forum with the tent roof: as high as what belongs to no installed app. A kiosk when there is next to nothing |
+| Flatpak apps | A glass tower each, the highest in the middle. Floors are lit while the app runs, more with more processes. The four shapes mean nothing |
+| (runtimes that no app needs) | The label says how many, and how much space they take |
+| (runtimes, add-ons, Flatpak's repository) | Only in the info panel. Apps lead to their runtime, and back |
 
 ### Workshop: devices
 
-**Berlin model:** the halls of the old railway works (RAW), one machine per device.
+**Berlin model:** one brick hall of the old railway works (RAW), for all devices together.
 
 | Row | Looks like |
 | --- | --- |
-| PCI tree | Machines in the large hall, each with a cable to the bridge it is behind; bridges are low signal boxes. The halls have lost their roofs, so that you can look in. A green lamp: a driver runs it. Gray: none has taken it |
-| USB tree | Workbenches in the small hall, with a cable to their hub; the root of each bus is a reel of cable |
-| Input devices | Desks with levers and buttons |
-| Firmware updates | A parcel that waits in the yard |
-| Camera and microphone | In the yard in front of the halls, with a red light over them while a program has them open |
-| Hotplug events | A new device glows; of a removed one only its gray footprint stays for ten minutes |
+| PCI tree, USB tree, input devices, firmware updates, camera and microphone, hotplug events | Only in the info panel. What needs attention, such as an open camera, comes first |
 
 ### Storage: the disks
 
