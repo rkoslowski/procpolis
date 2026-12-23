@@ -239,6 +239,35 @@ export function ball(b: Builder, [x, y, z]: P3, radius: number, m: Paint): void 
   }
 }
 
+/** For what shines in the color of a share: a bright surface would wash it out. */
+export const LAMP = paint(Surface.Paint, '#2a2622');
+
+/** A point on a circle around an axis at z, with the angle 0 in front. */
+export const onCircle = (z: number, r: number, a: number, y: number): P3 => [
+  Math.sin(a) * r,
+  y,
+  z + Math.cos(a) * r,
+];
+
+/** A rectangle that looks to the front: signs, screens and light. */
+export const slab =
+  ([wide, high]: readonly [number, number, number], m: Paint = LAMP): LandmarkBuild['build'] =>
+  (b) => {
+    b.face(frame(0, 0, -0.02), -wide / 2, wide / 2, 0, high, 0, m);
+  };
+
+/** A flat ring or disk that looks to the front. */
+export function ring(b: Builder, [cx, cy]: P2, [r0, r1]: P2, z: number, m: Paint): void {
+  const n = b.detailed ? 40 : 16;
+  const at = (r: number, k: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r, z];
+  };
+  for (let k = 0; k < n; k++) {
+    b.quad([at(r0, k), at(r1, k), at(r1, k + 1), at(r0, k + 1)], m);
+  }
+}
+
 /** A window in the roof, with a curved roof of its own. */
 export function dormer(b: Builder, [x, y, z]: P3, m: Paint): void {
   const f = frame(x, y, z);

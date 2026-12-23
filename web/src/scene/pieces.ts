@@ -88,7 +88,12 @@ export class Pieces {
   fill(tintOf: (piece: Piece) => Tint | null): void {
     const byModel = new Map<LandmarkModel, Piece[]>();
     for (const piece of this.pieces) {
-      byModel.set(piece.model, [...(byModel.get(piece.model) ?? []), piece]);
+      const same = byModel.get(piece.model);
+      if (same === undefined) {
+        byModel.set(piece.model, [piece]);
+      } else {
+        same.push(piece);
+      }
     }
     for (const [key, mesh] of this.batches) {
       mesh.visible = byModel.has(key.slice(1) as LandmarkModel);

@@ -50,6 +50,15 @@ export const IDLE = 0.02;
 export const litOf = (share: number, count: number): number =>
   share < IDLE ? 0 : Math.max(1, Math.round(clamp(share) * count));
 
+/** In steps of half a percent, or every reading would redraw all shadows of the city. */
+export const inSteps = (share: number): number => Math.round(clamp(share) * 200) / 200;
+
+/** A text among the facts of a building. */
+export function textOf({ facts }: Building, key: string): string {
+  const value = facts.find((fact) => fact.key === key)?.value;
+  return typeof value === 'string' ? value : '';
+}
+
 /** A number among the facts of a building. */
 export function numberOf({ facts }: Building, group: string, key: string): number | null {
   const value = facts.find((fact) => fact.group === group && fact.key === key)?.value;
@@ -57,7 +66,7 @@ export function numberOf({ facts }: Building, group: string, key: string): numbe
 }
 
 type More = Pick<Place, 'also' | 'label'>;
-type PlaceIt = (building: Building, box: Box, more?: More) => void;
+export type PlaceIt = (building: Building, box: Box, more?: More) => void;
 
 /** An empty plan for a quarter, and what fills it. `sizes` are those of its models. */
 export function planOn<M extends LandmarkModel>(
@@ -101,6 +110,30 @@ export function planOn<M extends LandmarkModel>(
       box: around(x, z, wide ?? w * size, [y, y + (high ?? h * size)], d * size),
       place: building?.id ?? null,
       ...rest,
+    });
+  };
+  /** The same for a box that is known already, in sides of the city. */
+  const fill = (
+    model: M,
+    building: Building | null,
+    box: Box,
+    more: Partial<Pick<Piece, 'turn' | 'tint' | 'lit'>> = {},
+  ): void => {
+    pieces.push({ quarter: quarter.name, model, box, place: building?.id ?? null, ...more });
+  };
+  /** Spreads things over a field. `draw` gets their middle, and how much smaller than `wide` they have to be. */
+  const spread = <T>(
+    things: readonly T[],
+    x: Span,
+    z: Span,
+    wide: number,
+    draw: (thing: T, x: number, z: number, size: number, i: number) => void,
+  ): void => {
+    const spots = cells(things.length, x, z);
+    const size = room(spots, Math.min(wide, x[1] - x[0], z[1] - z[0])) / wide;
+    things.forEach((thing, i) => {
+      const [atX, atZ] = spots[i] ?? [0, 0];
+      draw(thing, atX, atZ, size, i);
     });
   };
   const add = (
@@ -151,5 +184,5 @@ export function planOn<M extends LandmarkModel>(
   };
 
   add(null, null, id, { ...ground, base: 0, height: PLINTH * METER });
-  return { plan, middle, front, boxAt, around, put, open, placeRest };
+  return { plan, middle, front, boxAt, around, put, fill, spread, open, placeRest };
 }

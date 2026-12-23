@@ -11,7 +11,7 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ball, P, type LandmarkBuild } from './parts';
+import { ball, LAMP, onCircle, P, ring, slab, type LandmarkBuild } from './parts';
 
 // The TV Tower at Alexanderplatz, with the folded roofs at its foot, and what measures the machine around it. Which
 // model means what is decided in layout/tv-tower.ts, which also has their sizes. In meters: x from the middle, the
@@ -27,17 +27,8 @@ const dark = paint(Surface.Paint, '#1b1d1f');
 const stone = paint(Surface.Stone, '#cfc3a6');
 const green = paint(Surface.Metal, '#2f5145');
 const gray = paint(Surface.Paint, '#8f9890');
-/** For what shines in the color of a share: a bright surface would wash it out. */
-const lamp = paint(Surface.Paint, '#2a2622');
 
 const MID = -MODELS.tvTower[2] / 2;
-
-/** A point around an axis, with the angle 0 in front. */
-const around = (z: number, r: number, a: number, y: number): P3 => [
-  Math.sin(a) * r,
-  y,
-  z + Math.cos(a) * r,
-];
 
 /** Two triangles that share their first edge, seen from above. */
 function fold(b: Builder, top: P3, tip: P3, left: P3, right: P3, m: Paint): void {
@@ -72,7 +63,7 @@ function tvTower(b: Builder): void {
     const n = 12;
     const point = (k: number): P3 => {
       const up = -1.25 + (2.5 * k) / n;
-      return around(MID, (radius + 0.05) * Math.cos(up), a, y + (radius + 0.05) * Math.sin(up));
+      return onCircle(MID, (radius + 0.05) * Math.cos(up), a, y + (radius + 0.05) * Math.sin(up));
     };
     for (let k = 0; k < n; k++) {
       b.strut(point(k), point(k + 1), 0.22, seam);
@@ -127,15 +118,18 @@ function tvTower(b: Builder): void {
   for (let i = 0; i < folds; i++) {
     const a = (i * 2 * Math.PI) / folds;
     const half = Math.PI / folds;
-    const tip = around(MID, 28, a, 7.4);
-    const [left, right] = [around(MID, 21, a - half, 3.6), around(MID, 21, a + half, 3.6)];
-    const top = around(MID, 5.5, a, 8.6);
-    const [inLeft, inRight] = [around(MID, 5.5, a - half, 5.6), around(MID, 5.5, a + half, 5.6)];
+    const tip = onCircle(MID, 28, a, 7.4);
+    const [left, right] = [onCircle(MID, 21, a - half, 3.6), onCircle(MID, 21, a + half, 3.6)];
+    const top = onCircle(MID, 5.5, a, 8.6);
+    const [inLeft, inRight] = [
+      onCircle(MID, 5.5, a - half, 5.6),
+      onCircle(MID, 5.5, a + half, 5.6),
+    ];
     b.quad([top, inLeft, left, tip], pale);
     b.quad([top, tip, right, inRight], pale);
     // Seen from below, and the edge in front.
-    const low = around(MID, 27.6, a, 6.7);
-    fold(b, around(MID, 19, a, 5), low, right, left, concrete);
+    const low = onCircle(MID, 27.6, a, 6.7);
+    fold(b, onCircle(MID, 19, a, 5), low, right, left, concrete);
     b.quad([left, low, tip, tip], concrete);
     b.quad([low, right, tip, tip], concrete);
   }
@@ -157,7 +151,7 @@ function sphereGlow(b: Builder): void {
         return [reach(h), h - glow];
       }),
       64,
-      lamp,
+      LAMP,
       0,
       24,
     );
@@ -190,29 +184,6 @@ function thermometer(b: Builder): void {
     const long = i % 5 === 0 ? 1.6 : 1.2;
     b.face(f, 0.78, long, v - 0.05, v + 0.05, 0.06, dark);
     b.face(f, -long, -0.78, v - 0.05, v + 0.05, 0.06, dark);
-  }
-}
-
-const slab =
-  (
-    [wide, high]: readonly [number, number, number],
-    m: Paint,
-    front = -0.02,
-  ): LandmarkBuild['build'] =>
-  (b) => {
-    const f = frame(0, 0, front);
-    b.face(f, -wide / 2, wide / 2, 0, high, 0, m);
-  };
-
-/** A flat ring or disk that looks to the front. */
-function ring(b: Builder, [cx, cy]: P2, [r0, r1]: P2, z: number, m: Paint): void {
-  const n = b.detailed ? 40 : 16;
-  const at = (r: number, k: number): P3 => {
-    const a = (2 * Math.PI * k) / n;
-    return [cx + Math.cos(a) * r, cy + Math.sin(a) * r, z];
-  };
-  for (let k = 0; k < n; k++) {
-    b.quad([at(r0, k), at(r1, k), at(r1, k + 1), at(r0, k + 1)], m);
   }
 }
 
@@ -251,7 +222,7 @@ function fan(b: Builder): void {
 }
 
 const breeze = (b: Builder): void => {
-  ring(b, [0, 5], [4.15, 4.9], -0.2, lamp);
+  ring(b, [0, 5], [4.15, 4.9], -0.2, LAMP);
 };
 
 /** One of the gray cabinets that stand on every sidewalk. */
@@ -307,7 +278,7 @@ function battery(b: Builder): void {
   );
   for (let i = 0; i < 4; i++) {
     const a = ((i + 0.5) * Math.PI) / 2;
-    b.strut(around(at[1], 5.4, a, 1), around(at[1], 5.4, a, top + 0.4), 0.45, P.steel);
+    b.strut(onCircle(at[1], 5.4, a, 1), onCircle(at[1], 5.4, a, top + 0.4), 0.45, P.steel);
   }
 }
 
@@ -321,7 +292,7 @@ function batteryCell(b: Builder): void {
       [4.2, 0.95],
     ],
     40,
-    lamp,
+    LAMP,
     0,
     16,
   );
@@ -337,7 +308,7 @@ function charger(b: Builder): void {
 }
 
 const cable = (b: Builder): void => {
-  b.box([-0.4, 0.4], [0.1, 0.6], [-9.9, -0.1], lamp);
+  b.box([-0.4, 0.4], [0.1, 0.6], [-9.9, -0.1], LAMP);
 };
 
 // ---------- the ground ----------
@@ -367,21 +338,21 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   tvTower: { build: tvTower },
   sphereGlow: { build: sphereGlow },
   thermometer: { build: thermometer },
-  mercury: { build: slab(MODELS.mercury, lamp) },
+  mercury: { build: slab(MODELS.mercury) },
   bulb: {
     build: (b) => {
-      ring(b, [0, 1.2], [0, 1.2], -0.02, lamp);
+      ring(b, [0, 1.2], [0, 1.2], -0.02, LAMP);
     },
   },
   limit: { build: slab(MODELS.limit, red) },
   fan: { build: fan },
   breeze: { build: breeze },
   cabinet: { build: cabinet },
-  cabinetBar: { build: slab(MODELS.cabinetBar, lamp) },
+  cabinetBar: { build: slab(MODELS.cabinetBar) },
   battery: { build: battery },
   batteryCell: { build: batteryCell },
   charger: { build: charger },
-  chargerLight: { build: slab(MODELS.chargerLight, lamp) },
+  chargerLight: { build: slab(MODELS.chargerLight) },
   cable: { build: cable },
   tvShed: { build: shed },
 };

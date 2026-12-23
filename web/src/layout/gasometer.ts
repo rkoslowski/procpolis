@@ -1,6 +1,16 @@
 import type { CivicPlan, LandmarkModel } from './civic-layout';
-import { cells, litOf, PLINTH, METER, planOn, room, type Size, type Span } from './landmark';
-import { clamp, type Building, type Quarter } from './quarter';
+import {
+  cells,
+  inSteps,
+  litOf,
+  PLINTH,
+  METER,
+  planOn,
+  room,
+  type Size,
+  type Span,
+} from './landmark';
+import type { Building, Quarter } from './quarter';
 import type { Box, Rect } from './treemap';
 
 // The Schöneberg Gasometer (ADR 0033, docs/visual-design.md): all memory is one gas holder. Its tank is a telescope of
@@ -65,8 +75,6 @@ const OUTWARD: ReadonlySet<string> = new Set([
   'paging/pgsteal_direct',
 ]);
 const KILLED = 'paging/oom_kill';
-/** Rings move in steps of half a percent, or every reading would redraw all shadows of the city. */
-const inSteps = (share: number): number => Math.round(clamp(share) * 200) / 200;
 
 export function placeGasometer(quarter: Quarter, ground: Rect): CivicPlan {
   const { plan, middle, front, around, put, open, placeRest } = planOn(quarter, ground, MODELS);

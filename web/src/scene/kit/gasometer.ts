@@ -11,7 +11,17 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ball, ledge, P, stack, storeys, wallsOf, type LandmarkBuild } from './parts';
+import {
+  ball,
+  LAMP,
+  ledge,
+  onCircle,
+  P,
+  stack,
+  storeys,
+  wallsOf,
+  type LandmarkBuild,
+} from './parts';
 
 // The Schöneberg Gasometer: a frame of 24 columns, and in it a tank whose rings slide out of each other like a
 // telescope. Around it what else a gasworks has. Which model means what is decided in layout/gasometer.ts, which
@@ -26,17 +36,8 @@ const white = paint(Surface.Paint, '#e9e8e3');
 const cream = paint(Surface.Paint, '#dcd6c4');
 const dark = paint(Surface.Paint, '#1b1d1f');
 const red = paint(Surface.Paint, '#b23327');
-/** For what shines in the color of a share: a bright surface would wash it out. */
-const lamp = paint(Surface.Paint, '#2a2622');
 const glow = paint(Surface.Paint, '#ffd9a0');
 const water = paint(Surface.Pane, '#2f4a52');
-
-/** A point on a circle, with the angle 0 in front. */
-const around = (z: number, r: number, a: number, y: number): P3 => [
-  Math.sin(a) * r,
-  y,
-  z + Math.cos(a) * r,
-];
 
 /** Columns in a circle, tied together by rings, with crosses between them. */
 function guides(
@@ -56,24 +57,24 @@ function guides(
     if (b.detailed) {
       // Each column is a lattice of its own: two bars with a zigzag between them.
       const [inner, outer] = [radius - thick, radius + thick];
-      b.strut(around(z, inner, a, 0), around(z, inner, a, top), thick * 0.55, iron);
-      b.strut(around(z, outer, a, 0), around(z, outer, a, top), thick * 0.55, iron);
+      b.strut(onCircle(z, inner, a, 0), onCircle(z, inner, a, top), thick * 0.55, iron);
+      b.strut(onCircle(z, outer, a, 0), onCircle(z, outer, a, top), thick * 0.55, iron);
       const rungs = Math.round(top / (thick * 3.2));
       for (let n = 0; n < rungs; n++) {
         const [low, high] = [(top * n) / rungs, (top * (n + 1)) / rungs];
         const [from, to] = n % 2 === 0 ? [inner, outer] : [outer, inner];
-        b.strut(around(z, from, a, low), around(z, to, a, high), thick * 0.25, iron);
+        b.strut(onCircle(z, from, a, low), onCircle(z, to, a, high), thick * 0.25, iron);
       }
     } else {
-      b.strut(around(z, radius, a, 0), around(z, radius, a, top), thick * 1.6, iron);
+      b.strut(onCircle(z, radius, a, 0), onCircle(z, radius, a, top), thick * 1.6, iron);
     }
     levels.forEach((y, n) => {
-      b.strut(around(z, radius, a, y), around(z, radius, a + step, y), thick * 0.7 * k, iron);
+      b.strut(onCircle(z, radius, a, y), onCircle(z, radius, a + step, y), thick * 0.7 * k, iron);
       const below = levels[n - 1];
       if (below !== undefined) {
         const thin = thick * 0.3 * k;
-        b.strut(around(z, radius, a, below), around(z, radius, a + step, y), thin, rail);
-        b.strut(around(z, radius, a + step, below), around(z, radius, a, y), thin, rail);
+        b.strut(onCircle(z, radius, a, below), onCircle(z, radius, a + step, y), thin, rail);
+        b.strut(onCircle(z, radius, a + step, below), onCircle(z, radius, a, y), thin, rail);
       }
     });
   }
@@ -156,7 +157,7 @@ function lift(color: string): (b: Builder) => void {
     );
     for (let i = 0; b.detailed && i < 48; i++) {
       const a = ((i + 0.5) * Math.PI) / 24;
-      b.strut(around(-29, 28.9, a, 0), around(-29, 28.9, a, 10), 0.3, m);
+      b.strut(onCircle(-29, 28.9, a, 0), onCircle(-29, 28.9, a, 10), 0.3, m);
     }
   };
 }
@@ -213,7 +214,7 @@ function liftRoof(b: Builder): void {
     const a = (i * Math.PI) / 12;
     for (let k = 0; k < 5; k++) {
       const [far, near] = [28.4 - k * 5.4, 28.4 - (k + 1) * 5.4];
-      b.strut(around(-29, far, a, high(far)), around(-29, near, a, high(near)), 0.28, rail);
+      b.strut(onCircle(-29, far, a, high(far)), onCircle(-29, near, a, high(near)), 0.28, rail);
     }
   }
 }
@@ -239,7 +240,7 @@ function scale(b: Builder): void {
 const bar =
   ([wide, high]: readonly number[]): ((b: Builder) => void) =>
   (b) => {
-    b.box([-(wide ?? 1) / 2, (wide ?? 1) / 2], [0, high ?? 1], [-0.28, -0.05], lamp);
+    b.box([-(wide ?? 1) / 2, (wide ?? 1) / 2], [0, high ?? 1], [-0.28, -0.05], LAMP);
   };
 
 // ---------- swap ----------
@@ -267,9 +268,14 @@ function pressureBall(b: Builder): void {
   const step = (2 * Math.PI) / legs;
   for (let i = 0; i < legs; i++) {
     const a = (i + 0.5) * step;
-    b.strut(around(at[2], 8.3, a, 0), around(at[2], 8.3, a, 11.8), b.detailed ? 0.5 : 0.7, iron);
-    b.strut(around(at[2], 8.3, a, 0.5), around(at[2], 8.3, a + step, 10.5), 0.14, rail);
-    b.strut(around(at[2], 8.3, a + step, 0.5), around(at[2], 8.3, a, 10.5), 0.14, rail);
+    b.strut(
+      onCircle(at[2], 8.3, a, 0),
+      onCircle(at[2], 8.3, a, 11.8),
+      b.detailed ? 0.5 : 0.7,
+      iron,
+    );
+    b.strut(onCircle(at[2], 8.3, a, 0.5), onCircle(at[2], 8.3, a + step, 10.5), 0.14, rail);
+    b.strut(onCircle(at[2], 8.3, a + step, 0.5), onCircle(at[2], 8.3, a, 10.5), 0.14, rail);
   }
   b.lathe(
     [0, at[2]],
@@ -441,9 +447,9 @@ function pipe(b: Builder): void {
 function flow(b: Builder): void {
   for (let i = 0; i < 3; i++) {
     const z = -1 - i * 7;
-    tube(b, 2, [z, 1.18], [z - 2.4, 1.18], lamp);
-    tube(b, 2, [z - 2.4, 1.18], [z - 2.41, 1.95], lamp);
-    tube(b, 2, [z - 2.41, 1.95], [z - 5.4, 1.12], lamp);
+    tube(b, 2, [z, 1.18], [z - 2.4, 1.18], LAMP);
+    tube(b, 2, [z - 2.4, 1.18], [z - 2.41, 1.95], LAMP);
+    tube(b, 2, [z - 2.41, 1.95], [z - 5.4, 1.12], LAMP);
   }
 }
 
@@ -453,7 +459,7 @@ function flare(b: Builder): void {
   stack(b, 0, -3, 45.8, 1.3, iron, red);
   for (let i = 0; i < 3; i++) {
     const a = (i * 2 * Math.PI) / 3;
-    b.strut(around(-3, 2.7, a, 1), around(-3, 0.9, a, 26), 0.3, rail);
+    b.strut(onCircle(-3, 2.7, a, 1), onCircle(-3, 0.9, a, 26), 0.3, rail);
   }
 }
 

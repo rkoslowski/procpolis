@@ -1,3 +1,4 @@
+import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
@@ -94,43 +95,11 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);
 
-/** Thickness of the ground below a quarter, and of that below a section, which lies on top. */
+/** Thickness of the ground below a quarter. The plate of a section lies on top. */
 const QUARTER_SLAB = 0.004;
-const SECTION_SLAB = 0.002;
 const BORDER = 0.006;
-const GAP = 0.003;
 /** The height of a building whose height is 1. */
 const TALLEST = 0.13;
-/** Share of its cell a building covers, and the widest it gets. */
-const FOOTPRINT = 0.7;
-const WIDEST = 0.05;
-
-const shrink = ({ x, z, width, depth }: Rect, by: number): Rect => ({
-  x: x + by,
-  z: z + by,
-  width: Math.max(0, width - 2 * by),
-  depth: Math.max(0, depth - 2 * by),
-});
-
-/**
- * How many buildings a section has room for: up to a quarter more than it has, so that one building
- * more rarely moves the others. The treemap rounds up to powers of two, but that leaves up to half
- * of the ground empty, which shows when a section stands alone.
- */
-export function roomFor(count: number): number {
-  const step = 2 ** Math.max(0, Math.floor(Math.log2(count)) - 2);
-  return Math.ceil(count / step) * step;
-}
-
-/** A square building around a point. */
-const tower = (x: number, z: number, side: number, base: number, height: number): Box => ({
-  x: x - side / 2,
-  z: z - side / 2,
-  width: side,
-  depth: side,
-  base,
-  height: height * TALLEST,
-});
 
 function placeQuarter(quarter: Quarter, ground: Rect, places: Place[]): void {
   const id = `quarter/${quarter.name}`;
@@ -164,7 +133,7 @@ function placeSection(
 ): void {
   places.push({
     id,
-    box: { ...rect, base: QUARTER_SLAB, height: SECTION_SLAB },
+    box: { ...rect, base: QUARTER_SLAB, height: PLATE },
     quarter,
     section,
     building: null,
@@ -172,62 +141,7 @@ function placeSection(
   const place = (building: Building, box: Box): void => {
     places.push({ id: building.id, box, quarter, section, building });
   };
-  placeBuildings(section.buildings, rect, QUARTER_SLAB + SECTION_SLAB, place);
-}
-
-/** How much ground a building needs compared with others. Plates need that of what is on them. */
-function groundFor(buildings: readonly Building[]): number {
-  const plates = buildings.filter(({ inside }) => inside !== undefined);
-  const others = buildings.length - plates.length;
-  return (
-    (others === 0 ? 0 : roomFor(others)) +
-    plates.reduce((sum, { inside }) => sum + 1 + groundFor(inside ?? []), 0)
-  );
-}
-
-/** Places buildings in a grid, and plates with others on them next to it. */
-function placeBuildings(
-  buildings: readonly Building[],
-  rect: Rect,
-  base: number,
-  place: (building: Building, box: Box) => void,
-): void {
-  const plates = buildings.filter(({ inside }) => inside !== undefined);
-  const others = buildings.filter(({ inside }) => inside === undefined);
-  const blocks = [...(others.length > 0 ? [others] : []), ...plates.map((plate) => [plate])];
-  split(blocks.map(groundFor), 0, blocks.length, rect, (index, part) => {
-    const block = blocks[index] ?? [];
-    const inside = block[0]?.inside;
-    if (inside === undefined || block[0] === undefined) {
-      placeGrid(block, part, base, place);
-      return;
-    }
-    const ground = shrink(part, Math.min(GAP / 2, 0.04 * Math.min(part.width, part.depth)));
-    place(block[0], { ...ground, base, height: SECTION_SLAB });
-    placeBuildings(inside, ground, base + SECTION_SLAB, place);
-  });
-}
-
-function placeGrid(
-  buildings: readonly Building[],
-  rect: Rect,
-  base: number,
-  place: (building: Building, box: Box) => void,
-): void {
-  const capacity = roomFor(buildings.length);
-  // An even number of columns keeps pairs in one row, such as two processors that share a core.
-  const columns =
-    capacity === 1
-      ? 1
-      : Math.min(capacity, 2 * Math.ceil(Math.sqrt((capacity * rect.width) / rect.depth) / 2));
-  const cellWidth = rect.width / columns;
-  const cellDepth = rect.depth / Math.ceil(capacity / columns);
-  const side = Math.min(WIDEST, FOOTPRINT * Math.min(cellWidth, cellDepth));
-  buildings.forEach((building, i) => {
-    const x = rect.x + ((i % columns) + 0.5) * cellWidth;
-    const z = rect.z + (Math.floor(i / columns) + 0.5) * cellDepth;
-    place(building, tower(x, z, side, base, building.height));
-  });
+  placeBuildings(section.buildings, rect, QUARTER_SLAB + PLATE, TALLEST, place);
 }
 
 export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
