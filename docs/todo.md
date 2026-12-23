@@ -2,7 +2,7 @@
 
 Things to look at or discuss, not decided yet. What is decided goes to [scope.md](scope.md) or an [ADR](adr/).
 
-- [ ] **Review every building and landmark**: which parts can look better, which can be simpler, and which can go and be
+- [x] **Review every building and landmark**: which parts can look better, which can be simpler, and which can go and be
       only a detail in the info panel.
       Landmark by landmark; what is decided is built after the round:
   - Power station
@@ -126,6 +126,13 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - Remove the glows for a normal end and for reading.
     - It appears quickly and fades out softly. Red stays for about ten seconds.
     - The light is on the edges of the roof and on the street around it, so that the building stays visible.
+  - "Color by" views
+    - Six are left: Normal, Running programs, Kind of file, Recently changed, Security, Filesystem.
+    - "Kind of file" is the new name of "What a file is"; the look without a view is "Normal".
+    - "Security" replaces "More rights, or anyone may change it", with three groups: runs with extra rights, anyone may
+      change it, extra rights for some users. The exact kind is in the info panel.
+    - "Recently changed" is new: in the last hour, day or week.
+    - Remove the view of the SELinux labels. The label is in the info panel of each file.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
