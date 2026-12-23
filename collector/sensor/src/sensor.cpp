@@ -4,6 +4,7 @@
 #include <procpolis/ipc/messages.hpp>
 #include <procpolis/sources/facts.hpp>
 #include <procpolis/sources/hotplug.hpp>
+#include <procpolis/sources/installed.hpp>
 #include <procpolis/sources/journal.hpp>
 #include <procpolis/sources/mounts.hpp>
 #include <procpolis/sources/network.hpp>
@@ -44,6 +45,8 @@ constexpr std::chrono::seconds kGroupInterval{5};
 /// Asking takes milliseconds, but most sockets hardly change.
 constexpr std::chrono::seconds kSocketInterval{2};
 constexpr std::chrono::seconds kSlowInterval{10};
+/// How often it is checked whether something was installed or removed (ADR 0034).
+constexpr std::chrono::seconds kInstalledInterval{30};
 /// How often all processes are looked at (ADR 0017).
 constexpr std::chrono::milliseconds kProcessInterval{500};
 
@@ -104,6 +107,13 @@ std::expected<Files, std::string> open_files(std::span<const std::filesystem::pa
         }
         files.excluded.insert(*key);
     }
+    // Never file by file, whatever root they are in: they are counted instead (ADR 0034).
+    // shortcut: one that is created later is scanned until the next server connects.
+    for (const auto& folder : sources::software_folders(sources::SystemRoot{})) {
+        if (const auto key = sources::key_of_file('/' + folder.path)) {
+            files.excluded.insert(*key);
+        }
+    }
     return files;
 }
 
@@ -152,7 +162,7 @@ common::UniqueFd accept_server(int listener, uid_t user) {
     }
 }
 
-void observe(int server, Files files, Reports& reports) {
+void observe(int server, Files files, Reports& reports, sources::InstalledSoftware& software) {
     asio::io_context loop{1};
     std::stop_source stopping;
     std::mutex sending;
@@ -214,6 +224,9 @@ void observe(int server, Files files, Reports& reports) {
         threads.push_back(facts(sources::group_facts(), kGroupInterval));
         threads.push_back(facts(sources::slow_facts(), kSlowInterval));
         threads.push_back(facts(sources::network_facts(), kVitalInterval));
+        // On its own, because the first count takes seconds, or longer right after a restart.
+        threads.push_back(thread(
+            [&] { sources::follow_installed(system, software, kInstalledInterval, sink, stop); }));
         threads.push_back(
             thread([&] { sources::follow_sockets(system, kSocketInterval, sink, stop); }));
         threads.push_back(thread([&] { sources::follow_system_bus(kSlowInterval, sink, stop); }));

@@ -22,15 +22,57 @@ void add_list(std::vector<std::string>& list, std::string_view value) {
     }
 }
 
-/// Flatpak's rule: letters, digits, '_', '-' and '.', at most 255.
-bool is_app_name(std::string_view name) {
+/// The text behind a key in a GVariant dictionary: both end with a NUL, zeros fill up to the next
+/// multiple of eight, and the type of the value ("s") follows after one more NUL.
+std::string text_after(std::string_view bytes, std::string_view key) {
+    constexpr std::string_view kNul{"\0", 1};
+    constexpr std::size_t kAlignment = 8;
+    const auto found = bytes.find(std::string{key} + '\0');
+    if (found == std::string_view::npos) {
+        return {};
+    }
+    const auto start = (found + key.size() + kAlignment) / kAlignment * kAlignment;
+    if (start >= bytes.size()) {
+        return {};
+    }
+    std::string_view rest = bytes.substr(start);
+    const auto end = rest.find(kNul);
+    if (end == std::string_view::npos ||
+        !rest.substr(end + 1).starts_with(std::string_view{"\0s", 2})) {
+        return {};
+    }
+    return std::string{rest.substr(0, std::min(end, kMaxEntry))};
+}
+
+} // namespace
+
+bool is_flatpak_name(std::string_view name) {
     constexpr std::size_t kMaxName = 255;
     return !name.empty() && name.size() <= kMaxName && std::ranges::all_of(name, [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-' || c == '.';
     });
 }
 
-} // namespace
+std::string extended_ref(std::string_view metadata) {
+    constexpr std::size_t kMaxRef = 1024;
+    std::string_view section;
+    while (!metadata.empty()) {
+        const auto line = trim(take_until(metadata, "\n"));
+        if (line.starts_with('[')) {
+            section = line;
+        } else if (section == "[ExtensionOf]" && line.starts_with("ref=")) {
+            return std::string{trim(line.substr(4)).substr(0, kMaxRef)};
+        }
+    }
+    return {};
+}
+
+Deployment parse_deployment(std::string_view bytes) {
+    const auto origin = bytes.substr(0, bytes.find('\0'));
+    return {.origin = is_flatpak_name(origin) ? std::string{origin} : std::string{},
+            .name = text_after(bytes, "appdata-name"),
+            .version = text_after(bytes, "appdata-version")};
+}
 
 std::optional<FlatpakInfo> parse_flatpak_info(std::string_view text) {
     if (text.size() > kMaxFlatpakInfo) {
@@ -53,12 +95,16 @@ std::optional<FlatpakInfo> parse_flatpak_info(std::string_view text) {
         if (section == "Application" && key == "name") {
             info.app = value;
         } else if (section == "Application" && key == "runtime") {
-            // runtime/<id>/<arch>/<branch>
-            take_until(value, "/");
+            // runtime/<id>/<arch>/<branch>, and without the first part in `metadata`
+            if (value.starts_with("runtime/")) {
+                take_until(value, "/");
+            }
             const auto id = take_until(value, "/");
             take_until(value, "/");
-            info.runtime = std::string{id.substr(0, kMaxEntry)} + (value.empty() ? "" : " ") +
-                           std::string{value.substr(0, kMaxEntry)};
+            if (!value.empty()) { // otherwise it isn't such a name
+                info.runtime = std::string{id.substr(0, kMaxEntry)} + ' ' +
+                               std::string{value.substr(0, kMaxEntry)};
+            }
         } else if (section == "Context") {
             if (key == "shared") {
                 add_list(info.shared, value);
@@ -77,7 +123,7 @@ std::optional<FlatpakInfo> parse_flatpak_info(std::string_view text) {
             }
         }
     }
-    if (!is_app_name(info.app)) {
+    if (!is_flatpak_name(info.app)) {
         return std::nullopt;
     }
     return info;

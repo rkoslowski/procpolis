@@ -11,6 +11,7 @@ add_library(procpolis_sources
     src/group_facts.cpp
     src/hotplug.cpp
     src/inotify.cpp
+    src/installed.cpp
     src/kernel_facts.cpp
     src/life_book.cpp
     src/lives.cpp

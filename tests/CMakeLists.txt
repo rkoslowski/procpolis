@@ -37,6 +37,7 @@ add_executable(procpolis_unit_tests
     unit/programs_test.cpp
     unit/containers_test.cpp
     unit/flatpak_test.cpp
+    unit/installed_test.cpp
     unit/recorder_test.cpp
     unit/replay_test.cpp
     unit/static_files_test.cpp

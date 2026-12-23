@@ -132,6 +132,7 @@ int run(std::span<const std::string_view> args) {
     }
     const uid_t user = options->user.value_or(::getuid());
     common::log_info("the sensor waits for the server of user {}", user);
+    sources::InstalledSoftware software;
     for (;;) {
         const auto server = sensor::accept_server(listener->get(), user);
         common::log_info("the server is connected");
@@ -140,7 +141,7 @@ int run(std::span<const std::string_view> args) {
             if (options->view_of) {
                 files->mount_table = std::format("/proc/{}/mountinfo", *options->view_of);
             }
-            sensor::observe(server.get(), std::move(*files), reports);
+            sensor::observe(server.get(), std::move(*files), reports, software);
         } else {
             common::log_error("cannot open the files: {}", files.error());
         }

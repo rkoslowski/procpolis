@@ -287,11 +287,40 @@ std::vector<ContainerImage> parse_container_images(std::string_view text) {
         const auto metadata = parse_json(text_of(member(&entry, "metadata")));
         const auto image = text_of(member(metadata ? &*metadata : nullptr, "image-name"));
         const auto layer = text_of(member(&entry, "layer"));
+        const auto image_id = text_of(member(&entry, "image"));
+        const auto names = array_of(member(&entry, "names"));
         if (is_id(id) && !image.empty() && images.size() < kMaxImages) {
-            images.push_back({.id = std::string{id},
-                              .image = std::string{image.substr(0, kMaxName)},
-                              .layer = is_id(layer) ? std::string{layer} : std::string{}});
+            images.push_back(
+                {.id = std::string{id},
+                 .image = std::string{image.substr(0, kMaxName)},
+                 .layer = is_id(layer) ? std::string{layer} : std::string{},
+                 .image_id = is_id(image_id) ? std::string{image_id} : std::string{},
+                 .name = names.empty() ? std::string{}
+                                       : std::string{text_of(&names.front()).substr(0, kMaxName)}});
         }
+    }
+    return images;
+}
+
+std::vector<Image> parse_images(std::string_view text) {
+    constexpr std::size_t kMaxNames = 16;
+    std::vector<Image> images;
+    const auto document = text.size() <= kMaxImageFile ? parse_json_any(text) : std::nullopt;
+    for (const json::value& entry : array_of(document ? &*document : nullptr)) {
+        const auto id = text_of(member(&entry, "id"));
+        const auto layer = text_of(member(&entry, "layer"));
+        if (!is_id(id) || images.size() >= kMaxImages) {
+            continue;
+        }
+        Image image{.id = std::string{id},
+                    .names = {},
+                    .layer = is_id(layer) ? std::string{layer} : std::string{}};
+        for (const json::value& name : array_of(member(&entry, "names"))) {
+            if (const auto word = text_of(&name); !word.empty() && image.names.size() < kMaxNames) {
+                image.names.emplace_back(word.substr(0, kMaxName));
+            }
+        }
+        images.push_back(std::move(image));
     }
     return images;
 }
@@ -312,25 +341,47 @@ std::vector<Layer> parse_layers(std::string_view text) {
     return layers;
 }
 
-LayerChain layers_below(std::span<const Layer> layers, std::string_view top) {
-    constexpr std::size_t kMaxLayersDeep = 512; // images have tens; a loop would never end
+namespace {
+
+/// Images have tens; a loop would never end.
+constexpr std::size_t kMaxLayersDeep = 512;
+
+/// Calls `use` with `top` and each layer below it. A missing parent ends it.
+template <typename Use>
+void each_layer(std::span<const Layer> layers, std::string_view top, Use use) {
     std::map<std::string_view, const Layer*, std::less<>> by_id;
     for (const Layer& layer : layers) {
         by_id.emplace(layer.id, &layer);
     }
-    LayerChain chain;
-    const auto first = by_id.find(top);
-    std::string_view next = first == by_id.end() ? std::string_view{} : first->second->parent;
-    while (!next.empty() && chain.count < kMaxLayersDeep) {
+    std::string_view next = top;
+    for (std::size_t deep = 0; !next.empty() && deep <= kMaxLayersDeep; ++deep) {
         const auto found = by_id.find(next);
         if (found == by_id.end()) {
-            break;
+            return;
         }
-        ++chain.count;
-        chain.size += found->second->size;
+        use(*found->second);
         next = found->second->parent;
+        by_id.erase(found); // so that none comes twice
     }
+}
+
+} // namespace
+
+LayerChain layers_below(std::span<const Layer> layers, std::string_view top) {
+    LayerChain chain;
+    each_layer(layers, top, [&](const Layer& layer) {
+        if (layer.id != top) {
+            ++chain.count;
+            chain.size += layer.size;
+        }
+    });
     return chain;
+}
+
+std::vector<std::string> layer_chain(std::span<const Layer> layers, std::string_view top) {
+    std::vector<std::string> ids;
+    each_layer(layers, top, [&](const Layer& layer) { ids.push_back(layer.id); });
+    return ids;
 }
 
 } // namespace procpolis::sources
