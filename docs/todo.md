@@ -57,7 +57,12 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
     - One van per program with connections. It drives through the gate while data flows and parks when none does.
     - Remove the tents and carts. The devices nearby are in the info panel of their gate.
     - The labels say "Wi-Fi", "Cable" or "VPN" instead of the names of the interfaces.
-    - Remove the toll house. Open: something more special for the firewall.
+    - Remove the toll house. The firewall becomes a painted wall like the East Side Gallery, across the front of the
+      gate: closed segments where it keeps others out, and a gap with a red light for each program that can be reached
+      from outside.
+  - Compounds
+    - Remove the courtyards, the huts with fences, the lamps and the lit windows.
+    - Containers become real shipping containers. Open: the design for them, for Flatpak apps and for sandboxes.
 - [ ] **Discuss the size of the landmarks** compared with the other buildings.
 - [ ] **Discuss the placement of everything**: which quarter stands where, and what stands where inside it.
 - [ ] **Discuss: would it work on other machines?**
