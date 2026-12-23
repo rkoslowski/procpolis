@@ -107,7 +107,9 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| Interrupts, Softirqs | One bell per device; it swings as often as it rings, and softirqs are smaller bells |
+| Interrupts | A bell per device, in rows between the dark slabs of the tower. One that rings hangs askew and shines, from blue to red with how often; a silent one is plain bronze. Calls between processors ring in a frame in front of it, on the left |
+| Softirqs | Smaller bells in the frame on the right |
+| (with step 6) | Bells swing as often as they ring |
 
 ### TV Tower: temperatures and power
 

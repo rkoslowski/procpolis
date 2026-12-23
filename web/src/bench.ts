@@ -123,6 +123,30 @@ function madeUpKernel(calm: boolean): FactStore {
       },
       BigInt(reading) * 1_000_000_000n,
     );
+  const rings = (reading: number) => {
+    const at = BigInt(reading) * 1_000_000_000n;
+    const count = (i: number) => 5 + reading * (i % 3 === 0 ? 0 : 3 ** (i % 11));
+    return [
+      facts(
+        'interrupts',
+        {
+          ...Object.fromEntries(
+            Array.from({ length: 64 }, (_, i) => [
+              String(i),
+              { count: count(i), device: `device ${String(i)}` },
+            ]),
+          ),
+          ...items(12, 'IPI', (i) => ({ count: count(i) })),
+        },
+        at,
+      ),
+      facts(
+        'softirqs',
+        items(10, 'softirq ', (i) => ({ count: count(i) })),
+        at,
+      ),
+    ];
+  };
   const calls = (reading: number) =>
     Object.fromEntries(
       ['files', 'data', 'waiting', 'memory', 'processes', 'signals', 'network', 'rights', 'time']
@@ -236,10 +260,16 @@ function madeUpKernel(calm: boolean): FactStore {
       })),
     }),
     facts('system calls', calls(0), 0n),
+    ...rings(0),
     ...work(0),
     paging(0),
   ]);
-  store.apply([facts('system calls', calls(1), 1_000_000_000n), ...work(1), paging(1)]);
+  store.apply([
+    facts('system calls', calls(1), 1_000_000_000n),
+    ...rings(1),
+    ...work(1),
+    paging(1),
+  ]);
   return store;
 }
 
@@ -294,6 +324,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   power: ['-0.4,0.15,-0.36', '-0.54,0.02,-0.72'],
   tower: ['0.42,0.3,-0.12', '0.57,0.11,-0.72'],
   memory: ['0.22,0.16,-0.33', '0.34,0.05,-0.72'],
+  bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
 if (landmark !== undefined) {

@@ -1,5 +1,6 @@
 import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
+import { MODELS as CARILLON, placeCarillon } from './carillon';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
@@ -28,7 +29,13 @@ export interface Place {
 }
 
 /** The models of all landmarks, with their width, height and depth in meters. */
-export const MODELS = { ...REICHSTAG, ...POWER_STATION, ...GASOMETER, ...TV_TOWER } as const;
+export const MODELS = {
+  ...REICHSTAG,
+  ...POWER_STATION,
+  ...GASOMETER,
+  ...TV_TOWER,
+  ...CARILLON,
+} as const;
 export type LandmarkModel = keyof typeof MODELS;
 
 /** A model that stands somewhere in a quarter with a landmark (ADR 0033). */
@@ -91,6 +98,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Power station': placePowerStation,
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
+  'Bell tower': placeCarillon,
 };
 /** In the far west, because it is empty most of the time. */
 const UNSORTED = plot(-1.2, 0.14, 0.3);
