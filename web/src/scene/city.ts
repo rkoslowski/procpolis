@@ -4,24 +4,29 @@ import { MapControls } from 'three/addons/controls/MapControls.js';
 import { Building, buildingOf } from '../layout/buildings';
 import { BANK, CENTER, groundOf } from '../layout/center';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
-import type { Figure } from '../layout/figures';
-import { METER } from '../layout/landmark';
-import { personSpot } from '../layout/people';
 import type { Road } from '../layout/roads';
 import { boxOf, pickRow, type Box, type CityLayout } from '../layout/treemap';
-import { clearView } from '../layout/viewpoint';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
 import { Daylight } from './daylight';
-import { GLOW_MS, GLOWS, type Glow } from './glows';
+import { Glows, type Glow, type Light } from './glows';
 import { LENS_COLORS } from './heat';
-import { boxMaterial, FAR_WALLS, LIT_LEVEL, LIT_LEVELS, litShare, PAINTED } from './kit/material';
+import {
+  boxMaterial,
+  FAR_WALLS,
+  LIT_LEVEL,
+  LIT_LEVELS,
+  litShare,
+  PAINTED,
+  WARMTH,
+  WARMTHS,
+} from './kit/material';
 import { Labels, type Nameable } from './labels';
 import { Landmarks } from './landmarks';
-import { Figures, type HomeBox } from './figures';
 import { Lawns } from './lawns';
+import { Ring } from './ring';
 import { Roads } from './roads';
 import { Shine } from './shine';
 import { Models } from './models';
@@ -43,15 +48,10 @@ const SKYLINE = 200;
 const RIVER_REACHES = 5;
 /** From this far away, the center has one name instead of one for each landmark. */
 const ONE_NAME_FROM = 1500;
-/** How far the camera stays away from a figure, compared with how tall it is. */
-const FIGURE_VIEW = 11;
 /** With more changed rows than this, one upload of the whole buffer beats many small ones. */
 const MAX_UPDATE_RANGES = 2000;
 
-/**
- * Something to point at: a store row (a file or directory), the id of a place in a quarter, or a process
- * (personSpot).
- */
+/** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
 export type Spot = number | string;
 
 function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -92,11 +92,10 @@ export class City {
   private readonly material = boxMaterial();
   private readonly models = new Models();
   private readonly shine = new Shine();
-  private readonly figures = new Figures();
+  private readonly glows = new Glows(this.openBox);
+  private readonly ring = new Ring();
   private readonly roads = new Roads();
   private readonly roadStart = new THREE.Vector3();
-  /** The process that is selected, if it is one. */
-  private person: number | null = null;
   private readonly lawns = new Lawns(this.openBox, this.material);
   private readonly daylight: Daylight;
   /** Which building each row has. */
@@ -114,10 +113,8 @@ export class City {
   private layout: CityLayout | null = null;
   private store: FsStore | null = null;
   private readonly color = new THREE.Color();
-  /** When each lit building goes back to normal, soonest first. */
-  private readonly glows = new Map<number, { readonly until: number; readonly glow: Glow }>();
-  /** How many windows are lit, as a level from 1, of the buildings whose program is running. */
-  private lights: ReadonlyMap<number, number> = new Map();
+  /** The light in the windows of the buildings whose program is running. */
+  private lights: ReadonlyMap<number, Light> = new Map();
   /** Attributes that the next frame uploads completely. */
   private readonly uploadAll = new Set<THREE.InstancedBufferAttribute>();
   private side = 0;
@@ -125,6 +122,7 @@ export class City {
   private flight: Flight | null = null;
   private lens: LensView | null = null;
   private selected: Spot | null = null;
+  private isHome = false;
   /** The edges of the selected box, and a beam above it that can be seen from far away. */
   private readonly outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(this.unitBox),
@@ -161,7 +159,8 @@ export class City {
       this.models.group,
       this.lawns.group,
       this.shine.group,
-      this.figures.group,
+      this.glows.group,
+      this.ring.mesh,
       this.roads.group,
     );
     this.daylight.resize(this.extent);
@@ -234,33 +233,32 @@ export class City {
     this.uploadColors(mesh, drawn);
   }
 
-  /** Lights windows where somebody is: `people` says how many processes run the program of a row. */
-  showPeople(people: ReadonlyMap<number, number>): void {
+  /** Lights windows where somebody is: how many processes run the program of a row, and how many processors they use. */
+  showPeople(people: ReadonlyMap<number, { readonly count: number; readonly load: number }>): void {
     const before = this.lights;
-    // One more window for twice as many. All are lit from 64 on.
     this.lights = new Map(
-      [...people].map(([row, count]) => [
+      [...people].map(([row, { count, load }]) => [
         row,
-        Math.min(LIT_LEVELS - 1, 1 + Math.round(Math.log2(Math.max(1, count)))),
+        {
+          // One more window for twice as many. All are lit from 64 on.
+          level: Math.min(LIT_LEVELS - 1, 1 + Math.round(Math.log2(Math.max(1, count)))),
+          // The warmest from one busy processor on; below a fiftieth of one, nobody works.
+          warmth: Math.round(
+            THREE.MathUtils.clamp(WARMTHS - 1 + 1.5 * Math.log10(load + 1e-9), 0, WARMTHS - 1),
+          ),
+        },
       ]),
     );
     const rows = new Set([...before.keys(), ...this.lights.keys()]);
-    const changed = [...rows].filter((row) => before.get(row) !== this.lights.get(row));
+    const changed = [...rows].filter((row) => {
+      const [a, b] = [before.get(row), this.lights.get(row)];
+      return a?.level !== b?.level || a?.warmth !== b?.warmth;
+    });
     this.recolor(changed);
     if (changed.length > 0 && this.layout !== null) {
       this.shine.show(this.layout, this.lights);
     }
   }
-
-  /** Shows every process as a figure around its home, if the camera is close enough. */
-  showFigures(figures: readonly Figure[]): void {
-    this.figures.update(figures);
-  }
-
-  private readonly homeBox: HomeBox = (home) => {
-    const box = this.boxOf(home);
-    return box && { box, meter: METER };
-  };
 
   /** Shows the roads from what is selected. */
   showRoads(roads: readonly Road[]): void {
@@ -268,10 +266,9 @@ export class City {
     this.roads.show(roads, from, (to) => this.boxOf(to));
   }
 
-  /** Where the roads begin: at the figure that is selected, or on the roof. */
+  /** Where the roads begin: on the roof. */
   private startOfRoads(): THREE.Vector3 | null {
-    const figure = this.person === null ? null : this.figures.boxOf(this.person, this.homeBox);
-    const box = figure ?? (this.selected === null ? null : this.boxOf(this.selected));
+    const box = this.selected === null ? null : this.boxOf(this.selected);
     return (
       box && this.roadStart.set(box.x + box.width / 2, box.base + box.height, box.z + box.depth / 2)
     );
@@ -289,15 +286,17 @@ export class City {
   }
 
   /** Lights up a building of the quarters to which something just happened. */
-  highlightPlace(id: string, now: number, glow: Glow): void {
-    this.landmarks.highlight(id, now, glow);
+  highlightPlace(id: string, glow: Glow): void {
+    const box = this.boxOf(id);
+    if (box !== null) {
+      this.glows.light(id, box, glow);
+    }
   }
 
-  /** Marks something, or nothing, and the figure of a process that lives there. */
-  select(spot: Spot | null, process: number | null = null): void {
+  /** Marks something, or nothing. With a ring if it is the home of a process that is selected. */
+  select(spot: Spot | null, isHome = false): void {
     this.selected = spot;
-    this.person = process;
-    this.figures.mark(process);
+    this.isHome = isHome;
     this.placeMarker();
   }
 
@@ -324,30 +323,6 @@ export class City {
     }
     // A building is shown with its neighborhood. Those in the quarters are taller than wide.
     return typeof spot === 'string' ? size * 5 + height * 2.5 : size * 15 + height * 2;
-  }
-
-  /** Moves the camera to the figure of a process, to a side from which it can be seen. */
-  flyToFigure(process: number): boolean {
-    const box = this.figures.boxOf(process, this.homeBox);
-    if (box === null) {
-      return false;
-    }
-    const at = new THREE.Vector3(
-      box.x + box.width / 2,
-      box.base + box.height / 2,
-      box.z + box.depth / 2,
-    );
-    const distance = box.height * FIGURE_VIEW;
-    const { x, y, z } = clearView(
-      at,
-      this.camera.position.clone().sub(this.controls.target),
-      distance,
-      (ray, before) =>
-        (this.layout !== null && (pickRow(this.layout, ray)?.distance ?? Infinity) < before) ||
-        (this.landmarks.pick(ray)?.distance ?? Infinity) < before,
-    );
-    this.flyFrom(at, at.clone().addScaledVector(new THREE.Vector3(x, y, z), distance));
-    return true;
   }
 
   /** Moves the camera to something. It keeps its direction of view. */
@@ -417,8 +392,9 @@ export class City {
   private placeMarker(): void {
     const { selected } = this;
     const box = selected === null ? null : this.boxOf(selected);
-    this.outline.visible = box !== null;
+    this.outline.visible = box !== null && !this.isHome;
     this.beam.visible = box !== null;
+    this.ring.show(this.isHome ? box : null);
     if (box === null) {
       return;
     }
@@ -460,17 +436,17 @@ export class City {
   }
 
   /** Lights up buildings to which something just happened. */
-  highlight(rows: readonly number[], now: number, glow: Glow = 'changed'): void {
-    if (this.mesh === null) {
-      return;
-    }
+  highlight(rows: readonly number[], glow: Glow): void {
     for (const row of rows) {
-      // Deleting first moves the row to the end, so the map stays ordered by time.
-      this.glows.delete(row);
-      this.glows.set(row, { until: now + GLOW_MS, glow });
-      this.writeColor(this.mesh, row);
+      const box = this.boxOf(row);
+      if (box !== null) {
+        this.glows.light(
+          String(row),
+          { ...box, height: box.height * this.models.eaves(row) },
+          glow,
+        );
+      }
     }
-    this.uploadColors(this.mesh, rows);
   }
 
   /** Allocates the instances anew, with room for a quarter more, and writes all of them. */
@@ -484,7 +460,7 @@ export class City {
     const capacity = Math.ceil(rowCount * 1.25);
     // A copy, because the attribute `look` belongs to this mesh alone.
     const box = this.openBox.clone();
-    box.setAttribute('look', new THREE.InstancedBufferAttribute(new Uint8Array(capacity), 1));
+    box.setAttribute('look', new THREE.InstancedBufferAttribute(new Uint16Array(capacity), 1));
     const mesh = new THREE.InstancedMesh(box, this.material, capacity);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -527,12 +503,8 @@ export class City {
     matrices[m + 15] = 1;
   }
 
-  /** The color that a glow or a lens puts over a row, or null if it has its own colors. */
+  /** The color that a lens puts over a row, or null if it has its own colors. */
   private readonly paintOf = (row: number): THREE.Color | null => {
-    const lit = this.glows.get(row);
-    if (lit !== undefined) {
-      return GLOWS[lit.glow];
-    }
     if (this.lens === null) {
       return null;
     }
@@ -543,8 +515,11 @@ export class City {
     return this.buildings[row] === Building.Folder ? null : LENS_OTHER;
   };
 
-  /** The share of lit windows of a row. */
-  private readonly litOf = (row: number): number => litShare(this.lights.get(row) ?? 0);
+  /** The light in the windows of a row, as the material wants it: the share of lit ones, plus how warm it is. */
+  private readonly litOf = (row: number): number => {
+    const { level, warmth } = this.lights.get(row) ?? { level: 0, warmth: 0 };
+    return warmth + litShare(level);
+  };
 
   private writeColor(mesh: THREE.InstancedMesh, row: number): void {
     const building = this.buildings[row] ?? Building.Unknown;
@@ -560,7 +535,8 @@ export class City {
       this.color.toArray(mesh.instanceColor.array, row * 3);
     }
     const look = building + (paint === null ? 0 : PAINTED);
-    mesh.geometry.getAttribute('look').setX(row, look + LIT_LEVEL * (this.lights.get(row) ?? 0));
+    const { level, warmth } = this.lights.get(row) ?? { level: 0, warmth: 0 };
+    mesh.geometry.getAttribute('look').setX(row, look + LIT_LEVEL * level + WARMTH * warmth);
   }
 
   private uploadColors(mesh: THREE.InstancedMesh, rows: readonly number[]): void {
@@ -625,23 +601,6 @@ export class City {
     }
   }
 
-  private fadeGlow(now: number): void {
-    const done: number[] = [];
-    for (const [row, { until }] of this.glows) {
-      if (until > now) {
-        break;
-      }
-      this.glows.delete(row);
-      done.push(row);
-    }
-    if (this.mesh !== null && done.length > 0) {
-      for (const row of done) {
-        this.writeColor(this.mesh, row);
-      }
-      this.uploadColors(this.mesh, done);
-    }
-  }
-
   /** What is under a screen point, or null. */
   pick(clientX: number, clientY: number): Spot | null {
     if (this.layout === null) {
@@ -657,10 +616,6 @@ export class City {
     const file = pickRow(this.layout, ray);
     const place = this.landmarks.pick(ray);
     const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
-    const figure = this.figures.pick(ray);
-    if (figure !== null && figure.distance < nearest) {
-      return personSpot(figure.id);
-    }
     return place?.distance === nearest ? place.id : (file?.row ?? null);
   }
 
@@ -668,14 +623,13 @@ export class City {
   start(beforeFrame: (now: number) => void): void {
     this.renderer.setAnimationLoop((now) => {
       beforeFrame(now);
-      this.fadeGlow(now);
+      this.glows.animate(now);
       this.landmarks.animate(now);
       this.fly(now);
       this.controls.update();
       this.fitRange();
       this.camera.updateMatrixWorld();
       this.chooseModels(now);
-      this.figures.animate(now, this.camera, this.canvas.clientHeight, this.homeBox);
       this.roads.animate(now, this.startOfRoads(), this.camera, this.canvas.clientHeight);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);

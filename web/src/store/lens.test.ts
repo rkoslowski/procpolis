@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AclTag } from '../protocol/generated/procpolis/proto/acl-tag.js';
 import { FsStore } from './fs-store';
-import { isSparse, LENSES, LensView, MOUNT_LENSES, NONE } from './lens';
+import { isSparse, LENSES, LensView, MOUNT_LENSES, NONE, recentLens } from './lens';
 import type { Mount } from './mounts';
 import { columns, dir, file, mount, type Item } from './testing';
 
@@ -30,12 +30,12 @@ function classify(label: string, ...items: Item[]): (string | undefined)[] {
 }
 
 describe('lenses', () => {
-  it('sorts every kind of extra right into one lens, the most dangerous first', () => {
+  it('sorts every kind of extra right into three groups, the most dangerous first', () => {
     const granted = { permitted: 1n, inheritable: 0n, effective: true, rootUid: 0 };
     const entry = { tag: AclTag.User, permissions: 4, id: 1000 };
     expect(
       classify(
-        'More rights, or anyone may change it',
+        'Security',
         { ...file(1, 0), mode: 0o104777 }, // setuid wins over writable
         { ...file(2, 0), mode: 0o102755 },
         { ...file(3, 0), capabilities: granted },
@@ -50,38 +50,37 @@ describe('lenses', () => {
         file(12, 0),
       ),
     ).toEqual([
-      'runs as its owner (setuid)',
-      'runs as its group (setgid)',
-      'program with capabilities',
+      'runs with extra rights',
+      'runs with extra rights',
+      'runs with extra rights',
       'anyone may change it',
       undefined,
       'anyone may change it',
-      'anyone may add, only owners delete (sticky)',
-      'extra rights for some (ACL)',
-      'extra rights for some (ACL)',
-      'folder hands its group down (setgid)',
+      'anyone may change it',
+      'extra rights for some users',
+      'extra rights for some users',
+      'extra rights for some users',
       undefined,
       undefined,
     ]);
   });
 
-  it('finds labels that matter for SELinux', () => {
-    expect(
-      classify(
-        'SELinux file labels',
-        { ...file(1, 0), label: 'system_u:object_r:default_t:s0' },
-        { ...file(2, 0), label: 'system_u:object_r:sshd_exec_t:s0' },
-        { ...file(3, 0), label: 'system_u:object_r:container_file_t:s0:c1,c2' },
-        { ...file(4, 0), label: 'system_u:object_r:bin_t:s0' },
-        file(5, 0),
-      ),
-    ).toEqual([
-      'no rule in the policy',
-      'starts a confined program',
-      'container content',
-      undefined,
-      undefined,
-    ]);
+  it('sorts files by when they were changed, and again when time has passed', () => {
+    const store = storeWith(file(1, 0), file(2, 0), file(3, 0), file(4, 0), file(5, 0), dir(6, 0));
+    const now = 1e9;
+    [now, now - 7000, now - 2e5, now - 1e6, now + 50, now].forEach((mtime, i) => {
+      store.mtimes[i + 1] = mtime;
+    });
+    let later = 0;
+    const view = new LensView(
+      recentLens(() => (now + later) * 1000),
+      store,
+    );
+    const rows = [1, 2, 3, 4, 5, 6];
+    expect(rows.map((row) => view.category(row))).toEqual([0, 1, 2, NONE, 0, NONE]);
+    later = 80_000;
+    expect(view.update(rows)).toEqual([1, 2, 5]);
+    expect(rows.map((row) => view.category(row))).toEqual([1, 2, 2, NONE, 1, NONE]);
   });
 
   it('calls only regular files sparse, for the inspector', () => {
@@ -106,7 +105,7 @@ describe('lenses', () => {
 
 describe('LensView', () => {
   it('stays the same as a new one while the store changes', () => {
-    const lens = lensNamed('More rights, or anyone may change it');
+    const lens = lensNamed('Security');
     const store = storeWith(dir(1, 0), { ...file(2, 1), mode: 0o104755 }, file(3, 1));
     store.takeTouched();
     const view = new LensView(lens, store);
@@ -117,7 +116,7 @@ describe('LensView', () => {
         expect(view.category(row)).toBe(fresh.category(row));
       }
     };
-    expect(view.counts).toEqual([1, 0, 0, 0, 0, 0, 0]);
+    expect(view.counts).toEqual([1, 0, 0]);
     expect(view.matches(0, 10)).toEqual([2]);
 
     store.applyCreates(columns([{ ...file(3, 1), mode: 0o104755 }, file(2, 1)]));
@@ -126,11 +125,11 @@ describe('LensView', () => {
     store.applyDeletes(Uint32Array.of(3));
     view.update(store.takeTouched());
     check();
-    expect(view.counts).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(view.counts).toEqual([0, 0, 0]);
 
     // More rows than before.
     store.applyCreates(
-      columns(Array.from({ length: 2000 }, (_, i) => ({ ...file(i + 10, 1), mode: 0o102755 }))),
+      columns(Array.from({ length: 2000 }, (_, i) => ({ ...file(i + 10, 1), mode: 0o100666 }))),
     );
     view.update(store.takeTouched());
     check();

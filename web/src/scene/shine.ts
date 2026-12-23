@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
 import type { CityLayout } from '../layout/treemap';
-import { DAY, LAMPLIGHT, litShare } from './kit/material';
+import type { Light } from './glows';
+import { DAY, lamplight, litShare } from './kit/material';
 
 /** Above the slab of the folder and its lawns, or they would flicker. */
 const RAISED = 0.09;
@@ -52,8 +53,8 @@ diffuseColor.a *= fade * fade * (1.0 - day);
     };
   }
 
-  /** `lights` is the level of light of each row that has any. */
-  show(layout: CityLayout, lights: ReadonlyMap<number, number>): void {
+  /** `lights` has each row that has any. */
+  show(layout: CityLayout, lights: ReadonlyMap<number, Light>): void {
     const rows = [...lights].filter(([row]) => (layout.width[row] ?? 0) > 0);
     if (this.mesh === null || rows.length > this.mesh.instanceMatrix.count) {
       if (this.mesh !== null) {
@@ -71,7 +72,7 @@ diffuseColor.a *= fade * fade * (1.0 - day);
     const { mesh } = this;
     const matrix = new THREE.Matrix4();
     const color = new THREE.Color();
-    rows.forEach(([row, level], i) => {
+    rows.forEach(([row, { level, warmth }], i) => {
       const width = layout.width[row] ?? 0;
       const depth = layout.depth[row] ?? 0;
       const more = 2 * REACH * Math.max(width, depth);
@@ -82,7 +83,7 @@ diffuseColor.a *= fade * fade * (1.0 - day);
         (layout.z[row] ?? 0) + depth / 2,
       );
       mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, color.setRGB(...LAMPLIGHT).multiplyScalar(0.5 + litShare(level)));
+      mesh.setColorAt(i, color.setRGB(...lamplight(warmth)).multiplyScalar(0.5 + litShare(level)));
     });
     mesh.count = rows.length;
     mesh.instanceMatrix.needsUpdate = true;

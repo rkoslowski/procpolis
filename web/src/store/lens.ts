@@ -1,10 +1,9 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { GROUND, type FsStore } from './fs-store';
-import { fileType, FileType, SETGID, SETUID, STICKY, WRITE_BY_OTHERS } from './mode';
+import { fileType, FileType, SETGID, SETUID, WRITE_BY_OTHERS } from './mode';
 import { mountAt, type Mount } from './mounts';
 import type { ProcessStore } from './processes';
 import { CONTENT_CATEGORIES, contentCategory } from './content';
-import { LABEL_CATEGORIES, labelCategory } from './xattrs';
 
 // A lens colors the city by one property. It sorts every entity into one of a few categories, or
 // into none. Everything else (colors, counts, the list of matches) works the same for all lenses,
@@ -31,56 +30,48 @@ export function isSparse(store: FsStore, row: number): boolean {
   return regular && (store.allocated[row] ?? 0) < (store.sizes[row] ?? 0);
 }
 
-/** More rights than owner, group and others say, from the most to the least dangerous. */
-export const RIGHTS_CATEGORIES = [
-  'runs as its owner (setuid)',
-  'runs as its group (setgid)',
-  'program with capabilities',
+/** More rights than owner, group and others say. The inspector says which. */
+const RIGHTS_CATEGORIES = [
+  'runs with extra rights',
   'anyone may change it',
-  'anyone may add, only owners delete (sticky)',
-  'extra rights for some (ACL)',
-  'folder hands its group down (setgid)',
+  'extra rights for some users',
 ] as const;
 
-/** The first category of RIGHTS_CATEGORIES that `row` has, or NONE. */
-export function rightsCategory(store: FsStore, row: number): number {
+function rightsCategory(store: FsStore, row: number): number {
   const mode = store.modes[row] ?? 0;
   const folder = isDir(store, row);
-  if (!folder && mode & SETUID) {
+  if ((!folder && mode & (SETUID | SETGID)) || store.capabilities.has(row)) {
     return 0;
-  }
-  if (!folder && mode & SETGID) {
-    return 1;
-  }
-  if (store.capabilities.has(row)) {
-    return 2;
   }
   // A symlink always has mode 777; what counts is the mode of its target.
   if (mode & WRITE_BY_OTHERS && fileType(mode) !== FileType.Symlink) {
-    return folder && mode & STICKY ? 4 : 3;
+    return 1;
   }
-  if (store.acls.has(row)) {
-    return 5;
-  }
-  return folder && mode & SETGID ? 6 : NONE;
+  return store.acls.has(row) || (folder && mode & SETGID) ? 2 : NONE;
 }
 
+const HOUR = 3600;
+const RECENT: readonly (readonly [label: string, seconds: number])[] = [
+  ['in the last hour', HOUR],
+  ['in the last day', 24 * HOUR],
+  ['in the last week', 7 * 24 * HOUR],
+];
+
+/** When files were changed. It gets older by itself, so it has to be applied again from time to time. */
+export const recentLens = (now: () => number): Lens => ({
+  label: 'Recently changed',
+  categories: RECENT.map(([label]) => label),
+  // A folder changes with everything in it, and would cover its files with its color.
+  classify: (store, row) =>
+    isDir(store, row)
+      ? NONE
+      : RECENT.findIndex(([, seconds]) => now() / 1000 - (store.mtimes[row] ?? 0) < seconds),
+});
+
 export const LENSES: readonly Lens[] = [
-  {
-    label: 'More rights, or anyone may change it',
-    categories: RIGHTS_CATEGORIES,
-    classify: rightsCategory,
-  },
-  {
-    label: 'What a file is',
-    categories: CONTENT_CATEGORIES,
-    classify: contentCategory,
-  },
-  {
-    label: 'SELinux file labels',
-    categories: LABEL_CATEGORIES,
-    classify: (store, row) => labelCategory(store.labelOf(row)),
-  },
+  { label: 'Kind of file', categories: CONTENT_CATEGORIES, classify: contentCategory },
+  recentLens(Date.now),
+  { label: 'Security', categories: RIGHTS_CATEGORIES, classify: rightsCategory },
 ];
 
 /** The files that processes run at the moment, and those whose code they have loaded. */

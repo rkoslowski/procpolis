@@ -49,12 +49,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | --- | --- | --- | --- | --- |
 | Directory tree | M1 | Place | yes | The districts |
 | File metadata | M1 | Look | yes | Size is the height; the rest in the inspector |
-| File types | M1 | Look | yes | A lens; a shape per type with M6 |
+| File types | M1 | Look | yes | A view, and a shape per type (M6) |
 | Content type | R1 | Look | yes | The lens "What a file is": program, library, script or source, text, pictures, archive, link. Read from the first 4 KiB only for files with an execute bit or a `.so` name (ELF, `#!` and its interpreter); every other file by its name, since reading 160,000 files in `/usr` took 18 s with a cold cache (decided 2026-12-20) |
 | ELF hardening | R1 | Detail | yes | Inspector of programs and libraries, no lens (nearly all pass on Fedora): PIE, NX stack, RELRO (partial or full), stack canary, FORTIFY, and what is missing. From the program headers in the first 4 KiB, the dynamic section and the names it imports, like checksec; a library that defines `__*_chk` itself (libc) counts as fortified. Linked libraries with Shared libraries |
 | Hard links | M1 | Detail | yes | Identity is the inode; the link count in the inspector. No lens, no extra buildings (ADR 0028) |
 | Symlinks | M1 ride | Detail | yes | Target and broken-link flag in the inspector, as of the last look at the link; no lens (ADR 0028) |
-| setuid / setgid / sticky | M1 | Look | yes | One lens "more rights, or anyone may change it", with world-writable, file capabilities and ACLs |
+| setuid / setgid / sticky | M1 | Look | yes | The view "Security", in three groups, with world-writable, file capabilities and ACLs |
 | World-writable files and dirs | M1 | Look | yes | In the lens of setuid / setgid / sticky |
 | File capabilities | M1 ride | Look | yes | In the lens of setuid / setgid / sticky; executables only, without the x bit they have no effect |
 | ACLs | T1 | Detail | yes | Inspector in words, and part of the rights lens; ADR 0026 |
@@ -69,7 +69,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
-| Live file I/O | R6 | Look | yes | Look: a file glows while a process reads or writes it, and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
+| Live file I/O | R6 | Look | yes | Look: a file glows white while a process writes to it (reading only in the inspector since 2026-12-23), and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
 | File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
 | Swap | M2 ride | Place | yes | Gasometer |
 | Volatile dirs | M1 ride | Look | yes | tmpfs, in the lens "Filesystem"; the lens "In memory only" is gone (ADR 0028) |
@@ -79,12 +79,12 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Process list | M3 | Place | yes | Listed at the building of its program, or at a block; compared with `ps`. Figures until 2026-12-17 (ADR 0023), and again since M6, step 6, once the camera is close |
+| Process list | M3 | Place | yes | Listed at the building of its program, or at a block; compared with `ps`. Lit windows say how many run and how hard they work; no figures (decided 2026-12-23) |
 | Process tree | M3 | Detail | yes | Parent and children in the inspector; a click goes there |
 | Threads | M3 | Detail | yes | How many, and their names. The load of single threads is left out: it would cost more than all else about processes |
 | Command line, cwd, root | M3 | Detail | yes | Command lines are redacted in public recordings |
 | Environment | Out |  |  | Privacy; already excluded in the inventory |
-| State | M3 | Look | yes | Grouping in the list of inhabitants; a color of the figures with M6 |
+| State | M3 | Detail | yes | Grouping in the list of inhabitants, and the inspector; no figures (decided 2026-12-23) |
 | Zombies and orphans | M3 ride | Look | yes | A color of their own. Orphans are those whose session has lost its first process |
 | Sessions, process groups, TTY | M3 ride | Detail | yes | Session and terminal in the inspector; the terminal buildings of the town hall are gone (ADR 0028). The process group is sent but not shown |
 | Credentials | M3 ride | Detail | yes | Inspector: user, groups, and who started it if that differs |
@@ -99,7 +99,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | ptrace relations | M3 ride | Detail | yes | Inspector, with a link to the debugger; part of the safety check |
 | seccomp and NoNewPrivs | M3 ride | Detail | yes | Inspector and safety check |
 | Lifecycle events live | M4 | Look | yes | eBPF: the building of the program lights up, and the registry in the town hall counts them. Copies that never start a program (fork without exec) are only listed if they live long enough. Needs `just sensor-up` |
-| Exit codes and crashes | M4 | Look | yes | Green, or red for an error code or a signal; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
+| Exit codes and crashes | M4 | Look | yes | Red for an error code or a signal; a good end doesn't show since 2026-12-23; code, signal and duration of the last run in the inspector. Not in the list of inhabitants: a process is gone by then. Core dumps in R3 |
 | Signals | R6 | Detail | yes | Detail: the last five signals a process got from others or the kernel, and from whom (eBPF, `signal_generate`, ADR 0032). No masks, no SIGCHLD, nothing a process sends to itself |
 | Syscalls live | M4 | Place | yes | Calls per second of the whole system, only with `just sensor-up syscalls`; per process as a detail in R6 |
 | Delay accounting | R5 | Detail | yes | With Run queue per CPU: the share of the time that the first thread was ready but had to wait for a processor (`/proc/PID/schedstat`); no taskstats, no root |
@@ -128,7 +128,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Page faults live | R5 | Detail | yes | Minor and major faults per process and second, from `/proc/PID/stat`, instead of eBPF |
 | zram and swap | M2 ride | Place | yes | Gasometer: stored, compressed, and the memory it takes |
 | Memory pressure | M2 ride | Look | yes | Power station, the control room |
-| OOM kills | R6 | Look | yes | Look: the building of the ended program glows purple, and it gets a building among the crashes; its inspector says when (eBPF, `mark_victim`, ADR 0032). Systemd-oomd's reasons are in the journal (R3) |
+| OOM kills | R6 | Look | yes | Look: the building of the ended program glows red, and it gets a building among the crashes; its inspector says when (eBPF, `mark_victim`, ADR 0032). Systemd-oomd's reasons are in the journal (R3) |
 | Kernel memory | M2 ride | Place | yes | Gasometer, the lowest ring |
 
 ## systemd, services and boot (done 15, open 0, out 3)
@@ -198,7 +198,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Process capabilities | M3 ride | Detail | yes | All five sets in the inspector; the safety check judges them |
 | SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
-| SELinux file labels | T1 | Look | yes | Every file in the inspector; the lens shows files without a rule, entry points of confined programs, container content |
+| SELinux file labels | T1 | Detail | yes | Every file in the inspector. The lens went on 2026-12-23: few could read it |
 | SELinux denials live | T1 | Place | yes | Reichstag, one barrier per broken rule, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
 | Active LSMs | M2 ride | Look | yes | Reichstag, the entrance checks, in the order in which they are asked |
@@ -355,7 +355,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 3 | A building for every kind of file | Done |
 | 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Software |
-| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows, a figure per process up close, roads from what is selected, moving landmarks (turbines, steam, fans, bells, pumps, trains) |
+| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, bells, pumps, trains) |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

@@ -14,11 +14,15 @@ it('has more lights for more traffic, and none without', () => {
   expect(some[3]).toBeLessThan(4);
 });
 
-it('leaves a lane dark in which nothing flows', () => {
+it('has no lights in a direction in which nothing flows', () => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
   const roads = new Roads();
   const box = { x: 0, z: 0, width: 1, depth: 1, base: 0, height: 1 };
-  roads.show([{ kind: 'network', to: 1, count: 1, sent: 1000, received: 0 }], box, () => box);
+  roads.show(
+    [{ kind: 'network', to: 1, count: 1, pipes: 0, sent: 1000, received: 0 }],
+    box,
+    () => box,
+  );
   roads.animate(50, null, new THREE.PerspectiveCamera(), 900);
   const mesh = roads.group.children[0] as THREE.Mesh;
   const lights = mesh.geometry.getAttribute('lights');

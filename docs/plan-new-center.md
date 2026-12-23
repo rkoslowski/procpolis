@@ -72,13 +72,13 @@ Everything else depends on these steps, so they come first. After them, the old 
 
 Before the landmarks, because each of them uses it.
 
-### Step 5: light instead of people
+### ✓ Step 5: light instead of people
 
 - Remove the figures (`layout/figures.ts`, `scene/figures.ts`, their tests).
 - More processes light more windows, as today. New: the harder they work, the warmer the light, from soft yellow to bright orange.
 - A selected process has a white ring around its building.
 
-### Step 6: roads, glow and views
+### ✓ Step 6: roads, glow and views
 
 - **Roads:** two colors, one line each, lights in the direction of the data, faint when silent. None to libraries. One network road
   per program. It leads to the connections at the City gates until the vans are there (step 11).

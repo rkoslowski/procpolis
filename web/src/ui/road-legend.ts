@@ -4,9 +4,7 @@ import { formatCount, formatSize } from './format';
 
 const NAMES: Readonly<Record<RoadKind, string>> = {
   network: 'Network',
-  pipe: 'Pipes',
-  socket: 'Local connections',
-  library: 'Shared libraries',
+  program: 'Other programs here',
 };
 
 export interface RoadLine {
@@ -28,8 +26,18 @@ export function describeRoads(roads: readonly Road[]): RoadLine[] {
       parts.push(
         `${formatSize(sum(({ sent }) => sent))} out, ${formatSize(sum(({ received }) => received))} in per second`,
       );
-    } else if (count > own.length) {
-      parts.push(own.length === 1 ? 'to 1 place' : `to ${formatCount(own.length)} places`);
+    } else {
+      const pipes = sum((road) => road.pipes);
+      if (count > own.length) {
+        parts.push(own.length === 1 ? 'to 1 place' : `to ${formatCount(own.length)} places`);
+      }
+      parts.push(
+        pipes === 0
+          ? 'over local sockets'
+          : pipes === count
+            ? 'over pipes'
+            : `${formatCount(pipes)} over pipes, the others over local sockets`,
+      );
     }
     if (own.length > MAX_ROADS) {
       parts.push(`${String(MAX_ROADS)} drawn`);

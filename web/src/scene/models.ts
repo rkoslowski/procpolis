@@ -28,9 +28,23 @@ interface Candidate extends Box {
   readonly size: number;
 }
 
+/** How high the edge of the roof is, compared with the whole building: the highest point at a corner. */
+function eavesOf(geometry: THREE.BufferGeometry): number {
+  const at = geometry.getAttribute('position');
+  const isOutside = (share: number): boolean => Math.abs(share - 0.5) > 0.36;
+  let eaves = 0;
+  for (let i = 0; i < at.count; i++) {
+    if (isOutside(at.getX(i)) && isOutside(at.getZ(i))) {
+      eaves = Math.max(eaves, at.getY(i));
+    }
+  }
+  return eaves > 0 ? Math.min(1, eaves) : 1;
+}
+
 /** One model at one level of detail, drawn many times. */
 interface Batch {
   readonly built: Built;
+  readonly eaves: number;
   mesh: THREE.InstancedMesh;
   shown: readonly Candidate[];
 }
@@ -45,7 +59,8 @@ export class Models {
   readonly group = new THREE.Group();
   private readonly material = houseMaterial();
   private readonly batches = new Map<string, Batch>();
-  private shown: ReadonlySet<number> = new Set();
+  /** The rows that have a model now, with the height of the edge of its roof. */
+  private shown: ReadonlyMap<number, number> = new Map();
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
   private readonly box = new THREE.Box3();
@@ -55,6 +70,11 @@ export class Models {
 
   has(row: number): boolean {
     return this.shown.has(row);
+  }
+
+  /** The height of the edge of the roof, compared with the whole building. A box has it at the top. */
+  eaves(row: number): number {
+    return this.shown.get(row) ?? 1;
   }
 
   /**
@@ -73,7 +93,7 @@ export class Models {
     const chosen = new Map<Batch, Candidate[]>();
     let simpleLeft = SIMPLE_BUDGET;
     let detailedLeft = DETAILED_BUDGET;
-    const now = new Set<number>();
+    const now = new Map<number, number>();
     for (const candidate of candidates) {
       const { row, model, size } = candidate;
       const simple = this.batch(model, false);
@@ -88,7 +108,7 @@ export class Models {
         break;
       }
       if (row !== null) {
-        now.add(row);
+        now.set(row, batch.eaves);
       }
       const others = chosen.get(batch);
       if (others === undefined) {
@@ -103,9 +123,9 @@ export class Models {
     this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
     const before = this.shown;
     this.shown = now;
-    return [...before]
+    return [...before.keys()]
       .filter((row) => !now.has(row))
-      .concat([...now].filter((row) => !before.has(row)));
+      .concat([...now.keys()].filter((row) => !before.has(row)));
   }
 
   /** Colors the models again after a lens, a glow or the light in their windows changed. */
@@ -225,7 +245,12 @@ export class Models {
     let batch = this.batches.get(key);
     if (batch === undefined) {
       const built = build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
-      batch = { built, mesh: this.mesh(built.geometry, FIRST_CAPACITY), shown: [] };
+      batch = {
+        built,
+        eaves: eavesOf(built.geometry),
+        mesh: this.mesh(built.geometry, FIRST_CAPACITY),
+        shown: [],
+      };
       this.batches.set(key, batch);
     }
     return batch;

@@ -25,6 +25,8 @@ import { inspectRights } from './rights';
 // Processes in words. Everything returned here is safe to display.
 
 const MAX_COMMAND = 1000;
+/** A desktop program can load hundreds. */
+const MAX_LIBRARIES = 100;
 /** A browser has a hundred pieces of shared memory, and as many locks and pipes. */
 const MAX_SHARED = 8;
 /** The kernel cuts off the names of programs here, but not those of its own threads. */
@@ -180,6 +182,16 @@ export function relatives(
       result.push({
         ...listItem(partner, processes, 'Pipe to: '),
         detail: count === 1 ? '1 pipe' : `${formatCount(count)} pipes`,
+      });
+    }
+  }
+  for (const id of process.libraries.slice(0, MAX_LIBRARIES)) {
+    const row = files.indexOf(id);
+    if (row !== undefined) {
+      result.push({
+        id,
+        name: `Library: ${displayName(files.names[row] ?? '', 60)}`,
+        detail: displayName(files.pathOf(row), 200),
       });
     }
   }

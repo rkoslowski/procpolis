@@ -17,11 +17,11 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
 | Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
-| Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes. At night their light falls on the street, so it shows from far away too |
-| Glow, for a moment | Something just happened | Blue: started; green: ended well; red: failed; purple: ended for lack of memory; white: changed |
+| Lit windows | Activity going on inside, now | A program with running processes has lit windows, more of them for more processes, and warmer light the harder they work: from soft yellow to bright orange. At night the light falls on the street, so it shows from far away too |
+| Glow, for a moment | Something just happened | On the edge of the roof and on the street. Blue: started; white: changed; red: failed, which stays for ten seconds and isn't covered by the others |
 | Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash, a flag for setuid |
 | Motion | Flow: work, data, traffic. The more, the faster; what stands still has nothing to do | Turbines turn with the clock rate, trains drive while a disk is read or written, lights run along the roads to the network |
-| Figures | Processes, the inhabitants | They walk or sit in front of their program's building, once the camera is close |
+| Ring | What is selected | A white ring around the building of the selected process |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
 ## 2. Quarter by quarter (Place and Look rows)
@@ -51,13 +51,12 @@ and its label says so.
 | Mount tree | A mount starts a new plate, raised or lowered, with a border |
 | Filesystem types, Volatile dirs | Ground material: btrfs stone, ext4 brick, tmpfs water-like glass (it is gone at the next start), overlay/composefs metal grating, vfat sand |
 | Disk usage | A gauge at the edge of the mount's plate; a nearly full plate gets cracks |
-| setuid / world-writable / capabilities | Lens "More rights" (recolors); also a small flag on the roof of setuid programs, always visible |
-| SELinux file labels | Lens (recolors) |
+| setuid / world-writable / capabilities | The view "Security" (recolors), in three groups; the inspector says which right it is |
 | File change events | White glow |
-| Live file I/O | Glow: blue-green while read, orange while written (`just sensor-up files`) |
-| Lifecycle events, exit codes | The program's building glows: blue at a start, green or red at the end |
-| Shared libraries | Lens "Running programs": warehouses lit while in use; roads to their users when the library is selected |
-| OOM kills | Purple glow and a mark |
+| Live file I/O | White glow while written (`just sensor-up files`); who reads is only in the inspector |
+| Lifecycle events, exit codes | The program's building glows: blue at a start, red when it failed. A good end doesn't show |
+| Shared libraries | The view "Running programs": warehouses in use; who uses one is in its inspector |
+| OOM kills | Red glow, and a burnt-out house in the Town hall |
 | Page cache residency | (Maybe) lit windows, if a way is found |
 
 **What a file is** (shape), each in five sizes, from the shed of an almost empty file to the tower of a huge one:
@@ -77,24 +76,22 @@ and its label says so.
 
 | Row | Looks like |
 | --- | --- |
-| Process list | A figure per process in front of the building of its program, up to 60 at one building. Only drawn once the camera is close. Clothes mean nothing. The selected one has a white ring |
-| State | Works: walks around the building. Waits: sits. Stuck on the disk (D): stands with a red dot above the head. Stopped: stands |
-| Zombies and orphans | Gray, see-through figures: ended but not collected yet, or left behind by their session |
-| CPU usage | How fast a figure walks; it starts to walk at 1% of a processor |
-| I/O counters | A box in the arms while it reads from or writes to a disk |
-| Per-process usage (memory) | Taller with more memory |
-| Per-process traffic live | An antenna with a flickering tip while it has TCP traffic |
+| Process list | Lit windows in the building of the program, more of them for more processes. A white ring marks the building of the selected one |
+| CPU usage | How warm that light is: soft yellow at rest, bright orange once they keep a whole processor busy |
+| State, zombies and orphans, I/O counters, memory, traffic | Only in the inspector and in the groups of the list |
 
-**Roads** lead from the selected process, building or connection to everything it is connected with, high over the houses:
+**Roads** lead from the selected process or building to everything it is connected with, high over the houses:
 
 | Color | Leads to |
 | --- | --- |
-| Orange, wide | The network: its connection at the City gates. Lights run along two lanes, one out and one in, more of them for more bytes; a dark lane is silent |
-| Yellow | Whoever holds another end of its pipes |
-| Turquoise | Whoever is at the other end of its local sockets, or of a TCP connection that never leaves this computer |
-| Pink, thin | The libraries it has loaded, at most 80 drawn; from a library to everyone who uses it |
+| Orange | The network: one road per program to the City gates. Lights run outward for what is sent and inward for what is received, more of them for more bytes. A silent road is thin and faint |
+| Turquoise | Other programs on this computer, over pipes or local sockets |
 
-Only the network has lights, because only for TCP does the kernel say how much flows. The legend in the inspector counts all of them.
+Only the network has lights, because only for TCP does the kernel say how much flows. The legend in the inspector counts all of them,
+and says how many are pipes. The libraries of a process are a list in its inspector.
+
+**Views** (`Color by`): Normal, Running programs, Kind of file, Recently changed (in the last hour, day or week; sorted again once a
+minute), Security (runs with extra rights; anyone may change it; extra rights for some users) and Filesystem.
 
 ### Power station: processors and load
 
@@ -292,7 +289,8 @@ layout (sections, small charts, links between things), but no building changes f
 
 ## 4. Questions that are settled
 
-- Figures for processes appear only up close (2026-12-23): from far away they would be smaller than a pixel.
+- No figures for processes (2026-12-23): people were too complicated. Lit windows say how many run and how hard they work.
+- Three colors of glow, two of roads (2026-12-23): seven and four were more than anybody can remember.
 - Roads only for what is selected (2026-12-23): all of them would turn the city into spaghetti.
 - Day and night both, with a control for the time of day. It starts at 15:00 and says nothing about the system;
   "Like the clock" makes it follow the real time.

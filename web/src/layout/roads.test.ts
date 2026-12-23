@@ -61,7 +61,7 @@ function city() {
   sockets.apply([tcp(7, [81, 443], FAR, 4000)], null, 3);
   const row = (id: number) => files.indexOf(id) ?? -1;
   const from = (start: Partial<Start>) =>
-    roadsFrom({ home: row(2), people: [], file: null, ...start }, processes, files, sockets, 3);
+    roadsFrom({ home: row(2), people: [], ...start }, processes, files, sockets, 3);
   return { row, from };
 }
 
@@ -72,11 +72,11 @@ describe('roadsFrom', () => {
   it('leads from a process to everything it is connected with, once per connection', () => {
     const { row, from } = city();
     expect(counts(from({ people: [10] }))).toEqual({
-      [`library ${String(row(4))}`]: 1,
-      [`pipe ${String(row(3))}`]: 1, // one pipe, though two processes there hold it
-      [`socket ${String(row(3))}`]: 3, // two Unix sockets, and TCP that never leaves this computer
-      'network connections/7': 1,
+      // One pipe, though two processes there hold it, two Unix sockets, and TCP that never leaves this computer.
+      [`program ${String(row(3))}`]: 4,
+      'network quarter/City gates': 1,
     });
+    expect(from({ people: [10] }).map(({ pipes }) => pipes)).toEqual([1, 0]);
   });
 
   it('knows how much goes over the network, and nothing about the rest', () => {
@@ -90,26 +90,21 @@ describe('roadsFrom', () => {
   it('has no roads inside one building', () => {
     const { row, from } = city();
     // The pipe 71 only connects the two that live here.
-    expect(counts(from({ home: row(3), people: [11, 12], file: 3 }))).toEqual({
-      [`library ${String(row(4))}`]: 1,
-      [`pipe ${String(row(2))}`]: 1,
-      [`socket ${String(row(2))}`]: 3,
+    expect(counts(from({ home: row(3), people: [11, 12] }))).toEqual({
+      [`program ${String(row(2))}`]: 4,
     });
   });
 
-  it('leads from a library to those who use it, and from a connection to who has it', () => {
+  it('leads from a connection to who has it, and nowhere from a library', () => {
     const { row, from } = city();
-    expect(counts(from({ home: row(4), file: 4 }))).toEqual({
-      [`library ${String(row(2))}`]: 1,
-      [`library ${String(row(3))}`]: 1,
-    });
+    expect(from({ home: row(4) })).toEqual([]);
     expect(counts(from({ home: 'connections/7', people: [10] }))).toEqual({
       [`network ${String(row(2))}`]: 1,
     });
   });
 
   it('has none for what nobody uses', () => {
-    expect(city().from({ file: 2 })).toEqual([]);
+    expect(city().from({})).toEqual([]);
   });
 
   it('has none for a processor, where programs only pass through', () => {

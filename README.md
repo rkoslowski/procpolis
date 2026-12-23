@@ -11,8 +11,8 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 **Status: M1 to M4 are done: the filesystem, the state of the system, everyone who lives in it and every program that starts, as a live city.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
 clients. The browser draws every file as a building inside nested districts; new, changed and
-deleted files show up within a tenth of a second. Five lenses color the city: running programs, files with more rights
-(setuid, capabilities, ACLs, or writable by anyone), file type, SELinux labels and filesystem. A click shows everything
+deleted files show up within a tenth of a second. Besides the normal one, five views color the city: running programs, kind of file,
+what was changed recently, security (files with extra rights, or writable by anyone) and filesystem. A click shows everything
 known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
@@ -33,23 +33,22 @@ The town hall shows who belongs together: control groups (systemd units and apps
 terminal, its locks, and whom it shares memory and pipes with are in its inspector. Processes can be listed by load, safety, user, state or disk use. The safety check says in words what is risky
 about a process, for example full rights without a sandbox, or a program that was replaced while it runs.
 
-A build becomes a storm: the building of each program that starts lights up, and glows green if all went well, and
-red if not. Small eBPF programs in the kernel report every start and every end, also of compilers
+A build becomes a storm: the building of each program that starts lights up in blue, and in
+red if it fails. Small eBPF programs in the kernel report every start and every end, also of compilers
 that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The registry in the town
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the doors of the Reichstag show how many
-system calls go through them, and with `just sensor-up files`, files light up while a process reads or writes them.
+system calls go through them, and with `just sensor-up files`, files light up while a process writes to them.
 
 The City gates show the network: the Brandenburg Gate is the interface of the default route and holds the routing rules, the
 others are bridges; the more traffic, the more of their passages are lit. The neighbors wait outside. Doors are the sockets
 where programs wait for others; a door that every network can reach stands open in red light. Connections are vans, and the Unix
 sockets of the desktop (the display, the message bus) market stalls.
 
-Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. The SELinux lens
-points out files the policy has no rule for, programs that start a confined domain and container content. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
+Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
 shows what SELinux refused, one building per broken rule, and how many records of each type came.
 
-All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md)). What still moves too little,
-such as people, trains and the night, comes next.
+All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md)). The [building plan](docs/plan-new-center.md) says
+what changes next.
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).

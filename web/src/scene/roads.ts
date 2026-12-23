@@ -7,16 +7,15 @@ import { DAY } from './kit/material';
 /** Colors that no glow uses. */
 export const ROAD_COLORS: Readonly<Record<RoadKind, number>> = {
   network: 0xff9a1f,
-  pipe: 0xffe04a,
-  socket: 0x1fd6c4,
-  library: 0xff7ab8,
+  program: 0x1fd6c4,
 };
-/** Of each kind, those with the most connections. A desktop loads hundreds of libraries. */
+/** Of each kind, those with the most connections. */
 export const MAX_ROADS = 80;
 const CAPACITY = MAX_ROADS * ROAD_KINDS.length;
 const SEGMENTS = 48;
-/** In pixels. The network has two lanes, one for each direction. There are always many libraries. */
-const WIDTHS: Readonly<Record<RoadKind, number>> = { network: 7, pipe: 3, socket: 3, library: 1.6 };
+/** In pixels. A road on which nothing flows, as far as we know, is a faint line. */
+const WIDTHS: Readonly<Record<RoadKind, number>> = { network: 6, program: 3 };
+const FAINT = 0.4;
 /** How high a road rises: over the houses next to it, and more if it goes far. */
 const LEAST_RISE = 12;
 const RISE = 0.12;
@@ -36,12 +35,12 @@ attribute float side;
 attribute vec4 goal;
 attribute vec3 tint;
 attribute vec2 lights;
-attribute float wide;
+attribute vec2 wide;
 varying float vAlong;
 varying float vSide;
 varying vec3 vTint;
 varying vec2 vLights;
-flat varying float vWide;
+flat varying float vStrong;
 // Up from the start, across, and down: nothing on the way is as high.
 vec3 at(float t) {
   float q = 2.0 * t - 1.0;
@@ -54,13 +53,13 @@ void main() {
   vSide = side;
   vTint = tint;
   vLights = lights;
-  vWide = wide;
+  vStrong = wide.y;
   vec3 here = at(along);
   vec3 ahead = at(min(1.0, along + 0.01)) - at(max(0.0, along - 0.01));
   vec3 toEye = cameraPosition - here;
   // A flat band that always faces the camera, with the same width on screen from everywhere.
   vec3 across = cross(ahead, toEye);
-  here += normalize(across + vec3(1e-6)) * side * wide * 0.5 * pixel * length(toEye);
+  here += normalize(across + vec3(1e-6)) * side * wide.x * 0.5 * pixel * length(toEye);
   gl_Position = projectionMatrix * viewMatrix * vec4(here, 1.0);
 }
 `;
@@ -71,20 +70,22 @@ varying float vAlong;
 varying float vSide;
 varying vec3 vTint;
 varying vec2 vLights;
-flat varying float vWide;
+flat varying float vStrong;
+// Lights with a soft tail, which run away from the start for a growing phase.
+float lights(float phase) {
+  float at = fract(vAlong * 14.0 - phase);
+  return smoothstep(0.45, 0.85, at) * smoothstep(1.0, 0.93, at);
+}
 void main() {
   // Dark edges, or it couldn't be seen in front of a bright house.
   float edge = smoothstep(0.55, 0.9, abs(vSide));
   vec3 color = vTint * mix(0.75, 0.9, day);
-  if (vWide > ${WIDTHS.network.toFixed(1)} - 0.5) {
-    // Traffic keeps to the right: away on one side, back on the other.
-    float lane = vSide > 0.0 ? vLights.x : vLights.y;
-    float phase = vSide > 0.0 ? vAlong * 14.0 - lane : vAlong * 14.0 + lane;
-    float light = smoothstep(0.62, 0.72, fract(phase)) * smoothstep(1.0, 0.92, fract(phase));
-    light *= step(0.0, lane); // a silent lane has none
-    color = mix(vTint * 0.45, vec3(1.6, 1.4, 1.0), light);
-  }
-  gl_FragColor = vec4(mix(color, vec3(0.02), edge * 0.8), 0.92);
+  // Outward for what is sent, inward for what is received. Both share the line.
+  float light = step(0.0, vLights.x) * lights(vLights.x);
+  float at = fract(vAlong * 14.0 + vLights.y);
+  light = max(light, step(0.0, vLights.y) * smoothstep(0.55, 0.15, at) * smoothstep(0.0, 0.07, at));
+  color = mix(color * mix(1.0, 0.55, step(-0.5, max(vLights.x, vLights.y))), vec3(1.7, 1.5, 1.1), light);
+  gl_FragColor = vec4(mix(color, vec3(0.02), edge * 0.8 * vStrong), 0.92 * vStrong);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -105,7 +106,7 @@ export class Roads {
   private readonly goal = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4);
   private readonly tint = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
   private readonly lights = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 2), 2);
-  private readonly wide = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY), 1);
+  private readonly wide = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 2), 2);
   private readonly mesh: THREE.Mesh;
   private drawn: readonly Drawn[] = [];
   /** How far the lights of each road have come, so that they don't jump when something else changes. */
@@ -168,7 +169,8 @@ export class Roads {
       const far = Math.hypot(x - from.x - from.width / 2, z - from.z - from.depth / 2);
       this.goal.setXYZW(i, x, box.base + box.height, z, LEAST_RISE + RISE * far + from.height);
       color.setHex(ROAD_COLORS[kind]).toArray(this.tint.array, i * 3);
-      this.wide.setX(i, WIDTHS[kind]);
+      const isSilent = kind === 'network' && sent + received <= 0;
+      this.wide.setXY(i, isSilent ? WIDTHS.program : WIDTHS[kind], isSilent ? FAINT : 1);
       drawn.push({
         key: `${kind} ${String(to)}`,
         out: lightsPerSecond(sent),
@@ -186,7 +188,7 @@ export class Roads {
     }
   }
 
-  /** Moves the lights, and the start if that walks around. */
+  /** Moves the lights. */
   animate(
     now: number,
     start: THREE.Vector3 | null,

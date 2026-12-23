@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
 import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
-import type { Figure } from './layout/figures';
 import { CityLayout } from './layout/treemap';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
@@ -575,31 +574,13 @@ if (lens !== undefined) {
 // &hour=22 for the night. Every fourth program runs, some of them many times.
 city.setHour(Number(query.get('hour') ?? 15));
 {
-  const people = new Map<number, number>();
+  const people = new Map<number, { count: number; load: number }>();
   for (let row = 1; row < store.rowCount; row++) {
     if (buildingOf(store, row) === Building.Program && row % 4 === 0) {
-      people.set(row, 1 + (row % 7) ** 2);
+      people.set(row, { count: 1 + (row % 7) ** 2, load: [0, 0.05, 0.3, 2][row % 5] ?? 0 });
     }
   }
   city.showPeople(people);
-  // One of each kind of figure at every program that runs, for view=people.
-  const figures = [...people].flatMap(([home, count]) =>
-    Array.from({ length: count }, (_, i): Figure => {
-      const speed = [0, 0.6, 1.4, 3.2, 0, 0, 0][i % 7] ?? 0;
-      return {
-        id: home * 50 + i,
-        home,
-        speed,
-        pose: speed > 0 ? 'walks' : i % 7 === 5 ? 'stands' : 'sits',
-        size: 0.8 + 0.1 * (i % 8),
-        isStuck: i % 7 === 5,
-        isGhost: i % 7 === 6,
-        carries: i % 5 === 2,
-        talks: i % 6 === 3,
-      };
-    }),
-  );
-  city.showFigures(figures);
 }
 
 const MOUNTS = [
@@ -709,8 +690,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, string | null>> = {
   town: 'Town hall',
   bells: 'Bell tower',
 };
-const landmark = LANDMARK_VIEWS[view];
-if (landmark !== undefined) {
+if (view !== 'kinds') {
   const people = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
   const crowd = new Map([
     [BLOCKS.staff, people(290)],
@@ -746,6 +726,9 @@ if (landmark !== undefined) {
     ),
   );
   city.showPlaces(plan);
+}
+const landmark = LANDMARK_VIEWS[view];
+if (landmark !== undefined) {
   // &from=x,y,z and &to=x,y,z in meters, from the middle of the front of the plot.
   const plot = PLOTS[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
   const wide = Math.max(plot.width, plot.depth) / METER;
@@ -785,16 +768,29 @@ if (landmark !== undefined) {
   const z = (layout.z[best] ?? 0) + 6;
   const base = layout.base[best] ?? 0;
   city.lookFrom(new THREE.Vector3(x - 9, base + 8, z + 19), new THREE.Vector3(x + 1, base + 4, z));
-} else if (view === 'people') {
-  // The front of a program with a crowd.
+} else if (view === 'glow') {
+  // Something happens to the neighbors of a program that is selected, again and again.
   let row = 1;
   while (!(buildingOf(store, row) === Building.Program && row % 4 === 0 && row % 7 > 4)) {
     row += 1;
   }
-  const x = (layout.x[row] ?? 0) + (layout.width[row] ?? 0) / 2;
-  const z = (layout.z[row] ?? 0) + (layout.depth[row] ?? 0);
+  const x = layout.x[row] ?? 0;
+  const z = layout.z[row] ?? 0;
   const base = layout.base[row] ?? 0;
-  city.lookFrom(new THREE.Vector3(x + 5, base + 4, z + 8), new THREE.Vector3(x, base + 0.6, z));
+  const others = layout.children(store.indexOf(store.parents[row] ?? 0) ?? GROUND);
+  city.select(row, true);
+  const flash = (): void => {
+    others.slice(0, 60).forEach((other, i) => {
+      if (other !== row && i % 2 === 0) {
+        city.highlight(
+          [other],
+          (['changed', 'started', 'failed'] as const)[(i / 2) % 3] ?? 'changed',
+        );
+      }
+    });
+  };
+  setInterval(flash, 700);
+  city.lookFrom(new THREE.Vector3(x + 22, base + 30, z + 42), new THREE.Vector3(x, base, z));
 } else if (view === 'district') {
   // The folder with about 150 files that is nearest to the middle.
   let best = GROUND;
