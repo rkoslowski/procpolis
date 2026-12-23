@@ -8,6 +8,7 @@ import { MODELS as METRO, placeMetro } from './metro';
 import { MODELS as RAILWAY_WORKS, placeRailwayWorks } from './railway-works';
 import { MODELS as COURTYARDS, placeCourtyards } from './courtyards';
 import { MODELS as BRANDENBURG_GATE, placeBrandenburgGate } from './brandenburg-gate';
+import { MODELS as ROTES_RATHAUS, placeRotesRathaus } from './rotes-rathaus';
 import { MODELS as POWER_STATION, placePowerStation } from './power-station';
 import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
@@ -47,6 +48,7 @@ export const MODELS = {
   ...RAILWAY_WORKS,
   ...COURTYARDS,
   ...BRANDENBURG_GATE,
+  ...ROTES_RATHAUS,
 } as const;
 export type LandmarkModel = keyof typeof MODELS;
 
@@ -111,6 +113,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
   'Bell tower': placeCarillon,
+  'Town hall': placeRotesRathaus,
   'City gates': placeBrandenburgGate,
   Compounds: placeCourtyards,
   Workshop: placeRailwayWorks,

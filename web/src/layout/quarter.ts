@@ -14,7 +14,7 @@ export interface Building {
   readonly name: string;
   /** From 0 to 1. Shows an amount. */
   readonly height: number;
-  /** From 0 to 1: a tank, filled that far. Shows a share. Null for a solid building. */
+  /** From 0 to 1. Shows a share, such as how full or busy it is. Null if it has none. */
   readonly level: number | null;
   readonly shade: Shade;
   /** The most important value, for lists. */
@@ -24,7 +24,7 @@ export interface Building {
   readonly facts: readonly GroupedFact[];
   /** IDs of the processes that belong to it. */
   readonly people?: readonly number[];
-  /** Makes it a plate with other buildings on it. */
+  /** Makes it a ground with other buildings on it. */
   readonly inside?: readonly Building[];
 }
 

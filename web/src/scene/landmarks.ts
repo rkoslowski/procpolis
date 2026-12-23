@@ -26,11 +26,6 @@ const COLORS: Readonly<Record<Exclude<Shade, number>, number>> = {
 };
 /** How fast buildings follow their facts: after this time, about two thirds of the way. */
 const EASE_MS = 250;
-/** What is in a tank is a little narrower than the tank, and ends below its lid when it is full. */
-const FILLING = 0.86;
-const FULL = 0.99;
-/** The bottom of an empty tank. Without any height, it would flicker and be drawn black. */
-const FLAT = 5e-4;
 const EMPTY: CivicPlan = { places: [], pieces: [] };
 /** Light behind an open door, and what calls for help. */
 const LIGHTS = { light: new THREE.Color('#ffb84d'), alarm: new THREE.Color('#ff1a08') };
@@ -40,11 +35,8 @@ const SHINING = 0.28;
 const DETAILED_WITHIN = 0.5;
 
 /**
- * Draws the quarters (ADR 0016). Those with a landmark consist of models (Pieces). In the others, like the files, all of them are one unit cube drawn many times; the
- * glass of the tanks is a second one, because it is transparent.
- *
- * There are about a thousand of them, so all are written anew while something moves. Telling apart
- * what changed, as City does for hundreds of thousands of files, would cost more code than time.
+ * Draws the quarters (ADR 0016). They consist of models (Pieces). Only "Unsorted", with facts that
+ * no landmark knows, has plain buildings: one unit cube drawn many times, all written anew while something moves.
  */
 export class Landmarks {
   /** The plan measures in sides of the city, so this group is scaled by that side. */
@@ -58,14 +50,7 @@ export class Landmarks {
   shadowsStale = false;
   private byId: ReadonlyMap<string, Place> = new Map();
   private solids: THREE.InstancedMesh | null = null;
-  private glass: THREE.InstancedMesh | null = null;
   private readonly solidMaterial = new THREE.MeshStandardMaterial({ roughness: 0.6 });
-  private readonly glassMaterial = new THREE.MeshBasicMaterial({
-    color: 0xbfd4ff,
-    depthWrite: false, // or the glass in front would hide the one behind it
-    opacity: 0.13,
-    transparent: true,
-  });
   /** How high each solid part is drawn at the moment, by id of its place. */
   private heights = new Map<string, number>();
   private readonly glows = new Map<string, { readonly until: number; readonly glow: Glow }>();
@@ -130,13 +115,8 @@ export class Landmarks {
     }
     // Buildings that are gone are forgotten, new ones grow out of the ground.
     this.heights = new Map(this.boxes.map(({ id }) => [id, this.heights.get(id) ?? 0]));
-    const tanks = this.boxes.filter(({ building }) => building?.level != null);
     this.solids = this.reserve(this.solids, this.solidMaterial, this.boxes.length);
-    this.glass = this.reserve(this.glass, this.glassMaterial, tanks.length);
     this.color(this.solids);
-    tanks.forEach(({ box }, i) => {
-      this.write(this.glass, i, box, box.height);
-    });
     this.moving = true;
   }
 
@@ -175,15 +155,14 @@ export class Landmarks {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const step = still ? 1 : 1 - Math.exp(-elapsed / EASE_MS);
     this.moving = false;
-    this.boxes.forEach(({ id, box, building }, i) => {
-      const level = building?.level ?? null;
-      const target = level === null ? box.height : Math.max(FLAT, box.height * level * FULL);
+    this.boxes.forEach(({ id, box }, i) => {
+      const target = box.height;
       const height = this.heights.get(id) ?? 0;
       const isThere = Math.abs(target - height) < 1e-5;
       const next = isThere ? target : height + (target - height) * step;
       this.moving ||= !isThere;
       this.heights.set(id, next);
-      this.write(this.solids, i, level === null ? box : filling(box), next);
+      this.write(this.solids, i, box, next);
     });
   }
 
@@ -273,16 +252,4 @@ export class Landmarks {
     this.group.add(mesh);
     return mesh;
   }
-}
-
-function filling(box: Box): Box {
-  const width = box.width * FILLING;
-  const depth = box.depth * FILLING;
-  return {
-    ...box,
-    x: box.x + (box.width - width) / 2,
-    z: box.z + (box.depth - depth) / 2,
-    width,
-    depth,
-  };
 }

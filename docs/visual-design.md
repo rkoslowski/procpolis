@@ -224,21 +224,22 @@ Not built yet ([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)); it come
 
 ### Town hall: who belongs together
 
-**Berlin model:** the Rotes Rathaus. Its tower clock shows whether the time is synchronized.
+**Berlin model:** the Rotes Rathaus, with the World Clock and the blocks of flats of Alexanderplatz in front of it.
 
 | Row | Looks like |
 | --- | --- |
-| Hierarchy, Units, Unit to process mapping, User instance | Nested plazas (slices) with a building per service and app: height is memory |
-| CPU (of a group) | How lit the building is |
-| Unit states | Failed: a red beacon; starting or stopping: blinking |
-| Freezer | Iced over |
-| Timers, Scheduled jobs | The World Clock of Alexanderplatz, with the timers on its ring in the order they run next |
-| Clocks and time sync | The clock in the tower of the town hall: green when synchronized |
-| Journal, live stream | A small red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) carries the latest messages |
-| Core dumps, Crashes | Smoke from the building of a crashed program; a section of burnt-out houses |
-| Users and groups | Houses of the users, as big as what they run |
+| Hierarchy, Units, Unit to process mapping, User instance | Squares on squares (slices), with a block of flats per service and app: height is memory |
+| CPU (of a group) | The floors that are lit, from blue to red |
+| Unit states | Failed: a red light on the roof; starting or stopping: a blue one, which will blink with step 6 |
+| Units without processes | Small houses with closed shutters; a porter's booth for a socket that waits for the first program |
+| Freezer | Ice on the roof |
+| Timers, Scheduled jobs | Panels around the World Clock, in the order they run next; the next one is in front and lit |
+| Clocks and time sync | The clock in the tower of the town hall: green when synchronized, orange when not |
+| Journal, live stream | A red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) for who has no block of its own. The messages themselves are in the inspector |
+| Core dumps, Crashes | Burnt-out houses that still smoke, the larger the more often. Smoke from the building of the program itself comes with step 6 |
+| Users and groups | A house per user, as large as what they run, lit while they run something, its door open in red light when they may become root without a password; clubhouses for the groups |
 | Security exposure score | Grouping of the inhabitants (well, partly, hardly locked in) |
-| (registry) | A board with the programs started in the last minute |
+| (registry) | A board with a line for each program started in the last minute, the longer the more often, green to red by how many failed |
 
 ## 3. Information only (Detail): the inspector
 

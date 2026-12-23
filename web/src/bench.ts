@@ -79,6 +79,72 @@ function everyKind(): FsStore {
   return store;
 }
 
+/** Control groups as they lie in each other on a desktop. */
+const HOME = '/user.slice/user-1000.slice/manager.service';
+const GROUPS = [
+  ...['/', '/system.slice', '/user.slice', '/user.slice/user-1000.slice', '/machine.slice', HOME],
+  ...['init.scope', 'session.slice', 'app.slice', 'app.slice/frozen.scope'].map(
+    (name) => `${HOME}/${name}`,
+  ),
+  ...['/user.slice/user-1000.slice/session.scope', '/machine.slice/one.scope'],
+  ...Array.from({ length: 56 }, (_, i) => `/system.slice/s${String(i)}.service`),
+  ...Array.from({ length: 48 }, (_, i) => `${HOME}/app.slice/app${String(i)}.scope`),
+  ...Array.from({ length: 14 }, (_, i) => `${HOME}/session.slice/shell${String(i)}.service`),
+];
+
+/** What the town hall knows besides control groups. `calm` leaves out the problems. */
+function townFacts(calm: boolean): ReturnType<typeof facts>[] {
+  const items = <T>(count: number, name: string, value: (i: number) => T): Record<string, T> =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [name + String(i), value(i)]));
+  const failed = calm ? 'active' : 'failed';
+  return [
+    facts('clock', { 'system clock': { synchronized: calm ? 'yes' : 'no' } }),
+    facts('units', {
+      ...items(9, 't', () => ({ state: 'active', 'sub state': 'waiting' })),
+      ...Object.fromEntries(
+        Array.from({ length: 9 }, (_, i) => [
+          `job${String(i)}.timer`,
+          { state: i === 5 ? failed : 'active', next: 1_800_000_000 + ((i * 5) % 9) * 3600 },
+        ]),
+      ),
+      's3.service': { state: failed, 'sub state': 'failed' },
+      's9.service': { state: calm ? 'active' : 'activating', 'sub state': 'start' },
+      ...Object.fromEntries(
+        Array.from({ length: 22 }, (_, i) => [
+          `done${String(i)}.${i % 4 === 3 ? 'socket' : 'service'}`,
+          { state: i === 0 ? failed : 'active', 'sub state': 'exited' },
+        ]),
+      ),
+    }),
+    facts('journal', {
+      kernel: { errors: calm ? 0 : 3, warnings: 5 },
+      's12.service': { errors: calm ? 0 : 4, warnings: 2 },
+      's20.service': { errors: 0, warnings: 7 },
+      ...items(7, 'program ', (i) => ({ errors: calm ? 0 : i % 3, warnings: 4 ** i })),
+    }),
+    facts(
+      'crashes',
+      calm ? {} : items(3, '/usr/bin/crash', (i) => ({ times: 5 ** i, signal: 'SIGSEGV' })),
+    ),
+    facts('lives', { '': { watched: 1 } }),
+    facts('users', {
+      root: { id: 0 },
+      person: { id: 1000 },
+      ...items(80, 'service', (i) => ({ id: 100 + i })),
+    }),
+    facts('sudo', calm ? {} : { person: { may: 'ALL', password: 'not asked' } }),
+    facts('groups', { wheel: { id: 10, members: 'person' }, ...items(9, 'g', (i) => ({ id: i })) }),
+  ];
+}
+
+/** What was started in the last minute. */
+const STARTED = Array.from({ length: 47 }, (_, i) => ({
+  key: `/usr/bin/tool${String(i)}`,
+  path: `/usr/bin/tool${String(i)}`,
+  starts: Math.round(1.2 ** i),
+  failures: i % 7 === 3 ? Math.round(1.2 ** i / 2) : 0,
+}));
+
 const GIB = 2 ** 30;
 const sensor = (item: string, key: string, value: number, unit: FactUnit) => ({
   item,
@@ -176,6 +242,21 @@ function madeUpKernel(calm: boolean): FactStore {
       BigInt(reading) * 1_000_000_000n,
     );
   };
+  const groups = (reading: number) =>
+    facts(
+      'control groups',
+      Object.fromEntries(
+        GROUPS.map((path, i) => [
+          path,
+          {
+            memory: 2 ** (18 + ((i * 7) % 15)),
+            'processor time': reading * bad((i % 9) ** 2 / 64, 0.001),
+            ...(path.includes('frozen') ? { frozen: 'yes' } : {}),
+          },
+        ]),
+      ),
+      BigInt(reading) * 1_000_000_000n,
+    );
   const calls = (reading: number) =>
     Object.fromEntries(
       ['files', 'data', 'waiting', 'memory', 'processes', 'signals', 'network', 'rights', 'time']
@@ -184,7 +265,7 @@ function madeUpKernel(calm: boolean): FactStore {
     );
   store.apply([
     facts('kernel', { '': { release: '7.2.15-bench', taint: 0 } }),
-    facts('journal', { kernel: { errors: bad(3, 0), warnings: 5 } }),
+
     facts('security', {
       'Secure Boot': { value: bad('disabled', 'enabled') },
       SELinux: { value: 'enforcing' },
@@ -350,6 +431,8 @@ function madeUpKernel(calm: boolean): FactStore {
       items(3, 'entry ', (i) => ({ title: `Bench 44.${String(i)}` })),
     ),
     facts('system calls', calls(0), 0n),
+    groups(0),
+    ...townFacts(calm),
     traffic(0),
     ...rings(0),
     ...work(0),
@@ -357,6 +440,7 @@ function madeUpKernel(calm: boolean): FactStore {
   ]);
   store.apply([
     facts('system calls', calls(1), 1_000_000_000n),
+    groups(1),
     traffic(1),
     ...rings(1),
     ...work(1),
@@ -465,6 +549,7 @@ function madeUpSockets(): SocketStore {
   return store;
 }
 
+const ME = [1000, 1000, 1000, 1000] as const;
 /** Who lives in the compounds: containers, apps, a virtual machine, and sandboxes. */
 function madeUpPeople(): ProcessStore {
   const homes = [
@@ -482,6 +567,13 @@ function madeUpPeople(): ProcessStore {
       process(1, { pid: 1, rights: own(0) }),
       ...homes.map((cgroup, i) => process(100 + i, { cgroup })),
       process(200, { name: 'qemu' }),
+      // Somebody in each control group, some of them in the name of services.
+      ...GROUPS.map((cgroup, i) =>
+        process(1000 + i, {
+          cgroup,
+          rights: { ...own(0), uids: i % 3 === 0 ? [100 + i, 100 + i, 100 + i, 100 + i] : ME },
+        }),
+      ),
       ...[1, 2, 3, 5, 6, 8].map((count) => process(300 + count, { rights: own(count) })),
     ],
     null,
@@ -503,6 +595,7 @@ const LANDMARK_VIEWS: Readonly<Record<string, readonly [from: string, to: string
   workshop: ['1.68,0.16,-0.33', '1.68,0.02,-0.7'],
   compounds: ['1.42,0.16,-0.33', '1.42,0.02,-0.7'],
   gates: ['1.16,0.17,-0.32', '1.16,0.02,-0.72'],
+  town: ['-0.855,0.24,-0.26', '-0.855,0.02,-0.76'],
   bells: ['-0.36,0.14,-0.36', '-0.315,0.07,-0.76'],
 };
 const landmark = LANDMARK_VIEWS[view];
@@ -535,7 +628,7 @@ if (landmark !== undefined) {
       madeUpKernel(calm),
       crowd,
       madeUpPeople(),
-      undefined,
+      STARTED,
       madeUpSockets(),
       denials.list(),
       MOUNTS,

@@ -164,21 +164,21 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
       {
         name: 'Containers',
         about:
-          'Podman containers, toolboxes and distroboxes that run now. Red: it can reach the host, so what runs in it is not kept apart. Found through conmon, the small program that watches each container, and the files Podman wrote for it.',
+          'Podman containers, toolboxes and distroboxes that run now. A breach in the wall: it can reach the host, so what runs in it is not kept apart. Found through conmon, the small program that watches each container, and the files Podman wrote for it.',
         buildings: boxes,
         weight: 40,
       },
       {
         name: 'Flatpak apps',
         about:
-          'Flatpak apps that run now. Red: a permission leads out of the sandbox, so the app can do what the person who started it can. Read from the file /.flatpak-info that Flatpak puts into each sandbox.',
+          'Flatpak apps that run now. A breach in the wall: a permission leads out of the sandbox, so the app can do what the person who started it can. Read from the file /.flatpak-info that Flatpak puts into each sandbox.',
         buildings: apps,
         weight: 40,
       },
       {
         name: 'Virtual machines',
         about:
-          'Processes that run a virtual machine through KVM, such as QEMU for GNOME Boxes or virt-manager. Higher: more virtual processors.',
+          'Processes that run a virtual machine through KVM, such as QEMU for GNOME Boxes or virt-manager.',
         buildings: machines,
         weight: 20,
       },

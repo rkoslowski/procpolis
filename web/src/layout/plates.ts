@@ -49,6 +49,9 @@ export function placeBuildings(
   tallest: number,
   place: PlaceBuilding,
 ): void {
+  if (buildings.length === 0) {
+    return; // or split() would never end
+  }
   const plates = buildings.filter(({ inside }) => inside !== undefined);
   const others = buildings.filter(({ inside }) => inside === undefined);
   const blocks = [...(others.length > 0 ? [others] : []), ...plates.map((plate) => [plate])];

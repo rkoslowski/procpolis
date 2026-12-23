@@ -17,12 +17,12 @@ known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
-Behind the files stand six quarters with the state of the system: the power station
-(processors that fill up as they get busy), the bell tower (interrupts), the Reichstag (the kernel, its modules and
-its protections, each explained and marked if it could be stronger), the Gasometer (memory), the TV Tower
-(temperatures, fans, battery) and the shipyard (system images). Settings and sensors are read every ten seconds, all
-else every second. The [city map](docs/city-map.md) says where
-everything else will go.
+Behind the files stands the rest of the system, as landmarks of Berlin: the power station (processors) with a cinema (graphics
+card), the Carillon (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
+stronger), the Gasometer (memory), the TV Tower (temperatures, fans, battery), the Westhafen (system images), the Tacheles (programs
+from elsewhere), the Brandenburg Gate (the network), the Hackesche Höfe (containers and sandboxes), the old railway works (devices), a
+station of the U-Bahn (disks) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten
+seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
 
 Every process belongs to the building of its program, and a click on the building lists them. Kernel threads are the staff of the
 Reichstag, and processes whose program has no building, such as those in containers, stay in the guest house. The collector consists of two programs now: a sensor that reads the system, and a
@@ -38,17 +38,17 @@ that live for 20 milliseconds, and the sensor gives up the right to load them be
 hall counts who was started in the last minute. With `just sensor-up syscalls`, the doors of the Reichstag show how many
 system calls go through them, and with `just sensor-up files`, files light up while a process reads or writes them.
 
-The City gates show the network: every interface is a gate, as tall as its traffic, with its addresses and routes; the
-gate of the default route is the main gate and holds the routing rules. The neighbors wait outside. Doors are the sockets
-where programs wait for others; a door open to every network is red. Connections and the Unix sockets of the desktop (the
-display, the message bus) with the programs connected to them are blocks too.
+The City gates show the network: the Brandenburg Gate is the interface of the default route and holds the routing rules, the
+others are bridges; the more traffic, the more of their passages are lit. The neighbors wait outside. Doors are the sockets
+where programs wait for others; a door that every network can reach stands open in red light. Connections are vans, and the Unix
+sockets of the desktop (the display, the message bus) market stalls.
 
 Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. The SELinux lens
 points out files the policy has no rule for, programs that start a confined domain and container content. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
 shows what SELinux refused, one building per broken rule, and how many records of each type came.
 
-For now everything is a plain block, on purpose: first all the data, then the beautiful city
-([ADR 0023](docs/adr/0023-plain-until-the-data-is-there.md)).
+All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md)). What still moves too little,
+such as people, trains and the night, comes next.
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).

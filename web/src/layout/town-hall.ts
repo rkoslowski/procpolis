@@ -58,7 +58,7 @@ function aboutState(desk: Desk, id: string): string[] {
   ];
 }
 
-/** The tree of control groups. Groups without others inside become buildings, the rest plates. */
+/** The tree of control groups. Groups with others inside become squares, the rest buildings. */
 function controlGroups(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const members = peopleByGroup(processes);
@@ -431,7 +431,7 @@ export function townHall(
       {
         name: 'Control groups',
         about:
-          'systemd keeps every process in a group. The kernel counts what each group uses, and can limit it. Groups lie in groups, like the plates here. A building is a group without others in it: its height is the memory, its color the load.',
+          'systemd keeps every process in a group. The kernel counts what each group uses, and can limit it. Groups lie in groups, like the squares here. A block of flats is a group without others in it: its height is the memory, and the busier it is, the more floors are lit. A red light on the roof: the unit failed. A flag: it wrote errors (red) or warnings (yellow) to the journal in the last hour.',
         summary: `${String(count)} groups`,
         buildings: groups,
         weight: 170,
@@ -439,21 +439,21 @@ export function townHall(
       {
         name: 'Timetable',
         about:
-          'What runs at set times: systemd’s timers, with what each starts and when it runs next, and the clock they all go by. cron and at only if this system has them.',
+          'What runs at set times: systemd’s timers, with what each starts and when it runs next, and the clock they all go by. The one that runs next is in front on the World Clock and lit. The clock in the tower is green while the time is right. cron and at only if this system has them.',
         buildings: times,
         weight: 30,
       },
       {
         name: 'Units without processes',
         about:
-          'Units that systemd knows, but that have no processes now: those that failed are red, those that did their work at the start and ended are gray, and sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
+          'Units that systemd knows, but that have no processes now: those that failed have a red light, those that did their work at the start and ended have closed their shutters, and a porter waits at sockets that systemd holds for a service that isn’t needed yet, unless the City gates show them.',
         buildings: stopped,
         weight: 30,
       },
       {
         name: 'Journal',
         about:
-          'What wrote warnings or errors to the system journal in the last hour and has no building of its own: programs that run in no unit of their own, and units that stopped. Red: errors. Units that run carry their marks on their building.',
+          'What wrote warnings or errors to the system journal in the last hour and has no building of its own: programs that run in no unit of their own, and units that stopped. Each has an advertising column: red for errors, yellow for warnings only. Units that run have a flag on their roof.',
         buildings: complaints,
         weight: 20,
       },
@@ -467,13 +467,14 @@ export function townHall(
       registry(desk, programs),
       {
         name: 'Users',
-        about: 'Everyone in whose name a process can run. Higher: runs more.',
+        about:
+          'Everyone in whose name a process can run. Larger: runs more. Lit: runs something now. An open door in red light: may become root without a password.',
         buildings: users(desk, processes),
         weight: 50,
       },
       {
         name: 'Groups of users',
-        about: 'What the members of a group may do together. Higher: more processes have it.',
+        about: 'What the members of a group may do together. Larger: more processes have it.',
         buildings: userGroups(desk, processes),
         weight: 50,
       },

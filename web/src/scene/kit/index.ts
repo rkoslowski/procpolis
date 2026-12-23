@@ -17,6 +17,7 @@ import { LANDMARKS as METRO } from './metro';
 import { LANDMARKS as RAILWAY_WORKS } from './railway-works';
 import { LANDMARKS as COURTYARDS } from './courtyards';
 import { LANDMARKS as BRANDENBURG_GATE } from './brandenburg-gate';
+import { LANDMARKS as ROTES_RATHAUS } from './rotes-rathaus';
 import { LANDMARKS as POWER_STATION } from './power-station';
 import { LANDMARKS as REICHSTAG } from './reichstag';
 import { SILOS } from './silo';
@@ -41,6 +42,7 @@ const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...GASOMETER,
   ...TV_TOWER,
   ...CARILLON,
+  ...ROTES_RATHAUS,
   ...BRANDENBURG_GATE,
   ...COURTYARDS,
   ...RAILWAY_WORKS,

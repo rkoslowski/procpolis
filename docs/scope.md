@@ -141,7 +141,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Unit to process mapping | M3 | Place | yes | Town hall: a unit is its control group. From cgroup paths, no D-Bus needed |
 | Socket activation | R3 | Detail | yes | On the door or Unix socket in the City gates, matched by port or path: "systemd holds it and starts X when the first program connects", or "handed it to X, which runs"; with the socket unit's facts (listens on, starts, one process per connection). Sockets that nobody holds open now are units without processes in the town hall |
 | Timers | R3 | Place | yes | The timetable in the town hall: one building per timer of the system, with what it starts, when (its OnCalendar= and the like), when it ran last and runs next, and whether it catches up missed times. Timers of the user's own manager are not on the system bus |
-| User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are plates and buildings, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
+| User instance | R3 | Place | yes | What the control groups show (M3): the user's manager and its units are squares and blocks of flats, without systemd's facts; the user bus can be reached by neither the sensor nor the server |
 | Service sandboxing | R3 | Detail | yes | On the unit: who it runs as, which of 22 protections are on and off, how many rights it keeps. The safety check counts the protections as a limit of a service with the rights of root, and names those that are off |
 | Security exposure score | R3 | Look | yes | "Group by: Locked in by systemd" for the inhabitants (lenses color files, ADR 0028): well, partly, hardly, by the share of protections on. Each counts the same, not with the weights of `systemd-analyze security` |
 | Drop-ins and generators | R3 | Detail | yes | Moved from Out (ADR 0028): "defined in" (the unit file), "changed by" (drop-ins), "generated from" (a generator's input, such as `/etc/fstab`) |
@@ -158,7 +158,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Hierarchy | M3 ride | Place | yes | Town hall, plates inside plates |
+| Hierarchy | M3 ride | Place | yes | Town hall, squares on squares |
 | Membership | M3 ride | Detail | yes | A click on a group lists its processes, and the other way round |
 | CPU | M3 ride | Look | yes | Color of the building |
 | Memory | M3 ride | Look | yes | Height of the building, and the limit |
@@ -354,7 +354,7 @@ materials and building shapes, smooth growth and movement, a better opening came
 | 1 | The style and how it is built (ADR 0033) | Done |
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
-| 4 | The landmarks, one quarter at a time | Reichstag, power station, cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards and the city gates done |
+| 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Decided 2026-12-23 |
 | 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | |
 
