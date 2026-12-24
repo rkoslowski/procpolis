@@ -191,7 +191,15 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
       ([ADR 0006](adr/0006-transport-security.md)). The page asks for the new link, which can be pasted into the same tab.
 - [x] A clear message when the browser can't draw in 3D, and when the graphics card stops doing so.
 - [x] Links between facts in the info panel: from devices, disks, graphics cards and swap to what drives them, and back.
-- [ ] Decide one by one: bloom, buildings that grow smoothly, lines from the kernel to started programs.
+- [x] A first look from above, and a short tour past the landmarks, with one sentence for each.
+- [x] New houses rise out of the ground, and those of deleted files sink into it.
+- [x] A light flies from the kernel to each program that starts, at most 24 at a time, so that a build doesn't cover the city.
+- [x] Houses all around the center, about the same on both banks ([ADR 0043](adr/0043-both-banks-get-the-same.md)).
+- [x] A simpler picture for phones and slow computers, under "Light and color". It turns on by itself on a touch screen, or when
+      the city is drawn slowly.
+- [x] Marks on the time slider of a recording: how much happened, and where a program crashed.
+- [x] Decided on 2026-12-24: no bloom. Used carefully, it is hardly visible, and by day a strong one is a white haze. On a sharp screen
+      it doubled the time for a picture (12.8 to 25.1 ms).
 - [ ] A last look at everything, by day and at night.
 
 **Going public**
@@ -201,8 +209,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [ ] The video.
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
-- [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.
-      Maybe it needs a simpler quality level.
+- [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on a real phone.
 - [x] The README: pictures of a made-up city, and how to install it (for now: build it yourself).
 - [ ] The description and the topics of the repository on GitHub.
 - [ ] The tag `v1`, with a release.
@@ -218,6 +225,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 ## After version 1
 
 - [ ] The attack chain video.
+- [ ] Fog over the city when memory runs short.
 - [ ] The whole filesystem with 2.1 million entries, through fanotify.
 - [ ] An SELinux policy for the sensor.
 - [ ] The load of Intel and NVIDIA graphics cards.

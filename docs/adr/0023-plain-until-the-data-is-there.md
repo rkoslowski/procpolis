@@ -52,4 +52,4 @@ Not decided, but this is what the code should not stand in the way of:
 
 - The load of a single process can't be seen in the scene any more, only in the list, the inspector and, for groups, the town hall.
 - The public demo and the video come much later than planned.
-- The code of the figures and the lines is in the history: `web/src/scene/people.ts` and `streaks.ts`, before this ADR.
+- The code of the figures and the lines (since 2026-12-24 there are new ones, `web/src/scene/calls.ts`) is in the history: `web/src/scene/people.ts` and `streaks.ts`, before this ADR.

@@ -150,7 +150,8 @@ Before each, also the slow checks: the build with Clang, the thread checks (TSan
 
 ## Not in this plan
 
-- Fog, bloom, buildings that grow smoothly, and lines from the kernel to started programs: the rest of step 6 of the visual pass.
+- Fog, bloom, buildings that grow smoothly, and lines from the kernel to started programs: the rest of step 6 of the visual pass. Decided since
+  then, see [todo.md](todo.md).
 - Load of Intel and NVIDIA graphics cards.
 - Replay in the browser, redaction, public demo and video: they follow after this, as `scope.md` says.
 - The sensor still reads everything, also what is only in the info panel now.

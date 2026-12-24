@@ -21,6 +21,8 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Glow, for a moment | Something just happened | On the edge of the roof and on the street. Blue: started; white: changed; red: failed, which stays for ten seconds and isn't covered by the others |
 | Marks on the roof | Something is wrong or special, and stays | A red beacon for a failed unit, smoke for a crash |
 | Motion | Flow: work, data, traffic. The more, the faster; what stands still has nothing to do | Turbines turn with the clock rate, the turntable of a disk turns while it is read or written, vans drive through the gate while a program sends |
+| Rising and sinking | A file is new, or was deleted | A house comes out of the ground, or goes into it, in less than a second. Never with reduced motion |
+| A light in the air | The kernel starts a program (execve) | From the dome of the Reichstag to the program, blue like its glow. At most 24 at a time, and never with reduced motion |
 | Ring | What is selected | A white ring around the building of the selected process |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
