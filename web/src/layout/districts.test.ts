@@ -4,7 +4,9 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { FsStore, GROUND } from '../store/fs-store';
 import { columns, dir, file, type Item } from '../store/testing';
 import { CENTER } from './center';
-import { boxOf, CELL, CityLayout, pickRow, Use, type Half, type Hit } from './districts';
+import { bareOf, isYard, joinedOf, MOST, NEIGHBORS } from './houses';
+import { boxOf, CityLayout, pickRow, type Hit } from './districts';
+import { CELL, Use, type Half } from './plots';
 import { NOWHERE } from './path';
 import { hitBox, type Ray } from './treemap';
 import { finish } from './work';
@@ -45,7 +47,9 @@ function randomTree(count: number, random: () => number, dirShare = 0.2): Item[]
       items.push(dir(id, parent));
       dirs.push(id);
     } else {
-      items.push(file(id, parent, 2 ** (random() * 30)));
+      // Mostly text and source code, which form houses.
+      const name = `f${String(id)}.${['txt', 'c', 'txt', 'mp3'][id % 4] ?? ''}`;
+      items.push(file(id, parent, 2 ** (10 + random() * 14), name));
     }
   }
   return items;
@@ -78,6 +82,57 @@ function neighbors(half: Half, step: number): { beside: number[]; corners: numbe
       [-1, -1],
     ]),
   };
+}
+
+/** What is wrong with the houses. */
+function checkHouses(store: FsStore, layout: CityLayout): string[] {
+  const problems: string[] = [];
+  for (const half of [layout.north, layout.south]) {
+    for (let step = 0; step < half.used; step++) {
+      const row = half.file[step] ?? 0;
+      const section = layout.sections[row] ?? 0;
+      if (row === 0 || section === 0) {
+        continue;
+      }
+      const house = layout.houseOf(row);
+      const [first = 0] = house;
+      const isAlike = house.every(
+        (other) =>
+          parentOf(store, other) === parentOf(store, first) &&
+          layout.buildings[other] === layout.buildings[first] &&
+          (layout.height[other] === layout.height[first] ||
+            [other, first].some((one) => isYard(layout.sections[one] ?? 0))) &&
+          layout.floors[other] === layout.floors[first],
+      );
+      const isWhole = house.every((other) => layout.houseOf(other).length === house.length);
+      if (!isAlike || !isWhole || house.length > MOST || layout.floors[row] === 0) {
+        problems.push(`the house of ${String(row)}`);
+      }
+      // Where the house goes on, the walls meet.
+      const box = boxOf(layout, row);
+      NEIGHBORS.slice(0, 4).forEach(([x, z], bit) => {
+        const line = half.path.lineOf(step) + (half.isNorth ? -z : z);
+        const next = half.stepAt(half.path.columnOf(step) + x, line);
+        if ((joinedOf(section) & (1 << bit)) !== 0) {
+          const beside = half.file[next] ?? 0;
+          const other = boxOf(layout, beside);
+          const isTouching =
+            isYard(section) || isYard(layout.sections[beside] ?? 0)
+              ? true // a house in the yard stands free
+              : x === 0
+                ? z * (other.z - box.z) === (z > 0 ? box.depth : other.depth)
+                : x * (other.x - box.x) === (x > 0 ? box.width : other.width);
+          if (!isTouching || !house.includes(beside)) {
+            problems.push(`a gap next to ${String(row)}`);
+          }
+        }
+        if ((bareOf(section) & (1 << bit)) !== 0 && half.use[next] !== Use.Lot) {
+          problems.push(`a bare wall of ${String(row)} without a lot`);
+        }
+      });
+    }
+  }
+  return problems;
 }
 
 /** Everything that has to be true for a city at any time. Returns how many folders lie in pieces. */
@@ -118,7 +173,8 @@ function check(store: FsStore, layout: CityLayout): number {
       files += 1;
       demand(half.file[step] === row && half.use[step] === Use.File, `${String(row)} is there`);
       demand(half.folder[step] === parent, `${String(row)} is on the ground of its folder`);
-      demand(box.x > x && box.x + box.width < x + CELL, 'inside its plot');
+      demand(box.x >= x && box.x + box.width <= x + CELL, 'inside its plot');
+      demand(box.z >= z && box.z + box.depth <= z + CELL, 'inside its plot');
       continue;
     }
     // Its ground is connected, and inside that of its parent.
@@ -143,6 +199,7 @@ function check(store: FsStore, layout: CityLayout): number {
     const isCut = [...ground].some((at) => half.district[at] !== -1);
     pieces += isCut && ![...open].every((at) => half.district[at] === -1) ? 1 : 0;
   }
+  problems.push(...checkHouses(store, layout));
   expect(problems).toEqual([]);
   const built = [layout.north, layout.south].flatMap((half) =>
     Array.from(half.file.subarray(0, half.used)).filter((row) => row !== 0),
@@ -157,7 +214,7 @@ const plan = (store: FsStore, layout: CityLayout): string[] =>
   [layout.north, layout.south].flatMap((half) =>
     Array.from({ length: half.used }, (_, step) => {
       const [folder, file] = [half.folder[step] ?? 0, half.file[step] ?? 0];
-      return [half.use[step], store.ids[folder], store.ids[file]].join();
+      return [half.use[step], store.ids[folder], store.ids[file], layout.sections[file]].join();
     }),
   );
 
@@ -242,7 +299,12 @@ describe('CityLayout', () => {
           const victim = pick([...alive.values()].filter((item) => item.parent !== 0));
           const action = random();
           if (action < 0.45 || victim === undefined) {
-            put(random() < 0.3 ? dir(nextId++, parent) : file(nextId++, parent, random() * 1e6));
+            const id = nextId++;
+            put(
+              random() < 0.3
+                ? dir(id, parent)
+                : file(id, parent, random() * 1e6, `n${String(id)}.${id % 3 === 0 ? 'c' : 'txt'}`),
+            );
           } else if (action < 0.55) {
             put({ ...victim, size: random() * 1e6 });
           } else if (action < 0.78) {
@@ -431,6 +493,9 @@ describe('pickRow', () => {
     const layout = fresh(store);
     for (const half of [layout.north, layout.south]) {
       for (let step = 0; step < half.used; step++) {
+        if (layout.sections[half.file[step] ?? 0] !== 0) {
+          continue; // walls can reach the edge of the plot
+        }
         const x = half.xOf(half.path.columnOf(step)) + 0.5; // next to the house
         const z = half.zOf(half.path.lineOf(step)) + 0.5;
         const hit = pickRow(layout, { origin: { x, y: 99, z }, direction: { x: 0, y: -1, z: 0 } });

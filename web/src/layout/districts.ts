@@ -1,9 +1,21 @@
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { GROUND, type FsStore } from '../store/fs-store';
-import { isOfSystem, NORTH_EDGE, SOUTH_EDGE } from './center';
+import { Building, buildingOf } from './buildings';
+import { isOfSystem } from './center';
+import {
+  BLOCK,
+  blockOf,
+  floorsOf,
+  footprintOf,
+  joinedOf,
+  mergeBlock,
+  NEIGHBORS,
+  sectionHeight,
+} from './houses';
 import { METER } from './landmark';
-import { NOWHERE, Path } from './path';
-import { buildingHeight, hitBox, roomFor, type Box, type Ray, type Rect } from './treemap';
+import { NOWHERE } from './path';
+import { CELL, FLOOR, Half, Use } from './plots';
+import { buildingHeight, hitBox, roomFor, type Box, type Ray } from './treemap';
 import { finish, Pace, type Work } from './work';
 
 // The city plan (ADR 0036): districts made of equal plots. One winding path visits the plots of each half of the
@@ -11,12 +23,8 @@ import { finish, Pace, type Work } from './work';
 // lies inside its parent. Where large folders touch, the plots between them become streets.
 // Pure TypeScript, no DOM and no Three.js.
 
-/** The side of a plot, in world units: 20 m. */
-export const CELL = 10;
 /** The side of a house that stands alone. It is in the middle of its plot. */
 const HOUSE = 7;
-/** How high the ground of the files lies. */
-export const FLOOR = 0.5;
 /** Folders that need this many plots are districts of their own, with streets around them. */
 const LARGE = 60;
 /** The share of a large folder that is free at least. */
@@ -34,21 +42,6 @@ const LONG = 60_000;
 
 const NONE = -1;
 const NO_ROWS: readonly number[] = [];
-
-/** What a plot is used for. */
-export const Use = {
-  /** Beyond the end of the path. */
-  Nothing: 0,
-  File: 1,
-  /** Room for a file or a folder. */
-  Park: 2,
-  /** The same, but something stood here: a bare lot between its neighbors. */
-  Lot: 3,
-  Street: 4,
-  /** Next to a street, where nothing is ever built. */
-  Green: 5,
-} as const;
-export type Use = (typeof Use)[keyof typeof Use];
 
 const BESIDE = [
   [0, -1],
@@ -71,125 +64,8 @@ const AROUND = [
 /** What the plan has to know about files and folders to put them in their places. */
 type Tree = Pick<FsStore, 'kinds' | 'parents' | 'names' | 'indexOf'>;
 
-/** The plots of one half of the city, by step of its path. */
-export class Half {
-  path = new Path(1);
-  /** The number of steps in use. */
-  used = 0;
-  use = new Uint8Array(0);
-  /** The folder on whose ground a plot lies. For a street, the one that contains both sides. */
-  folder = new Int32Array(0);
-  /** The row of the file, or 0. */
-  file = new Int32Array(0);
-  /** The large folder that a plot was built for, or NONE for streets and the green next to them. */
-  district = new Int32Array(0);
-  /** Plots between the left edge of the first square and the middle of the city. */
-  private left = 0;
-  /** The pieces of the path that have changed since the last call of takeDirty(). */
-  private dirty: { from: number; to: number }[] = [];
-
-  constructor(readonly isNorth: boolean) {}
-
-  /** Starts over, with squares that are 2 ** bits plots wide and room for about `expected` plots. */
-  reset(bits: number, expected: number): void {
-    this.path = new Path(bits);
-    this.used = 0;
-    this.reserve(expected);
-  }
-
-  /** Puts the middle of what is used at the middle of the city. */
-  center(): void {
-    this.left = -Math.round(this.columns / 2);
-  }
-
-  /** How many columns and lines are in use, in steps of half a square. */
-  get columns(): number {
-    const { side } = this.path;
-    const rest = this.used % (side * side);
-    const whole = Math.floor(this.used / (side * side)) * side;
-    return whole + (rest === 0 ? 0 : rest <= (side * side) / 2 ? Math.ceil(side / 2) : side);
-  }
-
-  get lines(): number {
-    const { side } = this.path;
-    return this.used <= (side * side) / 4 ? Math.ceil(side / 2) : side;
-  }
-
-  xOf(column: number): number {
-    return (this.left + column) * CELL;
-  }
-
-  zOf(line: number): number {
-    return this.isNorth ? NORTH_EDGE * METER - (line + 1) * CELL : SOUTH_EDGE * METER + line * CELL;
-  }
-
-  /** The column and line at a point, which can be beyond the edge. */
-  columnAt(x: number): number {
-    return Math.floor(x / CELL) - this.left;
-  }
-
-  lineAt(z: number): number {
-    return this.isNorth
-      ? Math.ceil((NORTH_EDGE * METER - z) / CELL) - 1
-      : Math.floor((z - SOUTH_EDGE * METER) / CELL);
-  }
-
-  /** The step at a plot, or NOWHERE if nothing is there. */
-  stepAt(column: number, line: number): number {
-    const step = this.path.stepAt(column, line);
-    return step < this.used ? step : NOWHERE;
-  }
-
-  get ground(): Rect {
-    const [width, depth] = [this.columns * CELL, this.lines * CELL];
-    const z = this.isNorth ? NORTH_EDGE * METER - depth : SOUTH_EDGE * METER;
-    return { x: this.xOf(0), z, width, depth };
-  }
-
-  set(step: number, use: Use, folder: number, file: number, district: number): void {
-    if (step >= this.use.length) {
-      this.reserve(Math.max(1024, step + 1, Math.ceil(step * 1.5)));
-    }
-    this.use[step] = use;
-    this.folder[step] = folder;
-    this.file[step] = file;
-    this.district[step] = district;
-    this.touch(step, step + 1);
-  }
-
-  touch(from: number, to: number): void {
-    const last = this.dirty.at(-1);
-    if (last !== undefined && from >= last.from && from <= last.to) {
-      last.to = Math.max(last.to, to);
-    } else {
-      this.dirty.push({ from, to });
-    }
-  }
-
-  /** The pieces of the path that have changed since the last call. They can overlap. */
-  takeDirty(): readonly { readonly from: number; readonly to: number }[] {
-    const { dirty } = this;
-    this.dirty = [];
-    return dirty.map(({ from, to }) => ({ from, to: Math.min(to, this.use.length) }));
-  }
-
-  private reserve(capacity: number): void {
-    if (capacity <= this.use.length) {
-      return;
-    }
-    const wide = (old: Int32Array): Int32Array<ArrayBuffer> => {
-      const larger = new Int32Array(capacity);
-      larger.set(old);
-      return larger;
-    };
-    const use = new Uint8Array(capacity);
-    use.set(this.use);
-    this.use = use;
-    this.folder = wide(this.folder);
-    this.file = wide(this.file);
-    this.district = wide(this.district);
-  }
-}
+/** One number for a plot of either half. */
+const plotOf = (half: Half, step: number): number => 2 * step + (half.isNorth ? 1 : 0);
 
 /** Somebody who left the city or another folder, with where they were. */
 interface Leaver {
@@ -232,6 +108,14 @@ export class CityLayout {
   /** The piece of the path that belongs to a folder. A file has only a start. NOWHERE without a place. */
   start = new Int32Array(0);
   private end = new Int32Array(0);
+  /** Which building each row has: a value of `Building`. */
+  buildings = new Uint8Array(0);
+  /** How many floors a file has if it becomes part of a house, or 0. */
+  floors = new Uint8Array(0);
+  /** Which part of a house a file is (houses.ts), or 0 if it stands alone. */
+  sections = new Uint16Array(0);
+  /** The plot for which `sections` was found: twice its step, plus 1 in the north. */
+  private plots = new Int32Array(0);
 
   readonly north = new Half(true);
   readonly south = new Half(false);
@@ -325,8 +209,13 @@ export class CityLayout {
     }
     yield;
     const { regrouped } = yield* layout.regroup(tree, rows);
+    for (const row of rows) {
+      if (layout.pace.isDue()) yield;
+      layout.buildings[row] = buildingOf(store, row);
+    }
     yield* layout.recount(regrouped);
     yield* layout.layEverything(store);
+    yield* layout.mergeAll(store);
     layout.changed = [];
     return layout;
   }
@@ -340,15 +229,20 @@ export class CityLayout {
     finish(this.reserve(store.ids.length));
     this.changed = [];
     const changes = finish(this.regroup(store, touched));
+    for (const row of touched) {
+      this.buildings[row] = buildingOf(store, row);
+    }
     this.release(changes);
     const order = finish(this.recount(changes.regrouped));
     if (!this.isLaidOut || this.isMuch(touched.length - changes.resized.length)) {
       finish(this.layEverything(store));
+      finish(this.mergeAll(store));
     } else {
       this.settle(store, order, isHurried);
       for (const row of changes.resized) {
         this.placeFile(store, row);
       }
+      this.merge(store, touched);
     }
     return this.changed;
   }
@@ -871,6 +765,8 @@ export class CityLayout {
     this.start[row] = NOWHERE;
     this.end[row] = NOWHERE;
     this.isLarge[row] = 0;
+    this.sections[row] = 0;
+    this.floors[row] = 0;
     this.place(row, 0, 0, 0, 0, 0);
     this.top[row] = 0;
   }
@@ -1018,6 +914,68 @@ export class CityLayout {
     return true;
   }
 
+  // ---------- houses ----------
+
+  /** Finds the houses again wherever files came, went, or became other ones. */
+  private merge(store: FsStore, touched: readonly number[]): void {
+    /** Blocks of the path, twice their number, plus 1 in the north. */
+    const blocks = new Set<number>();
+    const note = (plot: number): void => {
+      if (plot >= 0) {
+        blocks.add(2 * blockOf(plot >> 1) + (plot & 1));
+      }
+    };
+    for (const rows of [touched, this.changed]) {
+      for (const row of rows) {
+        note(this.plots[row] ?? NOWHERE);
+        const step = this.start[row] ?? NOWHERE;
+        const plot = step === NOWHERE ? NOWHERE : plotOf(this.halfOf(row), step);
+        this.plots[row] = plot;
+        note(plot); // a new folder can take a bare lot too
+      }
+    }
+    for (const block of blocks) {
+      this.mergeBlock(store, (block & 1) === 1 ? this.north : this.south, block >> 1);
+    }
+  }
+
+  private *mergeAll(store: FsStore): Work<void> {
+    for (const half of [this.north, this.south]) {
+      for (let block = 0; block * BLOCK < half.used; block++) {
+        if (block % 64 === 0) yield;
+        this.mergeBlock(store, half, block);
+      }
+    }
+  }
+
+  private mergeBlock(store: FsStore, half: Half, block: number): void {
+    mergeBlock(half, block, this.floors, this.buildings, (row, step, section) => {
+      this.plots[row] = plotOf(half, step);
+      this.placeSection(store, row, section);
+    });
+  }
+
+  /** All files in the house of a file, itself included. */
+  houseOf(row: number): readonly number[] {
+    const half = this.halfOf(row);
+    const { path } = half;
+    const house = [row];
+    for (const other of house) {
+      const step = this.start[other] ?? 0;
+      const joined = joinedOf(this.sections[other] ?? 0);
+      NEIGHBORS.slice(0, 4).forEach(([x, z], bit) => {
+        if ((joined & (1 << bit)) !== 0) {
+          const line = path.lineOf(step) + (half.isNorth ? -z : z);
+          const next = half.file[path.stepAt(path.columnOf(step) + x, line)] ?? 0;
+          if (!house.includes(next)) {
+            house.push(next);
+          }
+        }
+      });
+    }
+    return house;
+  }
+
   // ---------- boxes ----------
 
   /** Gives everything inside of `roots` its box. */
@@ -1087,21 +1045,47 @@ export class CityLayout {
     }
   }
 
-  /** The box of a file, on the plot that it has. */
+  /** The box of a file, on the plot that it has. merge() finds out later whether it is in the right house. */
   private placeFile(store: FsStore, row: number, isLonely = true): void {
     const step = this.start[row] ?? NOWHERE;
     if (step === NOWHERE) {
       return;
     }
-    const half = this.halfOf(row);
-    const margin = (CELL - HOUSE) / 2;
-    const x = half.xOf(half.path.columnOf(step)) + margin;
-    const z = half.zOf(half.path.lineOf(step)) + margin;
-    this.place(row, x, z, HOUSE, HOUSE, buildingHeight(store.sizes[row] ?? 0));
-    this.top[row] = FLOOR + (this.height[row] ?? 0);
+    const size = store.sizes[row] ?? 0;
+    const floors = floorsOf(this.buildings[row] ?? Building.Unknown, size);
+    this.floors[row] = floors;
+    const isHere = this.plots[row] === plotOf(this.halfOf(row), step);
+    this.placeSection(store, row, isHere && floors !== 0 ? (this.sections[row] ?? 0) : 0);
+    // Whether it stands alone or not: for the folders around it, this is only the most that is possible.
+    const height = Math.max(
+      buildingHeight(size),
+      floors === 0 ? 0 : sectionHeight(floors, 0) * METER,
+    );
+    this.top[row] = FLOOR + height;
     if (isLonely) {
       this.widen(row);
     }
+  }
+
+  /** The box of a file as this part of a house, or of one that stands alone. */
+  private placeSection(store: FsStore, row: number, section: number): void {
+    const half = this.halfOf(row);
+    const step = this.start[row] ?? 0;
+    const x = half.xOf(half.path.columnOf(step));
+    const z = half.zOf(half.path.lineOf(step));
+    if (this.sections[row] !== section) {
+      this.sections[row] = section;
+      this.changed.push(row);
+    }
+    if (section === 0) {
+      const margin = (CELL - HOUSE) / 2;
+      const height = buildingHeight(store.sizes[row] ?? 0);
+      this.place(row, x + margin, z + margin, HOUSE, HOUSE, height);
+      return;
+    }
+    const print = footprintOf(section);
+    const height = sectionHeight(this.floors[row] ?? 0, section) * METER;
+    this.place(row, x + print.x, z + print.z, print.width, print.depth, height);
   }
 
   /** The box of a folder on a single plot. */
@@ -1179,6 +1163,10 @@ export class CityLayout {
     this.level = grown(this.level, new Uint16Array(capacity));
     yield;
     this.isDir = grown(this.isDir, new Uint8Array(capacity));
+    this.buildings = grown(this.buildings, new Uint8Array(capacity));
+    this.floors = grown(this.floors, new Uint8Array(capacity));
+    this.sections = grown(this.sections, new Uint16Array(capacity));
+    this.plots = grown(this.plots, new Int32Array(capacity).fill(NOWHERE, old));
     this.isLarge = grown(this.isLarge, new Uint8Array(capacity));
     this.isNorth = grown(this.isNorth, new Uint8Array(capacity));
     yield;

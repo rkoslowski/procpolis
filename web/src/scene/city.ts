@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
-import { Building, buildingOf } from '../layout/buildings';
+import { Building } from '../layout/buildings';
 import { BANK, CENTER, groundOf } from '../layout/center';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
-import { boxOf, FLOOR, pickRow, type CityLayout } from '../layout/districts';
+import { boxOf, pickRow, type CityLayout } from '../layout/districts';
+import { FLOOR } from '../layout/plots';
 import { borderOf } from '../layout/ground';
 import type { Road } from '../layout/roads';
 import type { Box } from '../layout/treemap';
@@ -85,8 +86,6 @@ interface Flight {
 /** What is drawn for one plan of the city. A new plan gets a new one. */
 export interface Drawn {
   readonly layout: CityLayout;
-  /** Which building each row has. */
-  buildings: Uint8Array;
   readonly boxes: Boxes;
   /** Paving, lawns and streets of the files. */
   readonly sheets: Ground;
@@ -206,15 +205,13 @@ export class City {
     const { rowCount } = store;
     const drawn: Drawn = {
       layout,
-      buildings: new Uint8Array(Math.ceil(rowCount * 1.25)),
       boxes: new Boxes(this.openBox, this.material),
       sheets: new Ground(),
     };
-    yield* drawn.boxes.arrange(layout, drawn.buildings.length);
+    yield* drawn.boxes.arrange(layout, rowCount);
     const pace = new Pace();
     for (let row = 0; row < rowCount; row++) {
       if (pace.isDue()) yield;
-      drawn.buildings[row] = buildingOf(store, row);
       this.writeBox(row, drawn);
       this.writeColor(row, drawn);
     }
@@ -266,15 +263,6 @@ export class City {
       this.shine.show(drawn.layout, this.lights);
     }
     this.fit(drawn.layout);
-    if (store.rowCount > drawn.buildings.length) {
-      const grown = new Uint8Array(Math.ceil(store.rowCount * 1.25));
-      grown.set(drawn.buildings);
-      drawn.buildings = grown;
-    }
-    // A new name can make another building of a file without moving it.
-    for (const row of touched) {
-      drawn.buildings[row] = buildingOf(store, row);
-    }
     for (const row of changed) {
       this.writeBox(row, drawn);
     }
@@ -318,7 +306,7 @@ export class City {
     }
     // Without a lens, folders have no color of their own.
     this.isPaintStale ||=
-      this.lens !== null && rows.some((row) => drawn.buildings[row] === Building.Folder);
+      this.lens !== null && rows.some((row) => drawn.layout.buildings[row] === Building.Folder);
   }
 
   /** Lights windows where somebody is: how many processes run the program of a row, and how many processors they use. */
@@ -500,8 +488,7 @@ export class City {
     this.outline.scale.set(width, height, depth);
     this.outline.position.set(x, base, z);
     // Above everything that stands on a directory.
-    const top =
-      typeof selected === 'number' ? (this.drawn?.layout.top[selected] ?? 0) : base + height;
+    const top = folder === null ? base + height : (this.drawn?.layout.top[folder] ?? 0);
     // The middle of the box around a folder can lie outside of it.
     const middle = folder === null ? undefined : this.drawn?.layout.heart(folder);
     this.beam.position.set(middle?.x ?? x + width / 2, top, middle?.z ?? z + depth / 2);
@@ -558,10 +545,13 @@ export class City {
     }
   }
 
-  private writeBox(row: number, { layout, buildings, boxes }: Drawn): void {
+  private writeBox(row: number, { layout, boxes }: Drawn): void {
     // Where a model stands, there is no box. A folder is part of the ground.
     const isShown = this.drawn?.layout === layout && this.models.has(row);
-    boxes.setBox(row, isShown || buildings[row] === Building.Folder ? null : boxOf(layout, row));
+    boxes.setBox(
+      row,
+      isShown || layout.buildings[row] === Building.Folder ? null : boxOf(layout, row),
+    );
   }
 
   /** The color that a lens puts over a row, or null if it has its own colors. */
@@ -582,8 +572,8 @@ export class City {
     return warmth + litShare(level);
   };
 
-  private writeColor(row: number, { buildings, boxes }: Drawn): void {
-    const building = buildings[row] ?? Building.Unknown;
+  private writeColor(row: number, { layout, boxes }: Drawn): void {
+    const building = layout.buildings[row] ?? Building.Unknown;
     const paint = this.paintOf(row);
     this.color.copy(paint ?? WALLS[building] ?? LENS_OTHER);
     if (paint === null) {
@@ -628,14 +618,7 @@ export class City {
     if (now >= this.modelsDue && (moved || this.modelsStale)) {
       this.chosenFrom.copy(this.camera.matrixWorld);
       const height = this.canvas.clientHeight;
-      const swapped = this.models.choose(
-        layout,
-        drawn.buildings,
-        this.camera,
-        height,
-        this.paintOf,
-        this.litOf,
-      );
+      const swapped = this.models.choose(layout, this.camera, height, this.paintOf, this.litOf);
       for (const row of swapped) {
         this.writeBox(row, drawn);
       }

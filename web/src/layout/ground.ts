@@ -1,4 +1,5 @@
-import { CELL, Use, type CityLayout, type Half } from './districts';
+import type { CityLayout } from './districts';
+import { CELL, Use, type Half } from './plots';
 import { NOWHERE } from './path';
 
 // What the ground of the files looks like, plot by plot: a map with one number for each, from which scene/ground.ts

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { FsStore } from '../store/fs-store';
 import { columns, dir, file, type Item } from '../store/testing';
-import { CityLayout, Use, type Half } from './districts';
+import { CityLayout } from './districts';
+import { Use, type Half } from './plots';
 import {
   BITS,
   borderOf,

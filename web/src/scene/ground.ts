@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-import { CELL, FLOOR, Use, type CityLayout, type Half } from '../layout/districts';
+import type { CityLayout } from '../layout/districts';
+import { CELL, FLOOR, Use, type Half } from '../layout/plots';
 import { BITS, drawMap, mapWidth } from '../layout/ground';
 import { finish, type Work } from '../layout/work';
 import { DAY, NOISE } from './kit/material';

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 
 import { Building, STAGES, stageOf } from '../layout/buildings';
-import { CELL, FLOOR, type CityLayout } from '../layout/districts';
+import type { CityLayout } from '../layout/districts';
+import { bareOf, joinedOf, shapeOf } from '../layout/houses';
+import { CELL, FLOOR } from '../layout/plots';
 import { plotsAround, treesOn } from '../layout/ground';
 import type { Box } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
 import { build, hasModel, type Built } from './kit';
 import { houseMaterial } from './kit/material';
 import { PARK_HEIGHT } from './kit/park';
+import { buildSection, Style } from './kit/section';
 
 /** A building gets a model once it is about this large on screen, in pixels, … */
 const SIMPLE_FROM = 16;
@@ -24,9 +27,41 @@ interface Candidate extends Box {
   /** The file, or null for trees. */
   readonly row: number | null;
   readonly distance: number;
-  /** Which model: building, then stage. */
+  /** Which model: building, then stage. Or what modelOf() gives. */
   readonly model: number;
+  /** Quarter turns clockwise, seen from above. */
+  readonly turns: number;
   readonly size: number;
+}
+
+/** Numbers of models from here on are sections of a house. */
+const SECTIONS = 1 << 19;
+/** Quarter turns clockwise. */
+const TURNS = [0, 1, 2, 3].map((turns) =>
+  new THREE.Matrix4().makeRotationY((-turns * Math.PI) / 2),
+) as [THREE.Matrix4, ...THREE.Matrix4[]];
+/** Neighbors have slightly different fronts. */
+const VARIANTS = 3;
+
+/** The number of the model of a section: its shape in 12 bits, then the variant, the floors and the style. */
+const modelOf = (shape: number, variant: number, floors: number, style: Style): number =>
+  SECTIONS | shape | (variant << 12) | (floors << 14) | (style << 18);
+
+/** Builds the model with this number. */
+function buildModel(model: number, detailed: boolean): Built {
+  if (model < SECTIONS) {
+    return build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
+  }
+  return buildSection(
+    {
+      joined: joinedOf(model),
+      bare: bareOf(model),
+      variant: (model >> 12) & 3,
+      floors: (model >> 14) & 15,
+      style: ((model >> 18) & 1) as Style,
+    },
+    detailed,
+  );
 }
 
 /** How high the edge of the roof is, compared with the whole building: the highest point at a corner. */
@@ -64,6 +99,7 @@ export class Models {
   private shown: ReadonlyMap<number, number> = new Map();
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
+  private readonly moved = new THREE.Matrix4();
   private readonly box = new THREE.Box3();
   private readonly wide = new THREE.PerspectiveCamera();
   /** Triangles in the last choice. */
@@ -101,13 +137,12 @@ export class Models {
    */
   choose(
     layout: CityLayout,
-    buildings: Uint8Array,
     camera: THREE.PerspectiveCamera,
     screenHeight: number,
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
   ): number[] {
-    const candidates = this.near(layout, buildings, camera, screenHeight);
+    const candidates = this.near(layout, camera, screenHeight);
     const chosen = new Map<Batch, Candidate[]>();
     let simpleLeft = SIMPLE_BUDGET;
     let detailedLeft = DETAILED_BUDGET;
@@ -177,7 +212,6 @@ export class Models {
   /** Files with a model that are large enough on screen, the nearest first. */
   private near(
     layout: CityLayout,
-    buildings: Uint8Array,
     camera: THREE.PerspectiveCamera,
     screenHeight: number,
   ): Candidate[] {
@@ -193,7 +227,7 @@ export class Models {
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
       for (const row of layout.children(dir)) {
-        const building = (buildings[row] ?? Building.Unknown) as Building;
+        const building = (layout.buildings[row] ?? Building.Unknown) as Building;
         const isFolder = building === Building.Folder;
         if (!isFolder && !hasModel(building)) {
           continue;
@@ -217,8 +251,23 @@ export class Models {
           open.push(row);
         } else {
           const height = layout.height[row] ?? 0;
-          const model = building * STAGES + stageOf(height);
-          found.push({ row, x, z, base, width, depth, height, distance, size, model });
+          const section = layout.sections[row] ?? 0;
+          if (section === 0) {
+            const model = building * STAGES + stageOf(height);
+            found.push({ row, x, z, base, width, depth, height, distance, size, model, turns: 0 });
+            continue;
+          }
+          // The model of a section fills the whole plot.
+          const half = layout.halfOf(row);
+          const step = layout.start[row] ?? 0;
+          const style = building === Building.Source ? Style.Office : Style.Tenement;
+          const { shape, turns } = shapeOf(section);
+          found.push({
+            ...{ row, base, height, distance, size, turns, width: CELL, depth: CELL },
+            x: half.xOf(half.path.columnOf(step)),
+            z: half.zOf(half.path.lineOf(step)),
+            model: modelOf(shape, row % VARIANTS, layout.floors[row] ?? 0, style),
+          });
         }
       }
     }
@@ -251,7 +300,7 @@ export class Models {
           const kind = trees.isAvenue ? Building.Avenue : Building.Park;
           found.push({
             ...{ row: null, x, z, base: FLOOR, width: CELL, depth: CELL, height },
-            ...{ distance, size, model: kind * STAGES + trees.group },
+            ...{ distance, size, model: kind * STAGES + trees.group, turns: 0 },
           });
         }
       });
@@ -263,7 +312,7 @@ export class Models {
     const key = `${String(model)}${detailed ? 'd' : 's'}`;
     let batch = this.batches.get(key);
     if (batch === undefined) {
-      const built = build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
+      const built = buildModel(model, detailed);
       batch = {
         built,
         eaves: eavesOf(built.geometry),
@@ -309,8 +358,15 @@ export class Models {
     if (shown.length === 0) {
       return;
     }
-    shown.forEach(({ row, x, z, base, width, depth, height }, i) => {
+    shown.forEach(({ row, x, z, base, width, depth, height, turns }, i) => {
       this.matrix.makeScale(width, height, depth).setPosition(x, base, z);
+      if (turns > 0) {
+        // Around the middle of the plot.
+        this.matrix
+          .setPosition(-width / 2, 0, -depth / 2)
+          .premultiply(TURNS[turns] ?? TURNS[0])
+          .premultiply(this.moved.makeTranslation(x + width / 2, base, z + depth / 2));
+      }
       mesh.setMatrixAt(i, this.matrix);
       this.dress(mesh, i, row, paint, lit);
     });

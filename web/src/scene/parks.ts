@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-import { CELL, FLOOR, type CityLayout } from '../layout/districts';
+import type { CityLayout } from '../layout/districts';
+import { CELL, FLOOR } from '../layout/plots';
 import { AVENUES, pondsOn, TREE_GROUPS, treesOn, type Trees } from '../layout/ground';
 import { farTrees, PARK_HEIGHT } from './kit/park';
 

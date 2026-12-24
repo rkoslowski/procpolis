@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 
+import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
 import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
-import { CityLayout, Use } from './layout/districts';
+import { CityLayout } from './layout/districts';
+import { bareOf } from './layout/houses';
+import { Use } from './layout/plots';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
 import { METER } from './layout/landmark';
@@ -546,8 +549,10 @@ function makeStore(): FsStore {
     folders.push(++id);
     batch.push(dir(id, parent));
     const files = Math.floor(2 + 30 * r() ** 3 * (r() < 0.03 ? 12 : 1));
+    // Most files of a folder are of the same kind.
+    const usual = r();
     for (let i = 0; i < files; i++) {
-      let pick = r();
+      let pick = r() < 0.7 ? usual : r();
       const [ending] = ENDINGS.find(([, share]) => (pick -= share) < 0) ?? ['.txt'];
       // Many small files and few huge ones: the logarithm of the size is normally distributed.
       const normal = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
@@ -582,6 +587,18 @@ const laidOut = performance.now();
 const city = new City(element('canvas') as HTMLCanvasElement, element('labels'));
 city.moveIn(finish(city.prepare(layout, store)), store);
 const written = performance.now();
+if (query.has('lots')) {
+  // Every seventh file goes, which leaves bare lots.
+  const gone = [...store.ids].filter(
+    (id, row) => row % 7 === 3 && store.kinds[row] === EntityKind.File,
+  );
+  // A few at a time: if many go at once, the city is laid out anew, without gaps.
+  for (let i = 0; i < gone.length; i += 100) {
+    store.applyDeletes(Uint32Array.from(gone.slice(i, i + 100)));
+    const touched = store.takeTouched();
+    city.update(store, layout.update(store, touched), touched);
+  }
+}
 const lens = LENSES[Number(query.get('lens') ?? -1)];
 if (lens !== undefined) {
   city.setLens(new LensView(lens, store));
@@ -863,6 +880,34 @@ if (landmark !== undefined) {
   };
   setInterval(flash, 700);
   city.lookFrom(new THREE.Vector3(x + 22, base + 30, z + 42), new THREE.Vector3(x, base, z));
+} else if (view === 'houses' || view === 'street') {
+  // The house in the south that is largest, and has the most others in its folder.
+  let best = GROUND;
+  let most = 0;
+  for (let row = 1; row < store.rowCount; row++) {
+    const section = layout.sections[row] ?? 0;
+    const isWanted = query.has('bare') ? bareOf(section) !== 0 : section !== 0;
+    const isHouse = isWanted && layout.halfOf(row) === layout.south;
+    if (isHouse && store.names[row]?.endsWith(query.get('of') ?? '.html') === true) {
+      const others = layout.children(store.indexOf(store.parents[row] ?? 0) ?? GROUND);
+      const merged = others.filter((other) => layout.sections[other] !== 0).length;
+      const count = Math.min(200, merged) + layout.houseOf(row).length;
+      if (count > most) {
+        most = count;
+        best = row;
+      }
+    }
+  }
+  const x = (layout.x[best] ?? 0) + 5;
+  const z = (layout.z[best] ?? 0) + 5;
+  if (view === 'houses') {
+    city.lookFrom(new THREE.Vector3(x - 35, 48, z + 55), new THREE.Vector3(x, 0, z));
+  } else {
+    city.lookFrom(new THREE.Vector3(x - 9, 3, z + 22), new THREE.Vector3(x + 4, 4, z));
+  }
+  if (query.has('select')) {
+    city.select(best);
+  }
 } else if (view === 'district') {
   // The folder with about 150 files that is nearest to the middle.
   let best = GROUND;

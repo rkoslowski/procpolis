@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { CELL, FLOOR, type CityLayout } from '../layout/districts';
+import type { CityLayout } from '../layout/districts';
+import { CELL, FLOOR } from '../layout/plots';
 import { hasLamp, plotsAround } from '../layout/ground';
 import { LAMP_AT } from './ground';
 import { DAY } from './kit/material';
