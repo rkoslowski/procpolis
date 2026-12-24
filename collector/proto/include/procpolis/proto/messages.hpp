@@ -476,6 +476,9 @@ struct FrameContent {
 /// One live frame.
 [[nodiscard]] Bytes encode_delta(std::uint64_t tick, const Delta& delta);
 
+/// A frame that was read before, with its own times and flags instead of those of now.
+[[nodiscard]] Bytes encode_again(const FrameContent& frame);
+
 enum class DecodeError : std::uint8_t {
     TooSmall,     ///< Shorter than a size prefix plus a root offset.
     TooLarge,     ///< Longer than the caller allows.

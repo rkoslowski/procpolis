@@ -13,6 +13,7 @@ export class Clock {
     private readonly text: HTMLOutputElement,
     private readonly follows: HTMLInputElement,
     private readonly change: (hour: number) => void,
+    private readonly now: () => Date = () => new Date(),
   ) {
     slider.addEventListener('input', () => {
       follows.checked = false; // whoever moves it wants another time
@@ -27,7 +28,7 @@ export class Clock {
   /** Moves on with the clock, if it should. */
   refresh(): void {
     if (this.follows.checked) {
-      this.slider.value = String(hourOf(new Date()));
+      this.slider.value = String(hourOf(this.now()));
       this.show();
     }
   }

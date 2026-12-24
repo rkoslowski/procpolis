@@ -17,6 +17,13 @@ export function deviceName(store: FactStore, group: string, item: string): strin
   return item;
 }
 
+/** The IDs of the modules that drive a device. Drivers that are built into the kernel have none in the city. */
+export const moduleLinks = (store: FactStore, group: string, item: string): string[] =>
+  (store.text(group, item, 'module') ?? '')
+    .split(', ')
+    .filter((module) => module !== '')
+    .map((module) => `modules/${module}`);
+
 /** The other PCI devices in the same IOMMU group, which can reach each other's memory. */
 export function iommuNeighbors(store: FactStore, address: string): string[] | null {
   const group = store.text(PCI, address, 'IOMMU group');

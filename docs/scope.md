@@ -7,8 +7,7 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 | --- | --- | --- |
 | Done | 183 | Works end to end |
 | Open | 0 | In one of the tracks R4 to R7, before M6 |
-| Maybe | 1 | Kept, but in no track: it waits for a way that works |
-| Out | 46 | Skipped, with a reason |
+| Out | 47 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
 **and** fits the city naturally. The column **Form** says how it is seen:
@@ -41,9 +40,9 @@ extended attributes, SELinux denials and the audit log.
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 0 |
 
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
-`Maybe` or `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
+`Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (done 25, open 0, maybe 1, out 1)
+## Filesystem and storage (done 25, open 0, out 2)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -67,7 +66,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Block devices | R4 | Place | yes | The quarter Storage: a roundhouse for each disk, with a locomotive for each 10% that is full; its partitions, and what is mapped from them (LUKS, LVM, RAID), zram and loop devices are details (ADR 0035). From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which turns its turntable |
 | btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the disk, in Storage: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
-| Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
+| Page cache residency | Out |  |  | Decided 2026-12-24, until then "maybe". It was to light the windows of files that are in memory. `cachestat` is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory (tried 2026-12-21). Asking about every file again and again would also cost the sensor too much, and lit windows already mean that a program runs. The Gasometer shows the page cache as a whole |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
 | Live file I/O | R6 | Look | yes | Look: a file glows white while a process writes to it (reading only in the inspector since 2026-12-23), and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
 | File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
@@ -199,7 +198,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | SELinux mode and policy | M2 ride | Look | yes | The flag on the roof (AppArmor's, where that does the job); the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
 | SELinux file labels | T1 | Detail | yes | Every file in the inspector. The lens went on 2026-12-23: few could read it |
-| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). Also those of AppArmor, on systems that have it instead. The attack-chain video comes in M6 |
+| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). Also those of AppArmor, on systems that have it instead. The attack-chain video comes after v1 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
 | Active LSMs | M2 ride | Detail | yes | Reichstag, the info panel of the visitor pavilion, in the order in which they are asked |
 | Yama ptrace scope | M2 ride | Look | yes | Reichstag, a bollard |
@@ -316,7 +315,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Uptime and load average | M2 ride | Detail | yes | Info panel of the power station |
+| Uptime and load average | M2 ride | Look | yes | The trains of the Ringbahn: the more load, the more of them (ADR 0037, decided 2026-12-24). The numbers and the uptime are in the info panel of the power station |
 | Pressure stall info | M2 ride | Detail | yes | Info panel of the power station |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
 | Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit says in its info panel how many errors and warnings it wrote in the last hour, with its last message; what has no unit (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |
@@ -357,6 +356,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Apps, and the back of the Container terminal |
 | 6 | Life: lit windows, glows, traffic, night and the time of day | Done: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, pumps, turntables, vans). No figures and no trains (2026-12-23) |
 | 7 | The files: streets with lamps, parks, woods around the city, a million files at about 60 frames per second | Done |
+| 8 | Folders as districts with uneven borders, and similar files as one house (ADR 0036) | Done |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

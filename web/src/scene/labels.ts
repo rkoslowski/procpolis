@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
-import type { CityLayout } from '../layout/treemap';
+import type { CityLayout } from '../layout/districts';
 import { GROUND } from '../store/fs-store';
 
 const MAX_LABELS = 60;
 /** Something gets a name once it is about this wide on screen, in pixels. */
 const MIN_WIDTH = 90;
+/** Folders are many, so they have to be larger. */
+const MIN_FOLDER_WIDTH = 420;
 const LINE_HEIGHT = 18;
+/** The name of a folder floats over the roofs in its middle. */
+const ABOVE = 9;
 /** Rough width of one character of the label font, in pixels. Only used to avoid overlaps. */
-const CHARACTER_WIDTH = 7;
+const CHARACTER_WIDTH = 7.5;
 
 /** Something that can have its name written over it. */
 export interface Nameable {
@@ -18,11 +22,17 @@ export interface Nameable {
   readonly width: number;
   /** Sanitized text. Only asked for if there is room, because sanitizing takes time. */
   readonly name: () => string;
+  /** Written on a sign. Only for landmarks, or there would be signs everywhere. */
+  readonly isSign?: boolean;
 }
+
+/** What matters more gets its name first. */
+const Rank = { Sign: 0, Place: 1, Folder: 2 } as const;
 
 interface Label {
   readonly at: THREE.Vector3;
   readonly text: string;
+  readonly rank: number;
 }
 
 /**
@@ -61,7 +71,10 @@ export class Labels {
       (w * focal) / Math.max(camera.position.distanceTo(point), 1e-3);
 
     const candidates = places
-      .map(({ at, width: w, name }) => ({ at, name, size: sizeAt(at, w) }))
+      .map(({ at, width: w, name, isSign }) => ({
+        ...{ at, name, size: sizeAt(at, w) },
+        rank: isSign === true ? Rank.Sign : (Rank.Place as number),
+      }))
       .filter(({ size }) => size >= MIN_WIDTH);
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
@@ -81,19 +94,19 @@ export class Labels {
         // Seen along the ground, a directory is only a line. Its name would hide the houses.
         const above = (camera.position.y - base) / camera.position.distanceTo(this.point);
         const size = sizeAt(this.point, Math.max(w, d)) * Math.min(1, 2.5 * above);
-        if (size >= MIN_WIDTH) {
-          // In the middle of its far edge.
-          const at = new THREE.Vector3(x + w / 2, base, z);
-          candidates.push({ at, name: () => nameOf(row), size });
+        if (size >= MIN_FOLDER_WIDTH) {
+          const heart = layout.heart(row);
+          const at = new THREE.Vector3(heart.x, base + ABOVE, heart.z);
+          candidates.push({ at, name: () => nameOf(row), size, rank: Rank.Folder });
           open.push(row);
         }
       }
     }
-    candidates.sort((a, b) => b.size - a.size);
+    candidates.sort((a, b) => a.rank - b.rank || b.size - a.size);
 
     this.shown = [];
     const taken: { x: number; y: number; half: number }[] = [];
-    for (const { at, name } of candidates) {
+    for (const { at, name, rank } of candidates) {
       if (this.shown.length === MAX_LABELS) {
         break;
       }
@@ -108,11 +121,12 @@ export class Labels {
       );
       if (free) {
         taken.push({ ...spot, half });
-        this.shown.push({ at, text });
+        this.shown.push({ at, text, rank });
       }
     }
     this.elements.forEach((element, i) => {
       element.textContent = this.shown[i]?.text ?? '';
+      element.classList.toggle('sign', this.shown[i]?.rank === Rank.Sign);
     });
   }
 

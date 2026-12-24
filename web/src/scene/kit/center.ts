@@ -1,107 +1,20 @@
-import {
-  HARBORS,
-  MODELS,
-  NORTH_EDGE,
-  SHORE,
-  SOUTH_EDGE,
-  STREETS,
-  WATER,
-} from '../../layout/center';
+import { MODELS, SHORE } from '../../layout/center';
 import { PLINTH } from '../../layout/landmark';
-import { frame, paint, Surface, type Builder, type P2, type Paint, type Random } from './builder';
+import { frame, paint, Surface, type Builder, type Paint, type Random } from './builder';
 import { tree } from './park';
 import { P, type LandmarkBuild } from './parts';
 
-// The ground of the center (ADR 0035): the Spree, its banks, streets and bridges.
+// What belongs to no landmark: the bridges over the Spree, and a park where a landmark has nothing to show.
 
 export const water = paint(Surface.Metal, '#2d4b57');
 const asphalt = paint(Surface.Gravel, '#4a4a4c');
-const line = paint(Surface.Paint, '#dedbd2');
 const walk = paint(Surface.Slabs, '#a7a093');
 const stone = paint(Surface.Stone, '#a08e75');
 const wall = paint(Surface.Stone, '#8a8172');
 
-/** Lawns lie a little lower than streets, and those a little lower than plots, or they would flicker. */
-const LAWN = PLINTH - 0.5;
+/** The height of a street, above the foot of the bridge. */
 const STREET = PLINTH - 0.2;
 const ROAD = 9;
-const SIDEWALK = 3.5;
-const LEVEL = PLINTH - WATER;
-
-type Along = 'x' | 'z';
-
-/** A street with sidewalks and a dashed line, along x or z. `at` is its middle. */
-function street(b: Builder, along: Along, at: number, [from, to]: P2): void {
-  const lay = ([a0, a1]: P2, [c0, c1]: P2, y: number, m: Paint): void => {
-    if (along === 'x') {
-      b.box([a0, a1], [y - 0.4, y], [c0, c1], m);
-    } else {
-      b.box([c0, c1], [y - 0.4, y], [a0, a1], m);
-    }
-  };
-  lay([from, to], [at - ROAD / 2, at + ROAD / 2], STREET, asphalt);
-  for (const s of [-1, 1]) {
-    const edge = at + s * (ROAD / 2);
-    lay([from, to], s < 0 ? [edge - SIDEWALK, edge] : [edge, edge + SIDEWALK], STREET + 0.12, walk);
-  }
-  if (b.detailed) {
-    for (let a = from + 3; a < to - 4; a += 9) {
-      lay([a, a + 4], [at - 0.12, at + 0.12], STREET + 0.06, line);
-    }
-  }
-}
-
-/** The river and the lawns on both sides, from one edge of the files to the other. */
-function banks(
-  b: Builder,
-  [x0, x1]: P2,
-  harbors: readonly { readonly x: P2; readonly back: number }[],
-): void {
-  const north = NORTH_EDGE - SOUTH_EDGE;
-  const [near, far] = [SHORE - SOUTH_EDGE, -SHORE - SOUTH_EDGE];
-  b.box([x0, x1], [0, LEVEL], [far, near], water);
-  b.box([x0, x1], [0, LAWN], [near, 0], P.lawn);
-  let from = x0;
-  const shore = (to: number): void => {
-    b.box([from, to], [0, LAWN], [north, far], P.lawn);
-    b.box([from, to], [0, PLINTH], [far - 1.2, far], wall, walk);
-  };
-  for (const { x, back } of harbors) {
-    shore(x[0]);
-    b.box(x, [0, LAWN], [north, back - SOUTH_EDGE], P.lawn);
-    from = x[1];
-  }
-  shore(x1);
-  b.box([x0, x1], [0, PLINTH], [near, near + 1.2], wall, walk);
-}
-
-function centerSite(b: Builder): void {
-  const [width] = MODELS.centerSite;
-  const [west, east] = STREETS.x;
-  const middle = (west + east) / 2;
-  const half = width / 2;
-  const inSite = ([a, c]: P2): P2 => [a - middle, c - middle];
-  banks(
-    b,
-    [-half, half],
-    HARBORS.map(({ x, back }) => ({ x: inSite(x), back })),
-  );
-  const z = (meters: number): number => meters - SOUTH_EDGE;
-  const quay = SHORE + STREETS.fromShore;
-  street(b, 'x', z(quay), [-half, half]);
-  street(b, 'x', z(-quay), inSite(STREETS.northQuay));
-  street(b, 'x', z(SOUTH_EDGE - STREETS.fromEdge), [-half, half]);
-  street(b, 'x', z(NORTH_EDGE + STREETS.fromEdge), [-half, half]);
-  const past = ROAD / 2 + SIDEWALK;
-  for (const x of STREETS.north) {
-    const ends: P2 = [z(NORTH_EDGE + STREETS.fromEdge + past), z(-quay - past)];
-    street(b, 'z', x - middle, ends);
-  }
-  for (const x of STREETS.south) {
-    const ends: P2 = [z(quay + past), z(SOUTH_EDGE - STREETS.fromEdge - past)];
-    street(b, 'z', x - middle, ends);
-  }
-}
 
 /** A bridge of sandstone with three arches. It rises a little toward its middle. */
 function spreeBridge(b: Builder): void {
@@ -223,29 +136,6 @@ function pocketPark(b: Builder, r: Random): void {
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
-  centerSite: { build: centerSite },
-  reach: {
-    build: (b) => {
-      banks(b, [-MODELS.reach[0] / 2, MODELS.reach[0] / 2], []);
-    },
-  },
   spreeBridge: { build: spreeBridge },
   pocketPark: { build: pocketPark },
-  copse: {
-    build: (b, r) => {
-      for (const [x, z, height] of [
-        [-8, -10, 12.6],
-        [6, -14, 11],
-        [-3, -24, 9.5],
-        [10, -27, 12],
-      ] as const) {
-        tree(b, r, x, z, height);
-      }
-    },
-  },
-  linden: {
-    build: (b, r) => {
-      tree(b, r, 0, -5, 12.4);
-    },
-  },
 };

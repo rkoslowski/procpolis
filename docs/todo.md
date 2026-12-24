@@ -156,3 +156,66 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - The folder with the user's own files is a setting, with the home folder as the default. Test a very large one first.
   - Once the new look is built, run the whole city in two virtual machines, normal Fedora and Ubuntu, and fix what
     breaks.
+- [x] **Discuss the shape of folders**: a folder should look connected, but not be one large rectangle. More spread out, a bit
+      fluid, still inside its parent folder.
+  - Districts made of equal plots, with uneven outlines, round corners, and streets with trees around large folders.
+- [x] **Discuss merged houses**: neighbors of the same kind and height become one larger building, in rows, L shapes or around a
+      courtyard, as is typical for Berlin. Only for kinds where it makes sense, above all living houses.
+  - Up to 12 text or source files of one folder and similar size. Each file keeps its own section, with its own door.
+  - Programs, libraries, archives, media, towers and garden huts stay alone.
+  - Both are built. How, and what came out different, is in the [plan for the districts](plan-districts.md).
+
+## Before version 1
+
+Decided on 2026-12-24: all of this belongs to version 1, the public demo and the video included.
+
+**The city**
+
+- [x] Try the city with its [districts and merged houses](plan-districts.md) in Firefox. It looks right, and in a real window it is smooth
+      ([ADR 0038](adr/0038-models-from-a-worker.md)).
+- [x] Less stutter: a worker builds the houses in the background ([ADR 0038](adr/0038-models-from-a-worker.md)).
+- [x] Smooth when files change, and less power when nobody touches the city: items 12, 13, 14 and 18 of the
+      [performance plan](plan-performance.md).
+- [x] A natural edge: the city ends in a random, natural outline instead of a large rectangle
+      ([ADR 0037](adr/0037-a-city-on-a-river.md)).
+- [x] The river winds through the city, with houses and bridges along it.
+- [x] Spread the landmarks: still in the inner city, but not all next to each other, with files between them.
+- [x] The Ringbahn: a circle line of the S-Bahn around the inner city.
+- [x] The trains of the Ringbahn show the load of the system: the higher it is, the more of them run.
+- [x] A more beautiful and much calmer page around the city: a network map of the S-Bahn, with the landmarks as stations
+      ([ADR 0039](adr/0039-the-page-is-a-network-map.md)).
+- [x] Search: type the name of a file or program, and fly there.
+- [x] Help for newcomers: what they see, and how to move. It is in the map, under "What you see".
+- [x] Connect again by itself when the connection breaks, for example after the computer slept.
+- [ ] Decide: connect again by itself after a restart of the server, too? Each start makes a new token, on purpose
+      ([ADR 0006](adr/0006-transport-security.md)), so today the page asks for the new link. It can be pasted into the same tab.
+- [x] A clear message when the browser can't draw in 3D, and when the graphics card stops doing so.
+- [x] Links between facts in the info panel: from devices, disks, graphics cards and swap to what drives them, and back.
+- [ ] Decide one by one: bloom, buildings that grow smoothly, lines from the kernel to started programs.
+- [ ] A last look at everything, by day and at night.
+
+**Going public**
+
+- [ ] The demo VM, and a recording of the build storm in it. A VM usually has no temperatures, fans or battery, and landmarks without
+      data aren't built. Decide what the demo shows in their place.
+- [ ] The video.
+- [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
+- [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
+- [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.
+      Maybe it needs a simpler quality level.
+- [x] The README: pictures of a made-up city, and how to install it (for now: build it yourself).
+- [ ] The description and the topics of the repository on GitHub.
+- [ ] The tag `v1`, with a release.
+
+**Behind the scenes**
+
+- [x] A systemd unit for the server with a filter for system calls: `just server-up` ([ADR 0042](adr/0042-the-server-as-a-user-service.md)).
+- [x] A test in CI that opens the city in a real browser: `just browser-test`.
+- [ ] Open pull requests: #21 (nightly fuzzing) and #19 (dependencies).
+
+## After version 1
+
+- [ ] The attack chain video.
+- [ ] The whole filesystem with 2.1 million entries, through fanotify.
+- [ ] An SELinux policy for the sensor.
+- [ ] The load of Intel and NVIDIA graphics cards.

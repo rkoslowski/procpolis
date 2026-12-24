@@ -88,11 +88,13 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
       inQuarter.find((other) => has(other, id)) ??
       inQuarter.find((other) => other.building === null && other.section === place.section);
     const within = new Set(inside?.map((other) => other.id));
-    return [
+    const found = new Set([
       ...(around === undefined ? [] : [around]),
       ...links.flatMap((link) => places.find((p) => p.id === link) ?? []),
+      ...places.filter((p) => p.building?.links?.includes(id)), // and back
       ...inQuarter.filter((p) => within.has(p.id)),
-    ].map(listItem);
+    ]);
+    return [...found].map(listItem);
   }
   // Those on a plate can be reached from there.
   const nested = new Set(
@@ -113,7 +115,3 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
       : inside.filter((p) => !isWeak(p))),
   ].map(listItem);
 }
-
-/** All quarters: the index of the city. */
-export const quarterList = ({ places }: CivicPlan): ListItem<string>[] =>
-  places.filter(({ section }) => section === null).map(listItem);

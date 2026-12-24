@@ -15,6 +15,10 @@ export class AccessStore {
   /** By file, process and direction. The one that was told last is at the end. */
   private readonly recent = new Map<string, FileAccess & { readonly at: number }>();
 
+  clear(): void {
+    this.recent.clear();
+  }
+
   /** `now` is in seconds, from any clock that only goes forward. */
   apply(accesses: readonly FileAccess[], now: number): void {
     for (const access of accesses) {

@@ -64,12 +64,15 @@ TEST_CASE("content_security_policy pins the WebSocket to our port") {
     CHECK(csp.contains("object-src 'none'"));
     CHECK(csp.contains("frame-ancestors 'none'"));
     CHECK(csp.contains("require-trusted-types-for 'script'"));
+    // Exactly one policy, which can be created once: no wildcard, no duplicates, no default.
+    CHECK(csp.ends_with("; trusted-types procpolis-worker"));
 }
 
 TEST_CASE("content_type_for") {
     CHECK(content_type_for("/index.html") == "text/html; charset=utf-8");
     CHECK(content_type_for("/assets/index-abc.js") == "text/javascript; charset=utf-8");
     CHECK(content_type_for("/assets/index-abc.css") == "text/css; charset=utf-8");
+    CHECK(content_type_for("/assets/font-abc.otf") == "font/otf");
     CHECK(content_type_for("/unknown.bin") == "application/octet-stream");
     CHECK(content_type_for("/no-extension") == "application/octet-stream");
 }

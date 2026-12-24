@@ -1,5 +1,4 @@
-import { NORTH_EDGE, SOUTH_EDGE } from './center';
-import { METER } from './landmark';
+import type { Terrain } from './terrain';
 
 // The land around the city: where its woods are. Pure TypeScript, no DOM and no Three.js.
 
@@ -13,13 +12,15 @@ const GROVES = 1500;
 export const GROVE = 40;
 /** Meadow between the last houses and the first trees, and along the river. */
 const CLEARING = 25;
+/** Most of the city reaches less than this beyond its outline: it consists of whole blocks. */
+const EDGE = 110;
 
-/** The ground of the city, from edge to edge. */
+/** The land of a city, and how wide the city is. */
 export interface Extent {
-  /** The width, which grows in large steps only. */
   readonly side: number;
-  readonly north: number;
-  readonly south: number;
+  readonly terrain: Pick<Terrain, 'fromCity' | 'fromRiver' | 'shoreAt'>;
+  /** Whether the city has a plot at this point. */
+  readonly isBuilt: (x: number, z: number) => boolean;
 }
 
 export interface Grove {
@@ -58,12 +59,13 @@ function noise(x: number, z: number): number {
   );
 }
 
-/** How far a point is from the houses, and from the strip along the river. */
-function distanceTo({ side, north, south }: Extent, x: number, z: number): number {
-  const city = Math.hypot(Math.max(0, Math.abs(x) - side / 2), Math.max(0, north - z, z - south));
-  const river = Math.max(0, NORTH_EDGE * METER - z, z - SOUTH_EDGE * METER);
-  return Math.min(city, river);
-}
+/** How far a point is from the houses, and from the river. */
+const distanceTo = ({ terrain }: Extent, x: number, z: number): number =>
+  Math.min(terrain.fromCity(x, z) - EDGE, Math.abs(terrain.fromRiver(x, z)) - terrain.shoreAt(x));
+
+/** Whether a piece of wood would reach into the city. Its paths can lead further out than its outline. */
+const isInCity = ({ isBuilt }: Extent, x: number, z: number): boolean =>
+  [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => isBuilt(x + (i * GROVE) / 2, z + (j * GROVE) / 2)));
 
 /** How dense the wood is at a point, from 0 to 1. */
 export function woodAt(extent: Extent, x: number, z: number): number {
@@ -76,7 +78,7 @@ export function woodAt(extent: Extent, x: number, z: number): number {
 }
 
 export function woodsAround(extent: Extent): Woods {
-  const { side, north, south } = extent;
+  const { side } = extent;
   const reach = side * REACH;
   const map = new Uint8Array(TEXELS * TEXELS);
   const at = (i: number): number => ((i + 0.5) / TEXELS) * 2 * reach - reach;
@@ -88,13 +90,16 @@ export function woodsAround(extent: Extent): Woods {
 
   const groves: (Grove & { readonly away: number })[] = [];
   const belt = Math.min(0.5 * side, 700);
-  for (let j = Math.floor((north - belt) / GROVE); j * GROVE < south + belt; j++) {
-    for (let i = Math.floor((-side / 2 - belt) / GROVE); i * GROVE < side / 2 + belt; i++) {
+  const most = Math.ceil((side / 2 + belt) / GROVE);
+  for (let j = -most; j < most; j++) {
+    for (let i = -most; i < most; i++) {
       const chance = chanceAt(i, j);
       const x = (i + 0.3 + 0.4 * chance) * GROVE;
       const z = (j + 0.3 + 0.4 * chanceAt(j, i)) * GROVE;
-      if (woodAt(extent, x, z) > 0.5) {
-        groves.push({ x, z, chance, away: distanceTo(extent, x, z) });
+      const away = distanceTo(extent, x, z);
+      const isWood = away > 0 && away < belt && woodAt(extent, x, z) > 0.5;
+      if (isWood && !isInCity(extent, x, z)) {
+        groves.push({ x, z, chance, away });
       }
     }
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the sensor as the service that `just sensor-up` installs, under systemd. There it gets its real
+# Runs sensor and server as the services that `just sensor-up` and `just server-up` install, under systemd. There they get their real
 # user, rights and protections, without sudo. Other tests can't see whether they fit together: the sensor
 # may work, and the unit be valid, and yet the one forbids what the other needs.
 #
@@ -16,7 +16,7 @@ container=
 trap '[[ -z $container ]] || podman stop --time 2 "$container" > /dev/null; rm -r "$files"' EXIT
 chmod 755 "$files"
 cp build/release/collector/{sensor/procpolis-sensor,server/procpolis-server} \
-    build/release/tools/procpolis-inspect deploy/systemd/procpolis-sensor.service \
+    build/release/tools/procpolis-inspect deploy/systemd/procpolis-{sensor,server}.service \
     deploy/sysusers.d/procpolis-sensor.conf tests/service/inside.sh "$files"
 
 in_vm() {

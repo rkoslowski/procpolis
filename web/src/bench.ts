@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 
+import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
 import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
-import { CityLayout } from './layout/treemap';
+import { CityLayout } from './layout/districts';
+import { bareOf } from './layout/houses';
+import { Use } from './layout/plots';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
 import { METER } from './layout/landmark';
+import { finish } from './layout/work';
+import { Updater } from './updater';
 import { planQuarters } from './layout/civic';
-import { PLOTS } from './layout/center';
 import { placeQuarters } from './layout/civic-layout';
 import { BLOCKS } from './layout/people';
 import { DenialStore } from './store/denials';
@@ -31,7 +35,8 @@ import {
 } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
-// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
+// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2. &load= sets the load of the system.
+// /bench.html?view=changes measures what small changes cost, and writes it to the console.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
 // processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
@@ -327,7 +332,11 @@ function madeUpKernel(calm: boolean): FactStore {
       each((i) => ({ core: Math.floor(i / 2), package: 0 })),
     ),
     facts('load', {
-      '': { 'load 1 min': bad(21, 0.4), 'load 5 min': bad(9, 0.5), 'load 15 min': bad(4, 0.3) },
+      '': {
+        'load 1 min': Number(query.get('load') ?? bad(21, 0.4)),
+        'load 5 min': bad(9, 0.5),
+        'load 15 min': bad(4, 0.3),
+      },
     }),
     facts('pressure', {
       cpu: { 'some avg10': bad(62, 0) },
@@ -389,7 +398,7 @@ function madeUpKernel(calm: boolean): FactStore {
       ...items(22, 'card ', (i) => ({
         kind: 'Controller',
         behind: `bridge ${String(i % 5)}`,
-        ...(i % 6 === 5 ? {} : { driver: 'driver' }),
+        ...(i % 6 === 5 ? {} : { driver: 'driver', module: `module${String(i)}` }),
       })),
     }),
     facts('usb devices', {
@@ -544,8 +553,10 @@ function makeStore(): FsStore {
     folders.push(++id);
     batch.push(dir(id, parent));
     const files = Math.floor(2 + 30 * r() ** 3 * (r() < 0.03 ? 12 : 1));
+    // Most files of a folder are of the same kind.
+    const usual = r();
     for (let i = 0; i < files; i++) {
-      let pick = r();
+      let pick = r() < 0.7 ? usual : r();
       const [ending] = ENDINGS.find(([, share]) => (pick -= share) < 0) ?? ['.txt'];
       // Many small files and few huge ones: the logarithm of the size is normally distributed.
       const normal = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
@@ -573,21 +584,85 @@ function makeStore(): FsStore {
 const PROGRAM = { kind: ContentKind.Program, interpreter: '', hardening: 0 };
 
 const store = view === 'kinds' ? everyKind() : makeStore();
-const layout = new CityLayout();
-const touched = store.takeTouched();
+store.takeTouched();
 const started = performance.now();
-const changed = layout.update(store, touched);
+const layout = finish(CityLayout.build(store));
 const laidOut = performance.now();
+if (query.get('worker') === 'no') {
+  Object.assign(window, { Worker: undefined }); // as if the browser refused it
+}
 const city = new City(element('canvas') as HTMLCanvasElement, element('labels'));
-city.update(layout, store, changed, touched);
+city.moveIn(finish(city.prepare(layout, store)), store);
 const written = performance.now();
+if (query.has('lots')) {
+  // Every seventh file goes, which leaves bare lots.
+  const gone = [...store.ids].filter(
+    (id, row) => row % 7 === 3 && store.kinds[row] === EntityKind.File,
+  );
+  // A few at a time: if many go at once, the city is laid out anew, without gaps.
+  for (let i = 0; i < gone.length; i += 100) {
+    store.applyDeletes(Uint32Array.from(gone.slice(i, i + 100)));
+    const touched = store.takeTouched();
+    city.update(store, layout.update(store, touched), touched);
+  }
+}
 const lens = LENSES[Number(query.get('lens') ?? -1)];
 if (lens !== undefined) {
-  city.setLens(new LensView(lens, store));
+  const view = new LensView(lens, store);
+  finish(view.sort());
+  city.setLens(view);
 }
 
 // &hour=22 for the night. Every fourth program runs, some of them many times.
 city.setHour(Number(query.get('hour') ?? 15));
+
+/** Measures how long the parts of a picture take, in milliseconds. `shadows` counts how often they are drawn again. */
+function watchWork(): { take: () => Record<string, number> } {
+  type Methods = Record<string, (...args: unknown[]) => unknown>;
+  const inside = city as unknown as Record<string, Methods & { shadowMap: THREE.WebGLShadowMap }>;
+  let parts: Record<string, number> = {};
+  const watch = (name: string, owner: Methods | undefined, method: string): void => {
+    const real = owner?.[method];
+    if (owner === undefined || real === undefined) {
+      throw new Error(`nothing to measure: ${name}`);
+    }
+    owner[method] = (...args) => {
+      if (name === 'render' && inside.renderer?.shadowMap.needsUpdate === true) {
+        parts.shadows = (parts.shadows ?? 0) + 1;
+      }
+      const start = performance.now();
+      const result = real.apply(owner, args);
+      parts[name] = (parts[name] ?? 0) + performance.now() - start;
+      return result;
+    };
+  };
+  watch('render', inside.renderer, 'render');
+  watch('models', inside.models, 'choose');
+  watch('labels', inside.labels, 'choose');
+  watch('ground', inside as unknown as Methods, 'showGround');
+  watch('landmarks', inside.landmarks, 'animate');
+  watch('ringbahn', inside.ringbahn, 'animate');
+  // What is sent to the graphics card.
+  const gl = (inside.renderer as unknown as THREE.WebGLRenderer).getContext() as unknown as Methods;
+  for (const method of ['bufferData', 'bufferSubData']) {
+    const real = gl[method];
+    gl[method] = (...args) => {
+      const data = args[method === 'bufferData' ? 1 : 2] as ArrayBufferView;
+      const length = args[4];
+      const bytes = typeof length === 'number' ? length * 4 : data.byteLength;
+      parts.transfers = (parts.transfers ?? 0) + 1;
+      parts.kilobytes = (parts.kilobytes ?? 0) + bytes / 1000;
+      return real?.apply(gl, args);
+    };
+  }
+  return {
+    take: () => {
+      const done = parts;
+      parts = {};
+      return done;
+    },
+  };
+}
 {
   const people = new Map<number, { count: number; load: number }>();
   for (let row = 1; row < store.rowCount; row++) {
@@ -772,13 +847,14 @@ if (view !== 'kinds') {
       [],
       LOOKED,
     ),
+    layout.terrain.plots,
   );
-  city.showPlaces(plan);
+  city.showPlaces(plan, layout.terrain.plots);
 }
 const landmark = LANDMARK_VIEWS[view];
 if (landmark !== undefined) {
   // &from=x,y,z and &to=x,y,z in meters, from the middle of the front of the plot.
-  const plot = PLOTS[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
+  const plot = layout.terrain.plots[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
   const wide = Math.max(plot.width, plot.depth) / METER;
   const front = new THREE.Vector3(plot.x + plot.width / 2, 0, plot.z + plot.depth);
   const vector = (name: string, ...otherwise: number[]): THREE.Vector3 => {
@@ -791,36 +867,57 @@ if (landmark !== undefined) {
       vector('to', 0, 8, -0.45 * wide),
     );
   } else if (view === 'high') {
-    city.lookFrom(new THREE.Vector3(0, 620, 330), new THREE.Vector3(0, 0, -10));
+    const far = 1 + layout.terrain.spread;
+    city.lookFrom(new THREE.Vector3(0, 620 * far, 330 * far), new THREE.Vector3(0, 0, -10));
   }
 } else if (view === 'kinds') {
   const s = layout.side;
-  const z = layout.halves.own.z + layout.halves.own.depth / 2;
+  const z = layout.south.ground.z + layout.south.ground.depth / 2;
   city.lookFrom(
     new THREE.Vector3(0, s * 0.42, z + s * 0.78),
     new THREE.Vector3(0, 0, z - s * 0.06),
   );
 } else if (view === 'park') {
   // The folder with the most free ground.
-  const [largest] = [...layout.vacant.values()].sort(
-    (a, b) =>
-      (b.to - b.from) * b.cellWidth * b.cellDepth - (a.to - a.from) * a.cellWidth * a.cellDepth,
-  );
-  if (largest !== undefined) {
-    const { x, z, cellWidth, cellDepth, columns, from, to } = largest;
-    const middle = new THREE.Vector3(
-      x + (columns / 2) * cellWidth,
-      0,
-      z + ((from + to) / 2 / columns) * cellDepth,
-    );
-    const up = Math.max(40, columns * cellWidth * 0.16);
-    city.lookFrom(new THREE.Vector3(middle.x, up, middle.z + up * 1.3), middle);
+  const { south } = layout;
+  const free = new Map<number, number[]>();
+  for (let step = 0; step < south.used; step++) {
+    if (south.use[step] === Use.Park) {
+      const folder = south.folder[step] ?? GROUND;
+      free.set(folder, [...(free.get(folder) ?? []).slice(-400), step]);
+    }
   }
+  const [largest] = [...free.values()].sort((a, b) => b.length - a.length);
+  const step = largest?.[Math.floor(largest.length / 2)];
+  if (step !== undefined) {
+    const x = south.xOf(south.path.columnOf(step));
+    const z = south.zOf(south.path.lineOf(step));
+    city.lookFrom(new THREE.Vector3(x, 60, z + 90), new THREE.Vector3(x, 0, z));
+  }
+} else if (view === 'ring') {
+  // Along the Ringbahn, from inside of it. &at=0 to 1 is where.
+  const { ring } = layout.terrain;
+  const at = Math.floor(Number(query.get('at') ?? 0.12) * ring.length);
+  const [here, there] = [ring[at], ring[(at + 14) % ring.length]];
+  if (here !== undefined && there !== undefined) {
+    city.lookFrom(
+      new THREE.Vector3(here.x * 0.93, 26, here.z * 0.93),
+      new THREE.Vector3(there.x, 4, there.z),
+    );
+  }
+} else if (view === 'whole') {
+  const s = layout.side;
+  city.lookFrom(new THREE.Vector3(0, s * 0.55, s * 0.55), new THREE.Vector3(0, 0, s * 0.02));
 } else if (view === 'edge') {
-  // From a corner of the city to the land around it.
-  const { own } = layout.halves;
-  const x = own.x + own.width;
-  const z = own.z + own.depth;
+  // From the houses furthest to the south-east to the land around the city.
+  const { south } = layout;
+  let [x, z] = [0, 0];
+  for (let step = 0; step < south.used; step++) {
+    const [px, pz] = [south.xOf(south.path.columnOf(step)), south.zOf(south.path.lineOf(step))];
+    if (south.use[step] === Use.File && px + pz > x + z) {
+      [x, z] = [px, pz];
+    }
+  }
   city.lookFrom(new THREE.Vector3(x - 260, 150, z - 200), new THREE.Vector3(x + 40, 0, z + 60));
 } else if (view === 'close') {
   // A house of text in the middle stage near the middle of the city, with its neighbors.
@@ -861,6 +958,72 @@ if (landmark !== undefined) {
   };
   setInterval(flash, 700);
   city.lookFrom(new THREE.Vector3(x + 22, base + 30, z + 42), new THREE.Vector3(x, base, z));
+} else if (view === 'houses' || view === 'street') {
+  // The house in the south that is largest, and has the most others in its folder.
+  let best = GROUND;
+  let most = 0;
+  for (let row = 1; row < store.rowCount; row++) {
+    const section = layout.sections[row] ?? 0;
+    const isWanted = query.has('bare') ? bareOf(section) !== 0 : section !== 0;
+    const isHouse = isWanted && layout.halfOf(row) === layout.south;
+    if (isHouse && store.names[row]?.endsWith(query.get('of') ?? '.html') === true) {
+      const others = layout.children(store.indexOf(store.parents[row] ?? 0) ?? GROUND);
+      const merged = others.filter((other) => layout.sections[other] !== 0).length;
+      const count = Math.min(200, merged) + layout.houseOf(row).length;
+      if (count > most) {
+        most = count;
+        best = row;
+      }
+    }
+  }
+  const x = (layout.x[best] ?? 0) + 5;
+  const z = (layout.z[best] ?? 0) + 5;
+  if (view === 'houses') {
+    city.lookFrom(new THREE.Vector3(x - 35, 48, z + 55), new THREE.Vector3(x, 0, z));
+  } else {
+    city.lookFrom(new THREE.Vector3(x - 9, 3, z + 22), new THREE.Vector3(x + 4, 4, z));
+  }
+  if (query.has('select')) {
+    city.select(best);
+  }
+} else if (view === 'flight') {
+  // Low over the southern half, for 20 seconds, from where the most houses are in sight. `seconds=10` flies half
+  // of the way.
+  const { x, z, width, depth } = layout.south.ground;
+  const [from, seconds] = [performance.now(), Number(query.get('seconds') ?? 20)];
+  const work = watchWork();
+  const pictures: { readonly gap: number; readonly parts: Readonly<Record<string, number>> }[] = [];
+  let last = from;
+  const fly = (now: number): void => {
+    pictures.push({ gap: now - last, parts: work.take() });
+    last = now;
+    const passed = (now - from) / 1000;
+    const t = Math.min(passed, seconds) / 20;
+    const [cx, cz] = [x + width * (0.2 + 0.6 * t), z + depth * (0.2 + 0.4 * t)];
+    city.lookFrom(new THREE.Vector3(cx, 22, cz), new THREE.Vector3(cx + 40, 0, cz + 30));
+    if (passed < seconds) {
+      requestAnimationFrame(fly);
+      return;
+    }
+    const late = pictures.filter(({ gap }) => gap > 25);
+    console.log(`flight: ${String(pictures.length)} pictures, ${String(late.length)} over 25 ms`);
+    const mean = (of: typeof pictures): string => {
+      const names = [...new Set(of.flatMap(({ parts }) => Object.keys(parts)))];
+      return names
+        .map((name) => {
+          const sum = of.reduce((all, { parts }) => all + (parts[name] ?? 0), 0);
+          return `${name} ${(sum / Math.max(1, of.length)).toFixed(1)}`;
+        })
+        .join(', ');
+    };
+    console.log(`all, ms per picture: ${mean(pictures)}`);
+    console.log(`late, ms per picture: ${mean(late)}`);
+    for (const { gap, parts } of late.sort((a, b) => b.gap - a.gap).slice(0, 8)) {
+      console.log(`${gap.toFixed(0)} ms: ${mean([{ gap, parts }])}`);
+    }
+    console.log(city.modelCount);
+  };
+  requestAnimationFrame(fly);
 } else if (view === 'district') {
   // The folder with about 150 files that is nearest to the middle.
   let best = GROUND;
@@ -877,12 +1040,39 @@ if (landmark !== undefined) {
   const z = (layout.z[best] ?? 0) + (layout.depth[best] ?? 0) / 2;
   const base = layout.base[best] ?? 0;
   city.lookFrom(new THREE.Vector3(x - 70, base + 85, z + 150), new THREE.Vector3(x, base, z));
+  if (query.has('select')) {
+    city.select(best);
+  }
 }
 
+// &rebuild: after some seconds, everything is made again while the picture goes on.
+const updater = new Updater(store, city);
+const pauses: number[] = [];
+let rebuildFrom = query.has('rebuild') ? performance.now() + 4000 : Infinity;
+/** &view=changes: what small things cost while the city is shown, one after the other. */
+const changes = view === 'changes' ? watchChanges() : null;
+let last = 0;
 let frames = 0;
 let since = performance.now();
 city.start((now) => {
   frames += 1;
+  changes?.(now);
+  if (now > rebuildFrom) {
+    if (pauses.length === 0) {
+      updater.tidy();
+    }
+    pauses.push(now - last);
+    if (updater.step(now) !== null) {
+      rebuildFrom = Infinity;
+      setTimeout(() => {
+        const longest = [...pauses].sort((a, b) => b - a).slice(0, 5);
+        console.info(`rebuilt in ${String(pauses.length)} pictures, longest ${longest.join()} ms`);
+      }, 1000);
+    }
+  } else if (pauses.length > 0 && pauses.length < 1e4 && now - last > 20) {
+    pauses.push(now - last); // the pictures right after it
+  }
+  last = now;
   if (now - since > 1000) {
     element('fps').textContent =
       `${((frames * 1000) / (now - since)).toFixed(0)} fps · ${String(store.size)} files and folders · ` +
@@ -892,3 +1082,100 @@ city.start((now) => {
     since = now;
   }
 });
+
+/** Returns what has to run before every picture. The time is that of all scripts for the picture. */
+function watchChanges(): (now: number) => void {
+  const side = layout.side;
+  const home = (sway: number): void => {
+    const at = new THREE.Vector3(sway, side * 0.55, side * 0.55);
+    city.lookFrom(at, new THREE.Vector3(sway, 0, side * 0.02));
+  };
+  let id = 50_000_000;
+  let folder = 1; // one with a few files
+  while (store.kinds[folder] !== EntityKind.Dir || layout.children(folder).length < 8) {
+    folder += 1;
+  }
+  const parent = store.ids[folder] ?? 0;
+  const write = (size: number): void => {
+    store.applyCreates(columns([file(id, parent, size)]));
+  };
+  // The page sorts all files in slices before, so only the painting counts here.
+  const colors = LENSES[0] && new LensView(LENSES[0], store);
+  if (colors !== undefined) {
+    finish(colors.sort());
+  }
+  const runs: readonly (readonly [string, (picture: number) => void])[] = [
+    ['nothing', () => undefined],
+    ['the camera moves', home],
+    [
+      'a file comes',
+      (picture) => {
+        if (picture === 0) write(5000);
+      },
+    ],
+    [
+      'a file grows',
+      (picture) => {
+        if (picture === 0) write(5_000_000);
+      },
+    ],
+    [
+      'a file goes',
+      (picture) => {
+        if (picture === 0) store.applyDeletes(Uint32Array.of(id++));
+      },
+    ],
+    [
+      'other colors',
+      (picture) => {
+        if (picture === 0 && colors) city.setLens(colors);
+      },
+    ],
+    [
+      'no colors',
+      (picture) => {
+        if (picture === 0) city.setLens(null);
+      },
+    ],
+  ];
+  const [each, rounds] = [40, 4];
+  const work = watchWork();
+  const times = new Map<string, { whole: number[]; parts: Record<string, number> }>();
+  let picture = -1;
+  let isReady = false;
+  home(0);
+  updater.tidy();
+  return (now) => {
+    const start = performance.now();
+    if (!isReady) {
+      isReady = updater.step(now) !== null;
+      return;
+    }
+    picture += 1;
+    const at = picture - 120; // until everything has settled
+    const [name, run] = runs[Math.floor(at / each) % runs.length] ?? [];
+    if (at < 0 || name === undefined || at >= each * runs.length * rounds) {
+      if (at === each * runs.length * rounds) {
+        for (const [what, { whole, parts }] of times) {
+          const longest = [...whole].sort((a, b) => b - a).slice(0, rounds);
+          const list = Object.entries(parts).map(([part, ms]) => `${part} ${ms.toFixed(1)}`);
+          console.log(
+            `${what}: longest ${longest.map((ms) => ms.toFixed(1)).join(', ')} ms (${list.join(', ')})`,
+          );
+        }
+        console.log('done');
+      }
+      return;
+    }
+    run?.(at % each);
+    updater.step(now);
+    queueMicrotask(() => {
+      const entry = times.get(name) ?? { whole: [], parts: {} };
+      entry.whole.push(performance.now() - start);
+      for (const [part, ms] of Object.entries(work.take())) {
+        entry.parts[part] = Math.max(entry.parts[part] ?? 0, ms);
+      }
+      times.set(name, entry);
+    });
+  };
+}

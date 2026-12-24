@@ -32,9 +32,12 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 | `just web-dev` + `just run-dev` | Vite dev server, plus the server admitting the Vite origin |
 | `just run` | Build the web app and run sensor and server on the host |
 | `just sensor-up [syscalls|files|all]` / `just sensor-down` | Sensor as a service that may see everything; `just run` then uses it (host, sudo) |
-| `just service-test` | Test the sensor as a service, with its real user and rights, in a container and a VM (host, no sudo) |
+| `just service-test` | Test sensor and server as services, with their real users and rights, in a container and a VM (host, no sudo) |
+| `just server-up` / `just link` / `just server-down` | The server as a service of the user, next to `sensor-up`; its link (host) |
+| `just browser-test` | A made-up city in a real browser, from the folder to the page |
 | `just bpf-test` | Test the eBPF programs in a VM with this machine's kernel (host, no sudo) |
 | `just record` / `just inspect <file>` | `just run` that also records to `recordings/`; check a recording |
+| `just redact <in> <out>` | Copy of a recording without private names, with a leak check (ADR 0041) |
 | `just golden-update` | Rewrite `tests/fixtures/small.txt` after a schema change (never `small.ppr`) |
 | `just fmt` / `just lint` | Format; run clang-tidy, ESLint and tsc |
 | `just fuzz <target> <seconds>` / `just fuzz-all <seconds>` | Run one libFuzzer target from `tests/fuzz/`, or each of them |

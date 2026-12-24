@@ -1,3 +1,4 @@
+import type { Work } from '../layout/work';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, WRITE_BY_OTHERS } from './mode';
@@ -68,11 +69,13 @@ export const recentLens = (now: () => number): Lens => ({
       : RECENT.findIndex(([, seconds]) => now() / 1000 - (store.mtimes[row] ?? 0) < seconds),
 });
 
-export const LENSES: readonly Lens[] = [
+/** `now` is the date, as in Date.now(). For a recording, that is when it was made. */
+export const lensesAt = (now: () => number): readonly Lens[] => [
   { label: 'Kind of file', categories: CONTENT_CATEGORIES, classify: contentCategory },
-  recentLens(Date.now),
+  recentLens(now),
   { label: 'Security', categories: RIGHTS_CATEGORIES, classify: rightsCategory },
 ];
+export const LENSES = lensesAt(Date.now);
 
 /** The files that processes run at the moment, and those whose code they have loaded. */
 export const runningLens = (processes: ProcessStore): Lens => ({
@@ -137,6 +140,9 @@ export const MOUNT_LENSES: readonly MountLens[] = [
   },
 ];
 
+/** So many files are sorted at once. */
+const PORTION = 4096;
+
 /** A lens applied to a store: the category of every row, and how many there are of each. */
 export class LensView {
   readonly counts: number[];
@@ -148,7 +154,19 @@ export class LensView {
     private readonly store: FsStore,
   ) {
     this.counts = lens.categories.map(() => 0);
-    this.update(Array.from({ length: store.rowCount - 1 }, (_, i) => i + 1));
+  }
+
+  /** Sorts all files, again if need be. Returns those that are in another category now. */
+  *sort(): Work<number[]> {
+    const changed: number[] = [];
+    for (let from = 1; from < this.store.rowCount; from += PORTION) {
+      const length = Math.min(PORTION, this.store.rowCount - from);
+      for (const row of this.update(Array.from({ length }, (_, i) => from + i))) {
+        changed.push(row);
+      }
+      yield;
+    }
+    return changed;
   }
 
   category(row: number): number {

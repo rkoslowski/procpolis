@@ -1,7 +1,7 @@
 # 6. Transport security for the localhost WebSocket
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0038](0038-models-from-a-worker.md) allows one Trusted Types policy, for the worker that builds the houses
 
 ## Context
 
@@ -46,4 +46,8 @@ process names inside the stream are attacker-controlled.
 
 - Anyone who can read the token file (the same user, or root) can see the full stream. The threat
   model states this openly.
+- Each start of the server makes a new token. So the page connects again by itself when only the connection broke (added on 2026-12-24),
+  but after a restart of the server it needs the new link. That is what makes trying again safe: while the server is gone, another
+  program can take its port, but the token that the page sends there opens nothing anymore. Tokens that outlive the server would
+  need a proof that the other side is really ours.
 - Development with Vite needs the explicit `--allow-origin` flag; it must never be the default.

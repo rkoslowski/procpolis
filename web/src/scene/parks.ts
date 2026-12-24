@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 
-import { Building } from '../layout/buildings';
-import { parkOn, RING_REACH, SHORE_REACH, TREE_GROUPS, treesOn, type Park } from '../layout/parks';
-import type { CityLayout, Rect, Vacant } from '../layout/treemap';
-import { FAR_WALLS } from './kit/material';
+import type { CityLayout } from '../layout/districts';
+import { CELL, FLOOR } from '../layout/plots';
+import { AVENUES, pondsOn, TREE_GROUPS, treesOn, type Trees } from '../layout/ground';
+import { Pace, type Work } from '../layout/work';
 import { farTrees, PARK_HEIGHT } from './kit/park';
 
-/** How high each layer lies above the slab of its folder, or they would flicker. */
-const LAYERS = { lawn: 0.06, path: 0.09, shore: 0.12, water: 0.15 } as const;
-/** Free cells that get trees which can be seen from far away. In a city with more, some lawns stay empty. */
+/** How high each layer lies above the ground, or they would flicker. */
+const LAYERS = { path: 0.03, shore: 0.06, water: 0.09 } as const;
+/** How wide a pond is. */
+const POND = 2.6 * CELL;
+/** How far the pond, its shore and the path around it reach, compared with the pond alone. */
+const SHORE_REACH = 1.12;
+const RING_REACH = 1.24;
+/** Plots that get trees which can be seen from far away. In a city with more, some lawns stay empty. */
 const FAR_TREES = 40_000;
-
-/** What lies on the ground of a folder at `base`. */
-type Patch = Rect & { readonly base: number };
 
 /** A pond isn't a circle. Fills the unit square around the origin, in x and z. */
 function pondShape(): THREE.BufferGeometry {
@@ -35,9 +37,6 @@ class Layer {
     private readonly group: THREE.Group,
     private readonly shape: THREE.BufferGeometry,
     private readonly material: THREE.Material,
-    private readonly dress: (geometry: THREE.BufferGeometry, capacity: number) => void = () => {
-      // Most have the same color everywhere.
-    },
   ) {}
 
   /** Writes `count` instances, each with the matrix that `write` gives. */
@@ -46,12 +45,9 @@ class Layer {
       if (this.mesh !== null) {
         this.group.remove(this.mesh);
         this.mesh.dispose();
-        this.mesh.geometry.dispose();
       }
       const capacity = Math.ceil(count * 1.25);
-      const geometry = this.shape.clone();
-      this.dress(geometry, capacity);
-      this.mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
+      this.mesh = new THREE.InstancedMesh(this.shape, this.material, capacity);
       this.mesh.frustumCulled = false; // they lie all over the city
       this.mesh.receiveShadow = true;
       this.group.add(this.mesh);
@@ -82,149 +78,110 @@ if (away < min(near.x * instanceMatrix[1][1], near.y)) transformed *= 0.0;`,
   return material;
 }
 
+/** All kinds of plots with trees. */
+const TREES: readonly Trees[] = [
+  ...Array.from({ length: TREE_GROUPS }, (_, group) => ({ isAvenue: false, group })),
+  ...Array.from({ length: AVENUES }, (_, group) => ({ isAvenue: true, group })),
+];
+
 /**
- * The free ground of all folders: lawns, the paths and ponds of the largest, and trees from far away. Models draws
- * the trees nearby.
+ * What stands on the free ground of all folders and along the streets: ponds, and trees from far away. Models draws the
+ * trees nearby.
  *
- * shortcut: every change of free ground writes everything here again. If that ever shows in a large city, give
- * each folder its own places in the buffers.
+ * shortcut: every change of the ground writes everything here again, a slice with every picture. If a tree ever stands
+ * in a new house for too long, give each piece of the path its own places in the buffers.
  */
 export class Parks {
   readonly group = new THREE.Group();
-  private readonly lawns: Layer;
-  private readonly paths: Layer;
   /** From the outside in: the path around the pond, its shore, the water. */
   private readonly rings: readonly (readonly [Layer, reach: number, height: number])[];
   private readonly trees: readonly Layer[];
   /** Up to which distance Models shows trees: per unit of their height, and at all. */
   private readonly near = { value: new THREE.Vector2() };
 
-  /** `box` is the unit cube of City, `material` its material. */
-  constructor(box: THREE.BufferGeometry, material: THREE.Material) {
+  constructor() {
     const { group } = this;
     const flat = (color: string, order: number): THREE.MeshLambertMaterial =>
       new THREE.MeshLambertMaterial({ color, ...pulled(order) });
-    const sand = flat('#b3a283', 1);
-    const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5);
     const pond = pondShape();
-    const green = new THREE.Color(FAR_WALLS[Building.Park]);
-    this.lawns = new Layer(group, box, material, (geometry, capacity) => {
-      const looks = new Uint8Array(capacity).fill(Building.Park);
-      geometry.setAttribute('look', new THREE.InstancedBufferAttribute(looks, 1));
-    });
-    this.paths = new Layer(group, plane, sand);
     const water = new THREE.MeshStandardMaterial({
       color: '#2d4b57',
       roughness: 0.4,
       ...pulled(3),
     });
     this.rings = [
-      [new Layer(group, pond, sand), RING_REACH, LAYERS.path],
-      [new Layer(group, pond, flat(`#${green.getHexString()}`, 2)), SHORE_REACH, LAYERS.shore],
+      [new Layer(group, pond, flat('#b3a283', 1)), RING_REACH, LAYERS.path],
+      [new Layer(group, pond, flat('#5d7638', 2)), SHORE_REACH, LAYERS.shore],
       [new Layer(group, pond, water), 1, LAYERS.water],
     ];
     const far = farMaterial(this.near);
-    this.trees = Array.from({ length: TREE_GROUPS }, (_, i) => new Layer(group, farTrees(i), far));
+    this.trees = TREES.map((trees) => new Layer(group, farTrees(trees), far));
   }
 
-  show(layout: CityLayout): void {
-    const lawns: Patch[] = [];
-    const paths: Patch[] = [];
-    const ponds: Patch[] = [];
-    const parks: (readonly [Vacant, Park])[] = [];
+  /** Writes everything again. Until the end, what was there before may still be shown. */
+  *draw(layout: CityLayout): Work<void> {
+    const pace = new Pace();
+    const ponds: number[] = [];
+    /** For each kind the corners of its plots, x and z. */
+    const spots = TREES.map((): number[] => []);
     let free = 0;
-    for (const vacant of layout.vacant.values()) {
-      const park = parkOn(vacant);
-      const { base } = vacant;
-      for (const lawn of park.lawns) {
-        lawns.push({ ...lawn, base });
+    for (const { use, used } of [layout.north, layout.south]) {
+      for (let step = 0; step < used; step++) {
+        if (pace.isDue()) yield;
+        free += (use[step] ?? 0) > 1 ? 1 : 0;
       }
-      for (const path of park.paths) {
-        paths.push({ ...path, base });
-      }
-      if (park.pond !== null) {
-        ponds.push({ ...park.pond, base });
-      }
-      free += vacant.to - vacant.from;
-      parks.push([vacant, park]);
     }
-
-    this.lawns.show(lawns.length, (matrix, i) => {
-      const { x, z, width, depth, base } = lawns[i] ?? NOTHING;
-      matrix.makeScale(width, LAYERS.lawn, depth).setPosition(x, base, z);
-    });
-    this.paint(lawns.length);
-    this.paths.show(paths.length, (matrix, i) => {
-      const { x, z, width, depth, base } = paths[i] ?? NOTHING;
-      matrix.makeScale(width, 1, depth).setPosition(x, base + LAYERS.path, z);
-    });
+    const share = Math.min(1, FAR_TREES / Math.max(1, free));
+    let left = 0;
+    for (const half of [layout.north, layout.south]) {
+      const { path, use, used } = half;
+      for (const step of pondsOn(half)) {
+        ponds.push(
+          half.xOf(path.columnOf(step)) + CELL / 2,
+          half.zOf(path.lineOf(step)) + CELL / 2,
+        );
+      }
+      yield;
+      for (let step = 0; step < used; step++) {
+        if (pace.isDue()) yield;
+        if ((use[step] ?? 0) <= 1) {
+          continue;
+        }
+        left += share;
+        if (left < 1) {
+          continue;
+        }
+        left -= 1;
+        const trees = treesOn(half, step);
+        if (trees !== null) {
+          const kind = trees.group + (trees.isAvenue ? TREE_GROUPS : 0);
+          spots[kind]?.push(half.xOf(path.columnOf(step)), half.zOf(path.lineOf(step)));
+        }
+      }
+    }
     for (const [layer, reach, height] of this.rings) {
-      layer.show(ponds.length, (matrix, i) => {
-        const { x, z, width, depth, base } = ponds[i] ?? NOTHING;
+      layer.show(ponds.length / 2, (matrix, i) => {
         matrix
-          .makeScale(width * reach, 1, depth * reach)
-          .setPosition(x + width / 2, base + height, z + depth / 2);
+          .makeScale(POND * reach, 1, POND * reach)
+          .setPosition(ponds[2 * i] ?? 0, FLOOR + height, ponds[2 * i + 1] ?? 0);
       });
     }
-    this.plant(parks, Math.min(1, FAR_TREES / Math.max(1, free)));
+    for (const [kind, layer] of this.trees.entries()) {
+      yield;
+      const all = spots[kind] ?? [];
+      layer.show(all.length / 2, (matrix, i) => {
+        matrix
+          .makeScale(CELL, CELL * PARK_HEIGHT, CELL)
+          .setPosition(all[2 * i] ?? 0, FLOOR, all[2 * i + 1] ?? 0);
+      });
+    }
   }
 
   /** Tells how far Models got: trees taller than so many units per unit of distance are its own, up to `reach`. */
   leave(perHeight: number, reach: number): void {
     this.near.value.set(perHeight, reach);
   }
-
-  /** The lawns share the material of the houses, which takes its color from each instance. */
-  private paint(count: number): void {
-    const { mesh } = this.lawns;
-    if (mesh === null || (mesh.instanceColor?.count ?? 0) >= count) {
-      return;
-    }
-    const capacity = mesh.instanceMatrix.count;
-    const green = new THREE.Color(FAR_WALLS[Building.Park]);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    for (let i = 0; i < capacity; i++) {
-      green.toArray(mesh.instanceColor.array, i * 3);
-    }
-  }
-
-  private plant(parks: readonly (readonly [Vacant, Park])[], share: number): void {
-    const spots = this.trees.map((): number[] => []);
-    let left = 0;
-    for (const [vacant, park] of parks) {
-      const { x, z, base, cellWidth, cellDepth, columns, from, to } = vacant;
-      const height = Math.min(cellWidth, cellDepth) * PARK_HEIGHT;
-      for (let cell = from; cell < to; cell++) {
-        left += share;
-        if (left < 1) {
-          continue;
-        }
-        left -= 1;
-        const group = treesOn(vacant, park, cell);
-        if (group !== null) {
-          spots[group]?.push(
-            x + (cell % columns) * cellWidth,
-            base,
-            z + Math.floor(cell / columns) * cellDepth,
-            cellWidth,
-            height,
-            cellDepth,
-          );
-        }
-      }
-    }
-    this.trees.forEach((layer, group) => {
-      const all = spots[group] ?? [];
-      const at = (i: number): number => all[i] ?? 0;
-      layer.show(all.length / 6, (matrix, i) => {
-        const k = i * 6;
-        matrix.makeScale(at(k + 3), at(k + 4), at(k + 5)).setPosition(at(k), at(k + 1), at(k + 2));
-      });
-    });
-  }
 }
-
-const NOTHING: Patch = { x: 0, z: 0, width: 0, depth: 0, base: 0 };
 
 /** What lies flat on something else: the higher the order, the more it wins where depths are about equal. */
 export const pulled = (order: number): THREE.MaterialParameters => ({

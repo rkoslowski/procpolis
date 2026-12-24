@@ -64,17 +64,18 @@ bool origin_allowed(std::string_view origin, std::uint16_t port,
 std::string content_security_policy(std::uint16_t port) {
     // Everything comes from our own origin. The page may open exactly one kind of connection: the
     // WebSocket back to us. Trusted Types make any string-to-HTML sink (innerHTML and friends)
-    // throw, as a second line behind the ESLint rule.
+    // throw, as a second line behind the ESLint rule. The one policy allowed can only name the
+    // worker that builds the houses (ADR 0038, web/src/scene/kit/workshop.ts).
     return std::format(
         "default-src 'self'; connect-src 'self' ws://127.0.0.1:{0} ws://localhost:{0}; "
         "img-src 'self' data:; object-src 'none'; base-uri 'none'; "
         "form-action 'none'; frame-ancestors 'none'; "
-        "require-trusted-types-for 'script'; trusted-types 'none'",
+        "require-trusted-types-for 'script'; trusted-types procpolis-worker",
         port);
 }
 
 std::string_view content_type_for(std::string_view path) noexcept {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 12> kTypes{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 13> kTypes{{
         {".html", "text/html; charset=utf-8"},
         {".js", "text/javascript; charset=utf-8"},
         {".mjs", "text/javascript; charset=utf-8"},
@@ -85,6 +86,7 @@ std::string_view content_type_for(std::string_view path) noexcept {
         {".png", "image/png"},
         {".ico", "image/x-icon"},
         {".wasm", "application/wasm"},
+        {".otf", "font/otf"},
         {".woff2", "font/woff2"},
         {".txt", "text/plain; charset=utf-8"},
     }};

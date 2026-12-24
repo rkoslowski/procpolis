@@ -294,7 +294,15 @@ flatbuffers::Offset<Pulses> create_pulses(flatbuffers::FlatBufferBuilder& fbb,
                         accesses.empty() ? 0 : fbb.CreateVectorOfStructs(accesses));
 }
 
-Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
+/// The numbers at the beginning of a frame.
+struct Stamp {
+    std::uint64_t tick{};
+    FrameFlags flags{};
+    std::uint64_t mono_ns{proto::mono_ns()};
+    std::int64_t wall_ns{proto::wall_ns()};
+};
+
+Bytes encode_frame(const Stamp& stamp, const Parts& parts) {
     std::size_t bytes = kFrameOverhead;
     for (const FsEntity& entity : parts.entities) {
         bytes += encoded_size(entity);
@@ -321,9 +329,10 @@ Bytes encode_frame(std::uint64_t tick, FrameFlags flags, const Parts& parts) {
                             : create_pulses(fbb, *parts.happened);
     const auto sockets = create_tables(fbb, parts.sockets, create_socket);
     const auto closed = create_ids(fbb, parts.closed);
-    const auto frame = CreateFrame(
-        fbb, tick, mono_ns(), wall_ns(), static_cast<std::uint8_t>(flags), creates, deletes,
-        coverage, mounts, facts, processes, ends, stats, activities, pulses, sockets, closed);
+    const auto frame =
+        CreateFrame(fbb, stamp.tick, stamp.mono_ns, stamp.wall_ns,
+                    static_cast<std::uint8_t>(stamp.flags), creates, deletes, coverage, mounts,
+                    facts, processes, ends, stats, activities, pulses, sockets, closed);
     return finish(fbb, CreateMessage(fbb, Body::Frame, frame.Union()));
 }
 
@@ -391,27 +400,43 @@ std::vector<Bytes> encode_keyframe(std::uint64_t tick, const Snapshot& state) {
         chunk.coverage = state.coverage;
         const bool last = &chunk == &chunks.back();
         messages.push_back(encode_frame(
-            tick, last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe,
+            {.tick = tick,
+             .flags = last ? FrameFlags::Keyframe | FrameFlags::KeyframeEnd : FrameFlags::Keyframe},
             chunk));
     }
     return messages;
 }
 
-Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
+namespace {
+
+Bytes encode_changes(const Stamp& stamp, const Delta& delta) {
     return encode_frame(
-        tick, {},
-        {.entities = delta.changed,
-         .deleted = delta.deleted,
-         .coverage = delta.coverage,
-         .mounts = delta.mounts ? std::span{*delta.mounts} : std::span<const MountEntry>{},
-         .facts = delta.facts,
-         .processes = delta.processes,
-         .ended = delta.ended,
-         .usage = delta.usage ? &*delta.usage : nullptr,
-         .activities = delta.activities,
-         .happened = &delta.happened,
-         .sockets = delta.sockets,
-         .closed = delta.closed});
+        stamp, {.entities = delta.changed,
+                .deleted = delta.deleted,
+                .coverage = delta.coverage,
+                .mounts = delta.mounts ? std::span{*delta.mounts} : std::span<const MountEntry>{},
+                .facts = delta.facts,
+                .processes = delta.processes,
+                .ended = delta.ended,
+                .usage = delta.usage ? &*delta.usage : nullptr,
+                .activities = delta.activities,
+                .happened = &delta.happened,
+                .sockets = delta.sockets,
+                .closed = delta.closed});
+}
+
+} // namespace
+
+Bytes encode_delta(std::uint64_t tick, const Delta& delta) {
+    return encode_changes({.tick = tick}, delta);
+}
+
+Bytes encode_again(const FrameContent& frame) {
+    return encode_changes({.tick = frame.tick,
+                           .flags = frame.flags,
+                           .mono_ns = frame.mono_ns,
+                           .wall_ns = frame.wall_ns},
+                          frame.delta);
 }
 
 std::string_view to_string(DecodeError error) noexcept {

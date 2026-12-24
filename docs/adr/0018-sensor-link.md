@@ -63,4 +63,4 @@ sensor as a system service with the rights it needs; `just run` then uses that o
 - The observations of one message are limited to 256 MiB: about two million files in a single directory.
 - `LeakSanitizer` looks into its own process, so it can't run in a confined server. The tests switch it off for that program
   only.
-- seccomp for the server has to wait until it has a systemd unit (M6).
+- seccomp for the server has to wait until it has a systemd unit (M6): done in [ADR 0042](0042-the-server-as-a-user-service.md).

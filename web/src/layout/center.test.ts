@@ -1,32 +1,37 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { CENTER, groundOf, NORTH_EDGE, PLOTS, SHORE, SOUTH_EDGE, isOfSystem } from './center';
+import { bridgesOn, CENTER, isOfSystem, PLOTS, SHORE, spreadPlots } from './center';
 import { METER } from './landmark';
 import type { Rect } from './treemap';
 
 const overlap = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.z < b.z + b.depth && b.z < a.z + a.depth;
 
-it('gives every landmark its own plot, between the files and off the river', () => {
-  const plots = Object.entries(PLOTS);
-  for (const [name, plot] of plots) {
-    expect(plots.filter(([other, one]) => other !== name && overlap(one, plot))).toEqual([]);
-    expect(plot.z).toBeGreaterThan(NORTH_EDGE * METER);
-    expect(plot.z + plot.depth).toBeLessThan(SOUTH_EDGE * METER);
-    const river = { x: CENTER.x, width: CENTER.width, z: -SHORE * METER, depth: 2 * SHORE * METER };
-    expect(overlap(river, plot)).toBe(false);
-  }
+describe('the plots of the landmarks', () => {
+  it('never touch each other, however far apart they are', () => {
+    for (let spread = 0; spread <= 1.5; spread += 0.05) {
+      const plots = Object.entries(spreadPlots(spread, () => 0));
+      for (const [name, plot] of plots) {
+        expect(plots.filter(([other, one]) => other !== name && overlap(one, plot))).toEqual([]);
+      }
+    }
+  });
+
+  it('lie side by side on both banks in a small city', () => {
+    const river = { ...CENTER, z: -SHORE * METER, depth: 2 * SHORE * METER };
+    for (const plot of Object.values(PLOTS)) {
+      expect(overlap(river, plot)).toBe(false);
+      expect(plot.x).toBeGreaterThanOrEqual(CENTER.x);
+      expect(plot.x + plot.width).toBeLessThanOrEqual(CENTER.x + CENTER.width);
+    }
+  });
 });
 
-it('plants trees on the meadows, not on plots or in the river', () => {
-  const trees = groundOf(2000).filter(({ model }) => model === 'copse');
-  expect(trees.length).toBeGreaterThan(40);
-  for (const { box } of trees) {
-    expect(Object.values(PLOTS).some((plot) => overlap(box, plot))).toBe(false);
-    expect(Math.abs(box.z + box.depth / 2)).toBeGreaterThan((SHORE + 20) * METER);
-    expect(box.z).toBeGreaterThan(CENTER.z);
-    expect(box.z + box.depth).toBeLessThan(CENTER.z + CENTER.depth);
-  }
+it('puts a bridge in the middle of each crossing', () => {
+  const [bridge] = bridgesOn([{ x: 40, z: -12, length: 50, turn: 0.2 }]);
+  expect(bridge?.box.x).toBeCloseTo(40 - (bridge?.box.width ?? 0) / 2);
+  expect(bridge?.box).toMatchObject({ z: -37, depth: 50 });
+  expect(bridge?.turn).toBe(0.2);
 });
 
 it('knows which folders belong to the system', () => {

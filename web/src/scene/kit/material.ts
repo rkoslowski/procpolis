@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 
-import { Building } from '../../layout/buildings';
 import { Surface } from './builder';
 
 // How surfaces look (ADR 0033): computed in the shader, not painted. Bricks, tiles and plaster are
@@ -322,8 +321,6 @@ export const FAR_WALLS: readonly THREE.ColorRepresentation[] = [
   '#c1beb5', // archive
   '#3f5f50', // links and special files
   '#b3aa9b', // unknown
-  '#857f75', // folder
-  '#6b8143', // park
 ];
 const FAR_ROOFS: readonly THREE.ColorRepresentation[] = [
   '#5b5550',
@@ -334,11 +331,9 @@ const FAR_ROOFS: readonly THREE.ColorRepresentation[] = [
   '#74a892',
   '#74a892',
   '#7b776e',
-  '#8f8a80',
-  '#6b8143',
 ];
 
-/** For the box that every file and folder has: windows and roof as a pattern, nothing else. */
+/** For the box that every file has: windows and roof as a pattern, nothing else. */
 export function boxMaterial(): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
@@ -352,8 +347,7 @@ attribute float look;
 flat varying int vLook;
 varying vec3 vLocal;
 flat varying vec3 vSize;
-flat varying vec3 vSide;
-varying vec2 vGround;`,
+flat varying vec3 vSide;`,
       )
       .replace(
         '#include <project_vertex>',
@@ -363,7 +357,6 @@ vLocal = position;
 vSide = normal;
 #ifdef USE_INSTANCING
 vSize = vec3(instanceMatrix[0][0], instanceMatrix[1][1], instanceMatrix[2][2]);
-vGround = (instanceMatrix * vec4(position, 1.0)).xz;
 #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -376,7 +369,6 @@ flat varying int vLook;
 varying vec3 vLocal;
 flat varying vec3 vSize;
 flat varying vec3 vSide;
-varying vec2 vGround;
 ${NOISE}
 ${LIT}`,
       )
@@ -390,19 +382,7 @@ int kind = lights - level * ${String(LIT_LEVEL)};
 bool painted = kind >= ${String(PAINTED)};
 int building = painted ? kind - ${String(PAINTED)} : kind;
 vec3 shining = painted ? diffuseColor.rgb * 0.3 * (1.0 - day) : vec3(0.0);
-if (building == ${String(Building.Folder)}) {
-  if (vSide.y > 0.5) {
-    // Granite slabs, as on every sidewalk of Berlin.
-    float pixel = max(length(dFdx(vGround)), length(dFdy(vGround)));
-    vec2 slab = courses(vGround, vec2(0.38, 0.54), 0.35);
-    float show = 1.0 - smoothstep(0.05, 0.2, pixel);
-    diffuseColor.rgb *= mix(1.0, (0.9 + 0.18 * slab.x) * (0.72 + 0.28 * smoothstep(0.0, 0.025, slab.y)), show);
-    if (pixel < 8.0) diffuseColor.rgb *= 0.9 + 0.2 * clouds(vGround * 0.12);
-  }
-} else if (building == ${String(Building.Park)}) {
-  float pixel = max(length(dFdx(vGround)), length(dFdy(vGround)));
-  diffuseColor.rgb *= mix(1.0, 0.72 + 0.35 * clouds(vGround * 0.35) + 0.2 * noise(vGround * 9.0), 1.0 - smoothstep(0.2, 2.0, pixel));
-} else if (vSide.y > 0.5) {
+if (vSide.y > 0.5) {
   diffuseColor.rgb = painted ? diffuseColor.rgb * 0.85 : roofs[building];
 } else {
   // About as many floors and windows as the model has that takes over from nearby.

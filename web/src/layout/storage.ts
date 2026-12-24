@@ -1,4 +1,5 @@
 import type { Mount } from '../store/mounts';
+import { PCI } from '../store/devices';
 import { BLOCK, builtOn, describeBlock, fullnessOf, madeFrom, mountsOf } from '../store/storage';
 import { formatSize } from '../ui/format';
 import { cameAndWent, vanished } from './hotplug';
@@ -37,6 +38,7 @@ function stack(desk: Desk, mounts: readonly Mount[], device: string, seen: Set<s
   const filesystem = store.text(BLOCK, device, 'filesystem');
   const [read, written] = ['read', 'written'].map((key) => store.rate(TRAFFIC, device, key) ?? 0);
   const moved = (read ?? 0) + (written ?? 0);
+  const controller = store.text(BLOCK, device, 'behind');
   return building({
     id: `${BLOCK}/${device}`,
     name: store.text(BLOCK, device, 'model') ?? device,
@@ -58,6 +60,7 @@ function stack(desk: Desk, mounts: readonly Mount[], device: string, seen: Set<s
       ...desk.take(BLOCK, device),
       ...cameAndWent(desk, BLOCK, device),
     ],
+    ...(controller === null ? {} : { links: [`${PCI}/${controller}`] }),
     ...(inside.length > 0 ? { inside } : {}),
   });
 }

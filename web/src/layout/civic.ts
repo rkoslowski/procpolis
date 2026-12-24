@@ -45,8 +45,10 @@ import type { Registered } from './registry';
 import { townHall } from './town-hall';
 import type { Mount } from '../store/mounts';
 import { softwareQuarter } from './software';
+import { BLOCK } from '../store/storage';
 import { storage } from './storage';
 import { workshop } from './workshop';
+import { trafficOf } from './ringbahn';
 
 // Which facts become which buildings (ADR 0016). A quarter is a function from facts to buildings. Some
 // also have a square for processes without a building of their own (ADR 0017). What no quarter takes ends up in the quarter "Unsorted", so every fact can be seen in the city. Where the
@@ -164,6 +166,7 @@ function solarFields(desk: Desk, processes: ProcessStore): Building[] {
         .filter((part) => part !== '')
         .join(' '),
       facts: desk.take(GPUS, card),
+      links: device === null ? [] : [`${PCI}/${device}`],
       people: device === null ? [] : users,
     });
   });
@@ -271,9 +274,10 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     name: 'Load',
     height: 0.05 + 0.95 * clamp(load / Math.max(1, 2 * threads.length)),
     shade: clamp(load / Math.max(1, threads.length)),
+    pace: trafficOf(load, threads.length),
     summary: load.toFixed(2),
     about:
-      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. There is one number for the last minute, one for the last 5 and one for the last 15.',
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. There is one number for the last minute, one for the last 5 and one for the last 15. The trains of the Ringbahn show the last minute: with ten of them, every processor has work, and with more, programs wait.',
     facts: loadFacts,
   });
   const waiting = store.items('pressure').map((item) => {
@@ -537,6 +541,7 @@ function gasometer(desk: Desk): Quarter {
         ? 'Swap that isn’t on a disk: what programs haven’t used for a while is compressed and stays in memory.'
         : 'What programs haven’t used for a while is moved here, to make room in memory.',
       facts: desk.take('swap', item),
+      links: [`${BLOCK}/${item.replace('/dev/', '')}`],
     });
   });
   const PUMPS: readonly (readonly [string, string, readonly string[], string])[] = [

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light" />
     <title>Procpolis</title>
     <link rel="icon" href="data:," />
   </head>
@@ -14,60 +14,207 @@
       aria-label="The city: districts are directories, buildings are files, lit windows are running programs. In the center, landmarks show the state of the system."
     ></canvas>
     <div id="labels" aria-hidden="true"></div>
-    <div id="left" class="column">
-      <div id="status" class="panel" role="status" aria-live="polite"></div>
-      <details id="system-panel" class="panel" open>
-        <summary>System</summary>
-        <ol id="quarters" class="entities"></ol>
-      </details>
-      <details id="people-panel" class="panel" open>
-        <summary id="people-title">Inhabitants</summary>
-        <label
-          >Group by
-          <select id="people-lens"></select
-        ></label>
-        <div id="people-legend" class="legend"></div>
-        <ol id="people" class="entities"></ol>
-        <p id="starts" class="note"></p>
-      </details>
-      <details id="changes-panel" class="panel" open>
-        <summary>Recent changes</summary>
-        <ol id="changes" class="entities"></ol>
-      </details>
-      <details id="mounts-panel" class="panel">
-        <summary id="mounts-title">Mounts</summary>
-        <ul id="mounts"></ul>
-      </details>
-    </div>
-    <div id="right" class="column">
-      <section id="lens-panel" class="panel">
-        <label
-          >Color by
-          <select id="lens"></select
-        ></label>
-        <div id="legend" class="legend"></div>
-        <ol id="matches" class="entities"></ol>
-      </section>
-      <section id="light-panel" class="panel">
-        <label
-          >Time of day
-          <output id="hour-text" for="hour"></output>
-          <input id="hour" type="range" min="0" max="24" step="0.25" value="15" />
-        </label>
-        <label><input id="hour-now" type="checkbox" /> Like the clock</label>
-      </section>
-      <section id="inspector" class="panel" aria-labelledby="inspector-title" hidden>
-        <header>
+    <div id="status" class="card" role="status" aria-live="polite"></div>
+
+    <!-- Without a live city. -->
+    <section id="open" class="card" aria-labelledby="open-title" hidden>
+      <h1 id="open-title">Open a recording</h1>
+      <p>Choose a file that ends in .ppr, or drop it here. It stays on this computer.</p>
+      <input id="open-file" type="file" accept=".ppr,.gz" aria-label="Recording" />
+      <p id="open-problem" role="alert"></p>
+      <p id="open-live"></p>
+    </section>
+
+    <!-- Everything here waits until there is a city. -->
+    <div id="ui" hidden>
+      <section id="inspector" class="card" aria-labelledby="inspector-title" hidden>
+        <button id="inspector-close" class="close" type="button" aria-label="Close">×</button>
+        <div class="body">
           <h2 id="inspector-title"></h2>
-          <button id="inspector-go" type="button">Go there</button>
-          <button id="inspector-close" type="button" aria-label="Close">✕</button>
-        </header>
-        <div id="inspector-roads" class="legend"></div>
-        <dl id="inspector-facts"></dl>
-        <ol id="inspector-places" class="entities"></ol>
+          <p id="inspector-care"></p>
+          <p id="inspector-now"></p>
+          <p id="inspector-about"></p>
+          <button id="inspector-go" class="link" type="button">Go there</button>
+          <dl id="inspector-facts"></dl>
+          <details id="inspector-more">
+            <summary id="inspector-more-title"></summary>
+            <dl id="inspector-others"></dl>
+          </details>
+          <div id="inspector-roads" class="legend"></div>
+          <details id="mounts-panel" hidden>
+            <summary id="mounts-title">Mounts</summary>
+            <ul id="mounts"></ul>
+          </details>
+          <ol id="inspector-places" class="entities"></ol>
+        </div>
+        <nav id="ride" class="ride" aria-label="Next stations" hidden></nav>
       </section>
+
+      <section id="map" class="card" aria-label="Map" hidden>
+        <header>
+          <input
+            id="search"
+            type="search"
+            placeholder="Go to a place, file or program"
+            aria-label="Go to a place, file or program"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <nav id="views" aria-label="Views">
+            <button type="button" data-view="lines">Map<small>All places</small></button>
+            <button type="button" data-view="programs">
+              Programs<small id="busiest-program"></small>
+            </button>
+            <button type="button" data-view="changes">
+              Changes<small id="latest-change"></small>
+            </button>
+            <button type="button" data-view="key">
+              What you see<small>And how to move</small>
+            </button>
+          </nav>
+          <button id="map-close" class="close" type="button" aria-label="Close the map">×</button>
+        </header>
+        <div id="view-lines" class="view">
+          <svg id="river" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M-20 34C180 8 340 50 500 30S800 14 1020 34" />
+          </svg>
+          <svg id="ring" aria-hidden="true">
+            <rect class="track" />
+            <rect class="train edge" pathLength="60" data-length="1.5" />
+            <rect class="train" pathLength="60" data-length="1.3" />
+          </svg>
+          <ol id="north" class="line"></ol>
+          <ol id="south" class="line"></ol>
+          <button id="load" type="button"><b>Ringbahn</b><small id="load-text"></small></button>
+        </div>
+        <div id="view-programs" class="view" hidden>
+          <label
+            >Group by
+            <select id="people-lens"></select
+          ></label>
+          <div id="people-legend" class="legend"></div>
+          <ol id="people" class="entities wide"></ol>
+          <p id="starts" class="note"></p>
+        </div>
+        <div id="view-changes" class="view" hidden>
+          <ol id="changes" class="entities wide"></ol>
+        </div>
+        <div id="view-key" class="view" hidden>
+          <dl>
+            <dt>A house</dt>
+            <dd>A file. The larger the file, the larger the house.</dd>
+            <dt>A district</dt>
+            <dd>A folder, with its subfolders inside.</dd>
+            <dt>A landmark</dt>
+            <dd>A part of the system, such as the memory. Each one is a station on the map.</dd>
+            <dt><i class="care"></i>A red station</dt>
+            <dd>Something there needs your attention.</dd>
+            <dt><i class="window"></i>Lit windows</dt>
+            <dd>The program is running. The warmer the light, the harder it works.</dd>
+            <dt><i class="started"></i>Blue light</dt>
+            <dd>The program has just started.</dd>
+            <dt><i class="changed"></i>White light</dt>
+            <dd>The file has just changed.</dd>
+            <dt><i class="failed"></i>Red light</dt>
+            <dd>The program has just failed.</dd>
+            <dt><i class="rail"></i>The Ringbahn</dt>
+            <dd>The load. With ten trains, every processor has work. With more, programs wait.</dd>
+          </dl>
+          <dl>
+            <dt>Move</dt>
+            <dd>Drag the city.</dd>
+            <dt>Turn</dt>
+            <dd>Drag with the right mouse button, or with two fingers.</dd>
+            <dt>Get closer</dt>
+            <dd>Scroll, or spread two fingers.</dd>
+            <dt>Look inside</dt>
+            <dd>Click a house or a landmark.</dd>
+            <dt>Search</dt>
+            <dd>Press the slash key.</dd>
+            <dt>Close</dt>
+            <dd>Press Escape.</dd>
+          </dl>
+        </div>
+        <div id="view-results" class="view" hidden>
+          <ol id="results" class="entities wide"></ol>
+          <p id="no-results" class="note" role="status"></p>
+        </div>
+        <footer>
+          <span id="coverage"></span>
+          <a class="link" href="#replay">Open a recording</a>
+        </footer>
+      </section>
+
+      <section id="settings" class="card" aria-label="Light and color" hidden>
+        <button id="settings-close" class="close" type="button" aria-label="Close">×</button>
+        <div class="body">
+          <label class="time"
+            >Time of day
+            <output id="hour-text" for="hour"></output>
+            <input id="hour" type="range" min="0" max="24" step="0.25" value="15" />
+          </label>
+          <label><input id="hour-now" type="checkbox" /> Like the clock</label>
+          <fieldset id="lens">
+            <legend>Color the houses by</legend>
+          </fieldset>
+          <div id="legend" class="legend"></div>
+          <ol id="matches" class="entities"></ol>
+        </div>
+      </section>
+
+      <section id="player" class="card" aria-label="Recording" hidden>
+        <button id="player-toggle" type="button">Pause</button>
+        <input id="player-at" type="range" min="0" max="1" value="0" aria-label="Time" />
+        <output id="player-time" for="player-at"></output>
+        <select id="player-speed" aria-label="Speed">
+          <option value="1">Normal speed</option>
+          <option value="4">4 times faster</option>
+          <option value="16">16 times faster</option>
+        </select>
+        <a id="player-leave" class="link" href="#live">Close</a>
+      </section>
+
+      <div id="corner">
+        <button id="settings-open" class="card" type="button" aria-expanded="false">
+          Light and color
+        </button>
+        <p id="hint" class="card" hidden>
+          <b>Click a house, or open the map.</b> Drag to move, scroll to get closer.
+        </p>
+        <button id="map-open" type="button" aria-label="Open the map" aria-expanded="false">
+          <svg viewBox="0 0 196 196" aria-hidden="true">
+            <path class="river" d="M0 101C50 90 70 105 98 98S150 91 196 101" />
+            <path class="north" d="M22 78H174" />
+            <path class="south" d="M22 118H174" />
+            <rect class="track" x="22" y="37" width="152" height="122" rx="34" />
+            <g id="mini-trains">
+              <rect
+                class="train edge"
+                x="22"
+                y="37"
+                width="152"
+                height="122"
+                rx="34"
+                pathLength="60"
+                data-length="2.6"
+              />
+              <rect
+                class="train"
+                x="22"
+                y="37"
+                width="152"
+                height="122"
+                rx="34"
+                pathLength="60"
+                data-length="2"
+              />
+            </g>
+            <g id="mini-stations"></g>
+          </svg>
+        </button>
+      </div>
     </div>
-    <div id="tooltip" hidden></div>
+    <div id="tooltip" class="card" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

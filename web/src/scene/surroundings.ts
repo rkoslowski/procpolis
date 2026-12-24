@@ -21,7 +21,7 @@ export class Surroundings {
     color: '#a9b59a', // darker than the trees of the city, as woods are
     vertexColors: true,
   });
-  private shown = '';
+  private shown: Extent['terrain'] | null = null;
 
   constructor() {
     const material = new THREE.MeshLambertMaterial({ color: '#6c8541' });
@@ -68,11 +68,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, trees, dense * 0.92);`,
 
   /** Lays out the land around a city of this extent, `radius` wide. */
   show(extent: Extent, radius: number): void {
-    const key = JSON.stringify([extent, radius]);
-    if (key === this.shown) {
+    if (extent.terrain === this.shown) {
       return;
     }
-    this.shown = key;
+    this.shown = extent.terrain;
     this.land.scale.setScalar(radius);
     const { map, texels, reach, groves } = woodsAround(extent);
     this.woods.value?.dispose();

@@ -13,7 +13,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 | Channel | Means | Example |
 | --- | --- | --- |
-| Ground | Where something lives: a folder, a mount, a quarter | A district is a plate, and a subfolder a plate on it |
+| Ground | Where something lives: a folder, a mount, a quarter | A district is paved ground with an uneven outline, and a subfolder a lighter one inside it |
 | Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
 | Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
@@ -24,17 +24,30 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Ring | What is selected | A white ring around the building of the selected process |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
+**Names**: only landmarks and the Ringbahn have a white sign. All other names are plain text, and folders get one only when they are
+large on screen.
+
+**The page around the city** is a network map of the S-Bahn: the landmarks are stations on two lines, and a red station needs attention
+([ADR 0039](adr/0039-the-page-is-a-network-map.md)). The "info panel" and the "inspector" in this document are the card of what is
+selected.
+
 ## 2. Quarter by quarter (Place and Look rows)
 
 ### The center on the Spree
 
-All landmarks stand in the middle of the city, on both banks of the Spree ([ADR 0035](adr/0035-a-center-on-the-spree.md)). Behind it lie
-the files of the system, in front of it all others. One meter of a landmark is as long as one of a house.
+The Spree winds through the city, with a promenade, a road and bridges ([ADR 0037](adr/0037-a-city-on-a-river.md)). North of it lie the files
+of the system, south of it all others. The landmarks stand in the inner city on both banks: side by side in a small city, and with whole
+districts between them in a large one. One meter of a landmark is as long as one of a house
+([ADR 0035](adr/0035-a-center-on-the-spree.md)).
 
 | Bank | From west to east |
 | --- | --- |
 | North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
-| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Apps, Workshop, Tacheles) |
+| South | Storage (Gasometer, disks); City gates, across the river from the TV Tower; programs (Apps, Workshop, Tacheles) |
+
+Once the landmarks are spread, the **Ringbahn** runs around them on a viaduct of brick, with red and ochre trains in both directions. They
+show the load of the last minute: a train for each tenth of what the processors can take on. With ten, every processor has work; with up to
+twenty, programs wait. The label says the number, and a click opens it in the info panel.
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
 and its label says so.
@@ -43,12 +56,14 @@ and its label says so.
 
 | Row | Looks like |
 | --- | --- |
-| Directory tree | Districts are plates, subfolders plates on plates: the deeper, the higher. Between large parts of a folder run streets with asphalt, white lines and lamps; small folders keep the paving |
-| Free places in a folder | Park with trees: room for more files here. A folder grows in steps of an eighth to a quarter, so on average a tenth of it is free, and rarely more than a fifth. The largest parks have paths and a pond, like the Tiergarten |
+| Directory tree | A folder is connected ground with uneven borders and round corners, inside that of its parent ([ADR 0036](adr/0036-districts-made-of-plots.md)). The deeper it lies, the lighter its paving. Around large folders (60 plots or more) run streets with asphalt, white lines, trees and lamps |
+| Free places in a folder | Park with trees: room for more files here, at least an eighth of each large folder. The largest parks have paths and a pond, like the Tiergarten |
+| Deleted files | A bare lot of sand, until a new file takes it. Its neighbors of the same house show bare brick walls |
+| Files that are alike | Up to 12 texts, or 12 files of source code, that are neighbors in one folder and have about the same size form one house: rows, corners and blocks around a yard. Each file is a section with its own door, and a low wall on the roof shows where it ends. The info panel says how many files share the house |
 | File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
 | File types | Shape: a directory is a plaza, a file a building, everything else a kiosk with a signpost |
 | Content type | Shape of the building, see the table below |
-| Mount tree | A mount starts a new plate, raised or lowered, with a border |
+| Mount tree | No ground of its own: a mount looks like any other folder. The info panel names the filesystem of a file |
 | Filesystem types, Volatile dirs | The view "Filesystem" (recolors). No ground of its own |
 | Disk usage | The roundhouse in the center, see Storage |
 | setuid / world-writable / capabilities | The view "Security" (recolors), in three groups; the inspector says which right it is |
@@ -57,7 +72,6 @@ and its label says so.
 | Lifecycle events, exit codes | The program's building glows: blue at a start, red when it failed. A good end doesn't show |
 | Shared libraries | The view "Running programs": warehouses in use; who uses one is in its inspector |
 | OOM kills | Red glow, and a burnt-out house in the Town hall |
-| Page cache residency | (Maybe) lit windows, if a way is found |
 
 **What a file is** (shape), each in five sizes, from the shed of an almost empty file to the tower of a huge one:
 
@@ -72,9 +86,10 @@ and its label says so.
 | Link, socket, pipe, device | Kiosk with a signpost: it leads somewhere else. Always the same size |
 | Unknown | Plattenbau: plain, and nothing says what is inside |
 
-The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower.
+The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower. As part of a house, a text or a file of source code has 3 floors
+from 2 KB, 5 from 8 KB, 7 from 48 KB and 10 from 1 MB. Smaller and larger ones always stand alone.
 
-**Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
+**The edge** of the city is uneven, with bays and tongues, and the same for the same files. **Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
 cost the same in a city of any size.
 
 ### Inhabitants: the processes
@@ -110,7 +125,8 @@ minute), Security (runs with extra rights; anyone may change it; extra rights fo
 | Energy use | In front of the plant a substation with gray transformers, and the power lines behind it. Both shine from blue to red with the watts |
 | Power and battery | Ten white containers with a strip of light each: one per 10% of charge, orange when nearly empty. One post beside them, green when plugged in |
 | GPU | A field of twenty solar panels: the busier the graphics card, the more of them shine. "Load unknown" when the driver doesn't say. A card without a GPU of its own (DisplayLink) is only in the info panel |
-| Run queue per CPU, load average, pressure (PSI), memory of the graphics card | Only in the info panel |
+| Load average | The trains of the Ringbahn, see "The center on the Spree". A small city has none, so there it is only in the info panel |
+| Run queue per CPU, pressure (PSI), memory of the graphics card | Only in the info panel |
 
 ### Fire station: interrupts
 

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { CityLayout } from '../layout/treemap';
+import { CityLayout } from '../layout/districts';
+import { finish } from '../layout/work';
 import { FsStore } from '../store/fs-store';
 import { columns, dir, file } from '../store/testing';
 import { Boxes, TILE } from './boxes';
@@ -25,7 +26,7 @@ function city() {
   const layout = new CityLayout();
   layout.update(store, store.takeTouched());
   const boxes = new Boxes(unit, material);
-  boxes.arrange(layout, store.rowCount * 2);
+  finish(boxes.arrange(layout, store.rowCount));
   const boxOf = (row: number) => ({
     x: layout.x[row] ?? 0,
     z: layout.z[row] ?? 0,
@@ -56,7 +57,7 @@ describe('Boxes', () => {
     expect(meshes(boxes)).toHaveLength(Math.ceil(rows / TILE));
     expect(drawn(boxes).filter((width) => width > 0)).toHaveLength(rows);
     // Whoever looks at the front end of the city can skip the tiles at the back.
-    const { own } = layout.halves;
+    const own = layout.south.ground;
     const front = new THREE.Vector3(0, 0, own.z + own.depth);
     const isAway = ({ boundingSphere }: THREE.InstancedMesh) =>
       (boundingSphere?.distanceToPoint(front) ?? 0) > 100;

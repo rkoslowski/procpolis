@@ -19,6 +19,8 @@ export const Building = {
   Folder: 8,
   /** Free ground in a folder: not a file, but it has trees on it. */
   Park: 9,
+  /** The trees along a street. */
+  Avenue: 10,
 } as const;
 export type Building = (typeof Building)[keyof typeof Building];
 

@@ -39,6 +39,7 @@ add_executable(procpolis_unit_tests
     unit/flatpak_test.cpp
     unit/installed_test.cpp
     unit/recorder_test.cpp
+    unit/redact_test.cpp
     unit/replay_test.cpp
     unit/static_files_test.cpp
     unit/syscalls_test.cpp
@@ -49,7 +50,7 @@ add_executable(procpolis_unit_tests
     unit/world_test.cpp
     unit/xattrs_test.cpp)
 target_link_libraries(procpolis_unit_tests PRIVATE
-    procpolis::server_lib procpolis::sensor_lib procpolis::record procpolis::bpf
+    procpolis::server_lib procpolis::sensor_lib procpolis::record procpolis::redact procpolis::bpf
     procpolis_test_support Catch2::Catch2WithMain systemd)
 target_compile_definitions(procpolis_unit_tests PRIVATE
     PROCPOLIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
@@ -99,5 +100,7 @@ if(PROCPOLIS_FUZZ)
     procpolis_fuzz_target(netlink procpolis::sources)
     procpolis_fuzz_target(process_files procpolis::sources)
     procpolis_fuzz_target(recording procpolis::record)
+    procpolis_fuzz_target(redact procpolis::redact)
+    target_link_libraries(fuzz_redact PRIVATE procpolis::record)
     procpolis_fuzz_target(sensor_message procpolis::ipc)
 endif()

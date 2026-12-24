@@ -28,7 +28,10 @@ export interface Building {
   readonly facts: readonly GroupedFact[];
   /** IDs of the processes that belong to it. */
   readonly people?: readonly number[];
-  /** Other buildings that it belongs to, by their IDs. Those that are not in the city are left out. */
+  /**
+   * Other buildings that it belongs to, by their IDs. One direction is enough: their cards lead back. Those that are
+   * not in the city are left out.
+   */
   readonly links?: readonly string[];
   /** Makes it a ground with other buildings on it. */
   readonly inside?: readonly Building[];

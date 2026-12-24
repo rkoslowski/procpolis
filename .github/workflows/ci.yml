@@ -79,6 +79,13 @@ jobs:
       - run: cmake --preset "$PRESET" -DPROCPOLIS_WERROR=ON
       - run: cmake --build --preset "$PRESET"
       - run: ctest --preset "$PRESET"
+      # Once, with the programs that are here anyway: the whole way to the page in a real browser.
+      - name: Open the city in a browser
+        if: matrix.preset == 'release'
+        run: |
+          just web-install
+          just web-build
+          node tests/browser/city.mjs
 
   tidy:
     name: clang-tidy

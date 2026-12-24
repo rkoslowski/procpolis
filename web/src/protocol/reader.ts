@@ -31,7 +31,7 @@ export const PROTOCOL_VERSION = 1;
 const IDENTIFIER = 'PPOL';
 const HEADER_BYTES = 12; // size prefix + root offset + identifier
 /** Far above any real message. Must match kMaxServerMessageBytes in messages.hpp. */
-const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+export const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 /** The kernel's own default limit is 100,000 mounts (fs.mount-max). */
 const MAX_MOUNTS = 100_000;
 /** PATH_MAX: the kernel reports no longer paths. The collector cuts off command lines there too. */
@@ -139,7 +139,7 @@ export type ServerMessage =
       readonly socketEnds: Uint32Array | null;
     };
 
-function hasIdentifier(bytes: Uint8Array): boolean {
+export function hasIdentifier(bytes: Uint8Array): boolean {
   for (let i = 0; i < IDENTIFIER.length; i++) {
     if (bytes[SIZE_PREFIX_LENGTH + 4 + i] !== IDENTIFIER.charCodeAt(i)) {
       return false;

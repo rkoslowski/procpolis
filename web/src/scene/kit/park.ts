@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { paint, Surface, type Builder, type P3, type Random } from './builder';
+import type { Trees } from '../../layout/ground';
 import { P, type Model } from './parts';
 
 // Free ground in a folder: lawns with the trees of Berlin's streets. There is one model per stage, but here
@@ -67,6 +68,18 @@ const PLAN: readonly (readonly (readonly [number, number, number])[])[] = [
   ],
 ];
 
+/** The same along streets: in two corners, where no road is. */
+const AVENUE: typeof PLAN = [
+  [
+    [-6.4, -16.4, 11],
+    [6.4, -3.6, 9.5],
+  ],
+  [
+    [6.4, -16.4, 10],
+    [-6.4, -3.6, 11.5],
+  ],
+];
+
 /** Of a cell with trees, in meters. */
 const SIZE = { width: 20, depth: 20, height: 14 } as const;
 /** How high the box of a cell with trees is, compared with its ground. */
@@ -98,10 +111,10 @@ function crowns(all: readonly (readonly [middle: P3, radii: P3])[]): THREE.Buffe
 }
 
 /** The same trees from far away. Fills a unit cube with its corner at the origin. */
-export function farTrees(group: number): THREE.BufferGeometry {
+export function farTrees({ isAvenue, group }: Trees): THREE.BufferGeometry {
   const { width, depth, height: high } = SIZE;
   return crowns(
-    (PLAN[group] ?? []).map(([x, z, height]) => {
+    ((isAvenue ? AVENUE : PLAN)[group] ?? []).map(([x, z, height]) => {
       const crown = height * 0.36;
       return [
         [x / width + 0.5, (height - crown) / high, z / depth + 1],
@@ -128,7 +141,7 @@ export function grove(): THREE.BufferGeometry {
   );
 }
 
-export const PARKS: readonly Model[] = PLAN.map((trees) => ({
+const planted = (trees: (typeof PLAN)[number]): Model => ({
   ...SIZE,
   build: (b, r) => {
     for (const [x, z, height] of trees) {
@@ -138,4 +151,7 @@ export const PARKS: readonly Model[] = PLAN.map((trees) => ({
       bench(b, -4, -5);
     }
   },
-}));
+});
+
+export const PARKS = PLAN.map(planted);
+export const AVENUES = AVENUE.map(planted);

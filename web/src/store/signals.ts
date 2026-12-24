@@ -34,6 +34,10 @@ const MAX_VICTIMS = 50;
 /** What came since the page was opened. */
 export class SignalStore {
   private readonly byProcess = new Map<number, Received[]>();
+
+  clear(): void {
+    this.byProcess.clear();
+  }
   /** Whom the kernel ended because memory ran out, the latest first. */
   victims: readonly Received[] = [];
 
