@@ -187,8 +187,8 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] Search: type the name of a file or program, and fly there.
 - [x] Help for newcomers: what they see, and how to move. It is in the map, under "What you see".
 - [x] Connect again by itself when the connection breaks, for example after the computer slept.
-- [ ] Decide: connect again by itself after a restart of the server, too? Each start makes a new token, on purpose
-      ([ADR 0006](adr/0006-transport-security.md)), so today the page asks for the new link. It can be pasted into the same tab.
+- [x] Decided on 2026-12-24: the page doesn't connect again by itself after a restart of the server. Each start makes a new token, for safety
+      ([ADR 0006](adr/0006-transport-security.md)). The page asks for the new link, which can be pasted into the same tab.
 - [x] A clear message when the browser can't draw in 3D, and when the graphics card stops doing so.
 - [x] Links between facts in the info panel: from devices, disks, graphics cards and swap to what drives them, and back.
 - [ ] Decide one by one: bloom, buildings that grow smoothly, lines from the kernel to started programs.
