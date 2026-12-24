@@ -69,11 +69,13 @@ export const recentLens = (now: () => number): Lens => ({
       : RECENT.findIndex(([, seconds]) => now() / 1000 - (store.mtimes[row] ?? 0) < seconds),
 });
 
-export const LENSES: readonly Lens[] = [
+/** `now` is the date, as in Date.now(). For a recording, that is when it was made. */
+export const lensesAt = (now: () => number): readonly Lens[] => [
   { label: 'Kind of file', categories: CONTENT_CATEGORIES, classify: contentCategory },
-  recentLens(Date.now),
+  recentLens(now),
   { label: 'Security', categories: RIGHTS_CATEGORIES, classify: rightsCategory },
 ];
+export const LENSES = lensesAt(Date.now);
 
 /** The files that processes run at the moment, and those whose code they have loaded. */
 export const runningLens = (processes: ProcessStore): Lens => ({

@@ -14,6 +14,9 @@ import { programOf, type Registered } from './layout/registry';
 import type { Terrain } from './layout/terrain';
 import { proceed, type Work } from './layout/work';
 import { takeToken } from './net/token';
+import { readRecording } from './net/recording-file';
+import { RecordingSource } from './net/recording-source';
+import type { StreamSource } from './net/stream-source';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
 import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
 import { FrameFlags } from './protocol/generated/procpolis/proto/frame-flags.js';
@@ -24,6 +27,7 @@ import {
   type Coverage,
   type ServerMessage,
 } from './protocol/reader';
+import { openRecording, type Recording } from './protocol/recording';
 import { displayName } from './sanitize/name';
 import { City, type Spot } from './scene/city';
 import { LENS_COLORS } from './scene/heat';
@@ -31,7 +35,7 @@ import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
 import { hotplugs } from './store/hotplug';
-import { LENSES, LensView, MOUNT_LENSES, runningLens } from './store/lens';
+import { lensesAt, LensView, MOUNT_LENSES, runningLens } from './store/lens';
 import { samePlaces, type Mount } from './store/mounts';
 import { peopleLenses, PeopleView } from './store/people-lens';
 import { ProcessStore } from './store/processes';
@@ -64,6 +68,7 @@ import {
   summarize,
 } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
+import { Player } from './ui/player';
 import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
 import { Updater } from './updater';
@@ -73,6 +78,9 @@ const NORMAL = 'Normal';
 /** The places of the load and of the disks. */
 const LOAD = 'load/';
 const STORAGE = 'quarter/Storage';
+/** Ends of the address: the city of this system, or a recording. */
+const LIVE = '#live';
+const REPLAY = '#replay';
 
 function svg(id: string): Element {
   const found = document.getElementById(id);
@@ -141,7 +149,8 @@ function openCity(canvas: HTMLCanvasElement): City | null {
   }
 }
 
-function run(token: string, status: StatusLine): void {
+/** Shows the city that `source` sends. `replay` is the same source, if that is a recording. */
+function run(source: StreamSource, status: StatusLine, replay: RecordingSource | null): void {
   const canvas = element('city', HTMLCanvasElement);
   const city = openCity(canvas);
   if (city === null) {
@@ -153,6 +162,8 @@ function run(token: string, status: StatusLine): void {
   }
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
+  /** When it is in the city, as in Date.now(). */
+  const date = (): number => replay?.date ?? Date.now();
   const clock = new Clock(
     element('hour', HTMLInputElement),
     element('hour-text', HTMLOutputElement),
@@ -161,6 +172,7 @@ function run(token: string, status: StatusLine): void {
       city.setHour(hour);
       document.body.classList.toggle('night', hour < DAY.from || hour > DAY.to);
     },
+    () => new Date(date()),
   );
   const log = new ChangeLog(MAX_CHANGES);
   const updater = new Updater(store, city);
@@ -206,7 +218,8 @@ function run(token: string, status: StatusLine): void {
     moreTitle: element('inspector-more-title', HTMLElement),
     others: element('inspector-others', HTMLElement),
   });
-  const seconds = (): number => performance.now() / 1000;
+  /** What happened gets older with the time of the city. That of a recording can stand still. */
+  const seconds = (): number => (replay === null ? performance.now() : replay.at) / 1000;
   /** What the inspector says about something, or null if it is gone. */
   const study = (
     id: Spot | null,
@@ -441,7 +454,7 @@ function run(token: string, status: StatusLine): void {
   const changeList = new EntityList(element('changes', HTMLElement), goTo);
   const matchList = new EntityList(element('matches', HTMLElement), goTo);
   let lensName = NORMAL;
-  const lenses = [runningLens(processes), ...LENSES];
+  const lenses = [runningLens(processes), ...lensesAt(date)];
   /** When time alone may have put files into another category. */
   let lensDue = 0;
   let lens: LensView | null = null;
@@ -677,7 +690,7 @@ function run(token: string, status: StatusLine): void {
         ? 'None yet'
         : displayName(latest.slice(latest.lastIndexOf('/') + 1), 60);
     element('coverage', HTMLElement).textContent =
-      `${formatCount(store.size)} files and folders, ${formatPeople(processes.byId.size)}, ${describeCoverage(coverage)}`;
+      `${formatCount(store.size)} files and folders, ${formatPeople(processes.byId.size)}, ${replay === null ? describeCoverage(coverage) : 'recorded'}`;
     const load = findPlace(LOAD)?.building;
     element('load', HTMLButtonElement).hidden = !load;
     element('load-text', HTMLElement).textContent =
@@ -783,7 +796,6 @@ function run(token: string, status: StatusLine): void {
     window.location.reload(); // everything on the card is gone, so start over
   });
 
-  const source = new WebSocketSource(webSocketUrl(window.location), token);
   let greeted = false;
   let keyframeStarted = false;
   let dropped = 0;
@@ -791,7 +803,11 @@ function run(token: string, status: StatusLine): void {
   const handle = (message: ServerMessage): void => {
     switch (message.kind) {
       case 'hello':
-        if (message.protocolVersion !== PROTOCOL_VERSION || message.schemaHash !== SCHEMA_HASH) {
+        // An older recording has another schema, which only ever grows. Its version was checked before.
+        if (
+          replay === null &&
+          (message.protocolVersion !== PROTOCOL_VERSION || message.schemaHash !== SCHEMA_HASH)
+        ) {
           status.set('error', 'The server speaks another protocol version. Rebuild the web app.');
           source.stop();
           return;
@@ -849,7 +865,7 @@ function run(token: string, status: StatusLine): void {
             store.applyCreates(message.fsCreates);
           }
         } else {
-          log.apply(store, message.fsCreates, message.fsDeletes, Date.now());
+          log.apply(store, message.fsCreates, message.fsDeletes, date());
         }
         if (message.coverage !== null) {
           if (coverage.scanning && !message.coverage.scanning) {
@@ -879,7 +895,7 @@ function run(token: string, status: StatusLine): void {
       // Another connection starts from scratch: with a greeting and a complete keyframe.
       greeted = false;
       keyframeStarted = false;
-      status.set('info', 'Connected. Authenticating…');
+      status.set('info', replay === null ? 'Connected. Authenticating…' : 'Reading the recording…');
     },
     onMessage: (bytes) => {
       const message = readServerMessage(bytes);
@@ -890,6 +906,17 @@ function run(token: string, status: StatusLine): void {
       }
       handle(message);
     },
+    onJump: () => {
+      keyframeStarted = false;
+      log.clear();
+      programs.clear();
+      signals.clear();
+      accesses.clear();
+      denials.clear();
+      begun.clear();
+      failed.clear();
+      written.clear();
+    },
     onClose: (reason, isFinal) => {
       connected = false;
       status.set('error', isFinal ? reason : `${reason} Trying again…`);
@@ -897,17 +924,100 @@ function run(token: string, status: StatusLine): void {
   });
 }
 
+/** Asks for a recording, and plays it. `token` is that of the live city, if there is one to go back to. */
+function askForRecording(token: string | null, status: StatusLine): void {
+  const card = element('open', HTMLElement);
+  const input = element('open-file', HTMLInputElement);
+  const problem = element('open-problem', HTMLElement);
+  const live = element('open-live', HTMLElement);
+  if (token === null) {
+    live.textContent =
+      'To see your own system instead, open the link that procpolis-server printed.';
+  } else {
+    const link = document.createElement('a');
+    link.href = LIVE;
+    link.className = 'link';
+    link.textContent = 'Back to the live city';
+    live.replaceChildren(link);
+  }
+  const open = async (file: File): Promise<void> => {
+    problem.textContent = '';
+    const recording = await readRecording(file)
+      .then(openRecording)
+      .catch(() => 'This file can’t be read. It is damaged, or larger than 1 GiB.');
+    if (typeof recording === 'string') {
+      problem.textContent = recording;
+    } else if (!card.hidden) {
+      card.hidden = true;
+      play(recording, status);
+    }
+  };
+  input.addEventListener('change', () => {
+    const [file] = input.files ?? [];
+    if (file !== undefined) {
+      void open(file);
+    }
+  });
+  window.addEventListener('dragover', (event) => {
+    event.preventDefault(); // or the browser shows the file instead of the page
+    card.classList.add('over');
+  });
+  window.addEventListener('dragleave', () => {
+    card.classList.remove('over');
+  });
+  window.addEventListener('drop', (event) => {
+    event.preventDefault();
+    card.classList.remove('over');
+    const file = event.dataTransfer?.files[0];
+    if (file !== undefined) {
+      void open(file);
+    }
+  });
+  card.hidden = false;
+}
+
+function play(recording: Recording, status: StatusLine): void {
+  const source = new RecordingSource(recording);
+  new Player(
+    source,
+    element('player-toggle', HTMLButtonElement),
+    element('player-at', HTMLInputElement),
+    element('player-time', HTMLOutputElement),
+    element('player-speed', HTMLSelectElement),
+  );
+  element('player', HTMLElement).hidden = false;
+  run(source, status, source);
+}
+
+/** The recording that belongs to this website, if it was built with one (VITE_RECORDING). */
+async function playOwn(url: string, status: StatusLine): Promise<void> {
+  status.set('info', 'Loading the city…');
+  const recording = await fetch(url)
+    .then((response) => (response.ok ? response.blob() : Promise.reject(new Error('missing'))))
+    .then((file) => readRecording(file))
+    .then(openRecording)
+    .catch(() => 'The recording of this website can’t be loaded.');
+  if (typeof recording === 'string') {
+    status.set('error', recording);
+  } else {
+    play(recording, status);
+  }
+}
+
 // Whoever pastes a new link into this tab changes only the fragment, and for that no browser loads the page again.
 window.addEventListener('hashchange', () => {
-  if (window.location.hash.startsWith('#t=')) {
+  if (window.location.hash.startsWith('#t=') || [LIVE, REPLAY].includes(window.location.hash)) {
     window.location.reload();
   }
 });
 
 const status = new StatusLine(element('status', HTMLDivElement));
 const token = takeToken(window.location, window.history, window.sessionStorage);
-if (token === null) {
-  status.set('error', 'No access token. Open the link that procpolis-server printed (…/#t=…).');
+const own: unknown = import.meta.env.VITE_RECORDING;
+if (window.location.hash !== REPLAY && typeof own === 'string' && own !== '') {
+  void playOwn(own, status);
+} else if (token === null || window.location.hash === REPLAY) {
+  askForRecording(token, status);
 } else {
-  run(token, status);
+  run(new WebSocketSource(webSocketUrl(window.location), token), status, null);
 }

@@ -199,7 +199,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [ ] The demo VM, and a recording of the build storm in it. A VM usually has no temperatures, fans or battery, and landmarks without
       data aren't built. Decide what the demo shows in their place.
 - [ ] The video.
-- [ ] Replay in the browser, with a time slider.
+- [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [ ] The redaction tool with its leak check. Since it was planned, more has to be covered: names of Wi-Fi networks, messages of the
       journal, addresses in the network, and who read which file.
 - [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.

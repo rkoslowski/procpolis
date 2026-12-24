@@ -49,6 +49,7 @@ function connect() {
   const sink = {
     onOpen: vi.fn(),
     onMessage: vi.fn(),
+    onJump: vi.fn(),
     onClose: (reason: string, isFinal: boolean) => {
       closed.push({ reason, isFinal });
     },

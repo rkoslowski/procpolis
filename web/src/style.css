@@ -173,6 +173,7 @@ summary {
 }
 
 .link {
+  color: inherit;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -485,6 +486,89 @@ summary {
 #load:hover b {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* A recording: the card to open one, and its controls */
+
+#open {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 14px;
+  width: min(460px, calc(100vw - 2 * var(--edge)));
+  padding: 30px 34px;
+  translate: -50% -50%;
+}
+
+#open[hidden],
+#open p:empty {
+  display: none;
+}
+
+#open h1 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.15;
+}
+
+#open-file::file-selector-button {
+  margin-right: 14px;
+  padding: 9px 20px 8px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#open.over {
+  outline: 4px solid var(--south);
+}
+
+#open-problem {
+  color: #a81c14;
+  font-weight: 700;
+}
+
+#player {
+  position: fixed;
+  z-index: 1;
+  bottom: var(--edge);
+  left: var(--edge);
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  width: min(820px, calc(100vw - 260px));
+  padding: 12px 22px;
+}
+
+#player[hidden],
+#map:not([hidden]) ~ #player {
+  display: none;
+}
+
+/* The card above ends where the controls begin. */
+#ui:has(#player:not([hidden])) #inspector {
+  max-height: calc(100dvh - 3 * var(--edge) - 58px);
+}
+
+#player-toggle {
+  min-width: 50px;
+  font-weight: 700;
+}
+
+#player-at {
+  accent-color: var(--ink);
+  flex: 1 1 60px;
+  min-width: 60px;
+}
+
+#player-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The corner: the small map, and the light */
@@ -943,8 +1027,12 @@ input {
   background: var(--train);
 }
 
-#coverage {
+#map footer {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  justify-content: center;
   padding: 10px 28px 14px;
   color: var(--quiet);
   font-size: 14px;
@@ -1102,6 +1190,22 @@ input {
   #map-open {
     width: 116px;
     height: 116px;
+  }
+
+  #player {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    width: calc(100vw - 3 * var(--edge) - 116px);
+    padding: 10px 16px;
+  }
+
+  #ui:has(#player:not([hidden])) #hint {
+    display: none;
+  }
+
+  #player-at {
+    flex-basis: 100%;
+    order: 1;
   }
 
   #settings {
