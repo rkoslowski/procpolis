@@ -27,6 +27,7 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | A website open in the user's browser | Opens `ws://127.0.0.1:PORT` (cross-site WebSocket hijacking) | Origin check on every upgrade; token | M0 |
 | A website using DNS rebinding | Reaches the server under its own host name | Host check: only `127.0.0.1:PORT` and `localhost:PORT` | M0 |
 | Another local user | Connects to the port | 256-bit token in a 0600 file; constant-time compare; 5 s auth deadline | M0 |
+| Another local user | Takes the port once the server has ended, and waits for the page to connect again | The token the page sends there is worthless: each start makes a new one. A false city could still be shown in that tab, but its names go through the same sanitizer | M6 |
 | A local process naming itself `<img onerror=…>` or with bidi characters | Script or spoofing in the UI | Names are bytes; sanitizer; `textContent` only; CSP with Trusted Types; ESLint bans `innerHTML` | M0/M1 |
 | Another local user | Puts misleading names where others look: control groups, shared memory, threads, locked files | The same limits, parsers as bytes, fuzzing and sanitizer as for process names | M3 |
 | A system image or a USB device with hostile names (boot entries, sensors, modules) | Leads a reader out of its tree, or breaks the display | Facts are read with `openat2` and `RESOLVE_IN_ROOT`; limits on length and count; the same sanitizer as for file names; names are looked up in maps, so `constructor` finds nothing | M2 |

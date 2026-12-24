@@ -186,7 +186,9 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
       ([ADR 0039](adr/0039-the-page-is-a-network-map.md)).
 - [x] Search: type the name of a file or program, and fly there.
 - [x] Help for newcomers: what they see, and how to move. It is in the map, under "What you see".
-- [ ] Connect again by itself when the server was restarted. Today the page stays on "Disconnected".
+- [x] Connect again by itself when the connection breaks, for example after the computer slept.
+- [ ] Decide: connect again by itself after a restart of the server, too? Each start makes a new token, on purpose
+      ([ADR 0006](adr/0006-transport-security.md)), so today the page asks for the new link. It can be pasted into the same tab.
 - [ ] A clear message when the browser can't draw in 3D.
 - [ ] Links between facts in the info panel, for example from a device to its driver.
 - [ ] Decide one by one: bloom, buildings that grow smoothly, lines from the kernel to started programs.
