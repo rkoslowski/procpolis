@@ -159,13 +159,26 @@
             <legend>Color the houses by</legend>
           </fieldset>
           <div id="legend" class="legend"></div>
+          <label
+            ><input id="simple" type="checkbox" aria-describedby="simple-why" /> Simpler
+            picture</label
+          >
+          <p id="simple-why" class="why">
+            No shadows, and fewer details. For phones and slow computers.
+          </p>
           <ol id="matches" class="entities"></ol>
         </div>
       </section>
 
       <section id="player" class="card" aria-label="Recording" hidden>
         <button id="player-toggle" type="button">Pause</button>
-        <input id="player-at" type="range" min="0" max="1" value="0" aria-label="Time" />
+        <span
+          id="player-track"
+          title="Grey: programs started and files changed. Red: a program crashed."
+        >
+          <svg id="player-marks" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <input id="player-at" type="range" min="0" max="1" value="0" aria-label="Time" />
+        </span>
         <output id="player-time" for="player-at"></output>
         <select id="player-speed" aria-label="Speed">
           <option value="1">Normal speed</option>

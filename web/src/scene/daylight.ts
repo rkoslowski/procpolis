@@ -67,6 +67,12 @@ export class Daylight {
     this.setHour(AFTERNOON);
   }
 
+  /** Turns all shadows on or off. */
+  setShadows(isOn: boolean): void {
+    this.sun.castShadow = isOn;
+    this.covered = '';
+  }
+
   /** Moves the sun to where it stands at that hour, from 0 to 24, and changes all light with it. */
   setHour(wanted: number): void {
     const hour = Math.round(wanted / STEP) * STEP;

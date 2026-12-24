@@ -20,6 +20,8 @@ function made(...frames: (readonly [at: number, tick: number, kind?: 'K' | 'k'])
       date: 1_000_000 + at,
       isKeyframe: kind !== undefined,
       isEnd: kind === 'K',
+      events: 0,
+      crashes: 0,
     })),
   };
 }

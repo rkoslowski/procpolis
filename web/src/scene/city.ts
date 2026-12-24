@@ -38,6 +38,7 @@ import { Landmarks } from './landmarks';
 import { Parks } from './parks';
 import { Ring } from './ring';
 import { Ringbahn } from './ringbahn';
+import { FULL, Pictures, ratioFor, type Quality } from './quality';
 import { isSamePlace, RISE_SECONDS, riseTo, setRiseTime, type Rise } from './rise';
 import { River } from './river';
 import { Roads } from './roads';
@@ -211,6 +212,10 @@ export class City {
   private drawnAt = 0;
   private selected: Spot | null = null;
   private isHome = false;
+  private quality = FULL;
+  private readonly pictures = new Pictures();
+  /** Called when this computer turns out to be too slow for the quality that is set. */
+  onSlow: (() => void) | null = null;
   /** The edges of the selected box, and a beam above it that can be seen from far away. */
   private readonly outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(this.unitBox),
@@ -227,7 +232,6 @@ export class City {
   ) {
     this.labels = new Labels(labelContainer);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.daylight = new Daylight(this.renderer, this.scene);
 
@@ -883,7 +887,7 @@ export class City {
       for (const row of swapped) {
         this.writeBox(row, drawn);
       }
-      this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
+      this.parks.leave(this.models.perHeight(this.camera, height), this.models.reach);
       this.lamps.show(layout, this.camera.position);
       this.shadowsStale ||= this.modelsStale || swapped.length > 0;
       this.modelsStale = false;
@@ -900,6 +904,18 @@ export class City {
       this.shadowsDue = now + SHADOW_INTERVAL_MS;
       this.renderer.shadowMap.needsUpdate = true;
     }
+  }
+
+  setQuality(quality: Quality): void {
+    if (quality === this.quality) {
+      return;
+    }
+    this.quality = quality;
+    this.models.quality = quality;
+    this.daylight.setShadows(quality.hasShadows);
+    this.modelsStale = true;
+    this.modelsDue = 0;
+    this.resize();
   }
 
   /** What is under a screen point, or null. */
@@ -933,6 +949,12 @@ export class City {
       // The city shows its own load, too. So it works less while nobody touches it.
       if (now - this.movedAt > QUIET_AFTER_MS && now - this.drawnAt < QUIET_INTERVAL_MS) {
         return;
+      }
+      // Only while the camera moves, one picture follows the other.
+      if (now - this.movedAt > QUIET_AFTER_MS || this.drawn === null) {
+        this.pictures.pause();
+      } else if (this.pictures.add(now)) {
+        this.onSlow?.();
       }
       this.drawnAt = now;
       this.glows.animate(now);
@@ -1029,6 +1051,8 @@ export class City {
   private resize(): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
+    // The ratio can change too: another screen, or a zoomed page.
+    this.renderer.setPixelRatio(ratioFor(this.quality, width, height, window.devicePixelRatio));
     this.renderer.setSize(width, height, false);
     this.drawnAt = 0; // the canvas is empty now
     this.camera.aspect = width / Math.max(height, 1);

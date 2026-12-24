@@ -13,16 +13,10 @@ import { modelOf, sectionOf, unpack } from './kit/numbered';
 import { PARK_HEIGHT } from './kit/park';
 import { Style } from './kit/section';
 import { keyOf, Workshop } from './kit/workshop';
+import { FULL } from './quality';
 import { RISE_SECONDS, riseShadow, sinkFrom, STILL, type Rise } from './rise';
 import { keepSlots, Writer } from './slots';
 
-/** A building gets a model once it is about this large on screen, in pixels, … */
-const SIMPLE_FROM = 16;
-/** … and the detailed one from here. */
-const DETAILED_FROM = 120;
-/** Triangles per level and frame. The nearest come first, and what doesn't fit stays simpler. */
-const SIMPLE_BUDGET = 1_100_000;
-const DETAILED_BUDGET = 1_500_000;
 /** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
 const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
@@ -80,6 +74,7 @@ interface Batch {
  */
 export class Models {
   readonly group = new THREE.Group();
+  quality = FULL;
   private readonly material = houseMaterial();
   private readonly batches = new Map<string, Batch>();
   /** The rows that have a model now, with the height of the edge of its roof. */
@@ -102,8 +97,8 @@ export class Models {
   }
 
   /** Up to which distance something gets a model, per unit of its height. */
-  static perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
-    return Models.focal(camera, screenHeight) / SIMPLE_FROM;
+  perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
+    return Models.focal(camera, screenHeight) / this.quality.simpleFrom;
   }
 
   /** Pixels per unit at distance 1. */
@@ -151,8 +146,9 @@ export class Models {
     this.unload();
     const candidates = this.near(layout, camera, screenHeight);
     const chosen = this.sinking(moves);
-    let simpleLeft = SIMPLE_BUDGET;
-    let detailedLeft = DETAILED_BUDGET;
+    const { simpleBudget, detailedBudget, detailedFrom } = this.quality;
+    let simpleLeft = simpleBudget;
+    let detailedLeft = detailedBudget;
     const now = new Map<number, number>();
     this.reach = Infinity;
     for (const candidate of candidates) {
@@ -161,7 +157,7 @@ export class Models {
       if (simple === null) {
         continue; // stays a box for now
       }
-      const detailed = size >= DETAILED_FROM ? this.batch(model, true) : null;
+      const detailed = size >= detailedFrom ? this.batch(model, true) : null;
       let batch = simple;
       if (detailed !== null && detailed.built.triangles <= detailedLeft) {
         batch = detailed;
@@ -186,7 +182,7 @@ export class Models {
       this.fill(batch, chosen.get(batch) ?? [], paint, lit, moves.rising);
     }
     this.forget();
-    this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
+    this.triangles = simpleBudget - simpleLeft + detailedBudget - detailedLeft;
     const before = this.shown;
     this.shown = now;
     return [...before.keys()]
@@ -253,6 +249,7 @@ export class Models {
     this.frustum.setFromProjectionMatrix(
       this.matrix.multiplyMatrices(this.wide.projectionMatrix, this.wide.matrixWorldInverse),
     );
+    const { simpleFrom } = this.quality;
     const focal = Models.focal(camera, screenHeight);
     const found: Candidate[] = [];
     const open = [GROUND];
@@ -275,7 +272,7 @@ export class Models {
         // Nothing in a folder is wider than one plot, or taller than its highest building.
         const wide = Math.min(width, depth, isFolder ? CELL : Infinity);
         const size = (Math.max(wide, top - base) * focal) / Math.max(distance, 0.1);
-        if (size < SIMPLE_FROM || !this.frustum.intersectsBox(this.box)) {
+        if (size < simpleFrom || !this.frustum.intersectsBox(this.box)) {
           continue;
         }
         if (isFolder) {
@@ -328,7 +325,7 @@ export class Models {
   ): void {
     const height = CELL * PARK_HEIGHT;
     const { x: atX, y: atY, z: atZ } = camera.position;
-    const far = (height * focal) / SIMPLE_FROM;
+    const far = (height * focal) / this.quality.simpleFrom;
     const reach = Math.sqrt(Math.max(0, far ** 2 - Math.max(0, atY - height) ** 2));
     for (const [i, half] of (reach === 0 ? [] : [layout.north, layout.south]).entries()) {
       plotsAround(half, atX, atZ, reach, (step, x, z) => {
@@ -340,7 +337,7 @@ export class Models {
         this.box.max.set(x + CELL, FLOOR + height, z + CELL);
         const distance = this.box.distanceToPoint(camera.position);
         const size = (height * focal) / Math.max(distance, 0.1);
-        if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
+        if (size >= this.quality.simpleFrom && this.frustum.intersectsBox(this.box)) {
           const kind = trees.isAvenue ? Building.Avenue : Building.Park;
           found.push({
             ...{

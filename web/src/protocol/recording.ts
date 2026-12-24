@@ -5,10 +5,11 @@ import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
+import { SignalCause } from './generated/procpolis/proto/signal-cause.js';
 import { hasIdentifier, MAX_MESSAGE_BYTES, PROTOCOL_VERSION } from './reader';
 
 // A recording holds the messages that a client receives, one after the other (ADR 0014). This finds where each one
-// begins and when it was sent, without decoding what is in it.
+// begins, when it was sent, and how much happened, without decoding the rest.
 
 /** Every message is a multiple of this long. */
 const ALIGNMENT = 8;
@@ -26,6 +27,10 @@ export interface Part {
   /** Whether it is a part of the full state, and the last one. */
   readonly isKeyframe: boolean;
   readonly isEnd: boolean;
+  /** How many programs were started and files changed. */
+  readonly events: number;
+  /** How many programs crashed, or were ended because memory ran out. */
+  readonly crashes: number;
 }
 
 export interface Recording {
@@ -34,6 +39,29 @@ export interface Recording {
   readonly hello: number;
   /** Begins with a complete keyframe. */
   readonly parts: readonly Part[];
+}
+
+/** Signals that end a program because of a mistake in it: ILL, TRAP, ABRT, BUS, FPE, SEGV and SYS. */
+const MISTAKES = new Set([4, 5, 6, 7, 8, 11, 31]);
+/** No frame has more, whatever the file says. */
+const MOST = 10_000;
+
+/** What happened in a frame. */
+function countsOf(frame: Frame): { events: number; crashes: number } {
+  const pulses = frame.pulses();
+  let events =
+    Math.min(MOST, frame.fsCreates()?.idsLength() ?? 0) + Math.min(MOST, frame.fsDeletesLength());
+  let crashes = 0;
+  if (pulses !== null) {
+    events += Math.min(MOST, pulses.startsLength());
+    for (let i = 0; i < Math.min(MOST, pulses.exitsLength()); i++) {
+      crashes += MISTAKES.has((pulses.exits(i)?.status() ?? 0) & 0x7f) ? 1 : 0;
+    }
+    for (let i = 0; i < Math.min(MOST, pulses.signalsLength()); i++) {
+      crashes += pulses.signals(i)?.cause() === SignalCause.OutOfMemory ? 1 : 0;
+    }
+  }
+  return { events, crashes };
 }
 
 const milliseconds = (nanoseconds: bigint): number => Number(nanoseconds / 1000n) / 1000;
@@ -83,6 +111,7 @@ export function openRecording(bytes: Uint8Array): Recording | string {
           date: milliseconds(frame.wallNs()),
           isKeyframe: (flags & FrameFlags.Keyframe) !== 0,
           isEnd: (flags & FrameFlags.KeyframeEnd) !== 0,
+          ...countsOf(frame),
         });
       }
     } catch {
