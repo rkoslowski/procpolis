@@ -35,8 +35,9 @@ selected.
 
 ### The center on the Spree
 
-The Spree winds through the city, with a promenade, a road and bridges ([ADR 0037](adr/0037-a-city-on-a-river.md)). North of it lie the files
-of the system, south of it all others. The landmarks stand in the inner city on both banks: side by side in a small city, and with whole
+The Spree winds through the city, with a promenade, a road and bridges ([ADR 0037](adr/0037-a-city-on-a-river.md)). Houses surround
+the center on all sides: each bank gets about half of the files, those of the system first, from the north on
+([ADR 0043](adr/0043-both-banks-get-the-same.md)). The landmarks stand in the inner city on both banks: side by side in a small city, and with whole
 districts between them in a large one. One meter of a landmark is as long as one of a house
 ([ADR 0035](adr/0035-a-center-on-the-spree.md)).
 

@@ -47,5 +47,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0040](0040-replay-in-the-browser.md) | Replay in the browser | Accepted, builds on 0014 |
 | [0041](0041-redaction.md) | Redaction: what may stay is listed, everything else gets a number | Accepted, carries out 0009 |
 | [0042](0042-the-server-as-a-user-service.md) | The server as a service of the user | Accepted, completes 0018 |
+| [0043](0043-both-banks-get-the-same.md) | Both banks of the river get about the same | Accepted, replaces a part of 0037 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
