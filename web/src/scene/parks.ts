@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { CityLayout } from '../layout/districts';
 import { CELL, FLOOR } from '../layout/plots';
 import { AVENUES, pondsOn, TREE_GROUPS, treesOn, type Trees } from '../layout/ground';
+import { Pace, type Work } from '../layout/work';
 import { farTrees, PARK_HEIGHT } from './kit/park';
 
 /** How high each layer lies above the ground, or they would flicker. */
@@ -87,8 +88,8 @@ const TREES: readonly Trees[] = [
  * What stands on the free ground of all folders and along the streets: ponds, and trees from far away. Models draws the
  * trees nearby.
  *
- * shortcut: every change of the ground writes everything here again. If that ever shows in a large city, give
- * each piece of the path its own places in the buffers.
+ * shortcut: every change of the ground writes everything here again, a slice with every picture. If a tree ever stands
+ * in a new house for too long, give each piece of the path its own places in the buffers.
  */
 export class Parks {
   readonly group = new THREE.Group();
@@ -117,13 +118,16 @@ export class Parks {
     this.trees = TREES.map((trees) => new Layer(group, farTrees(trees), far));
   }
 
-  show(layout: CityLayout): void {
+  /** Writes everything again. Until the end, what was there before may still be shown. */
+  *draw(layout: CityLayout): Work<void> {
+    const pace = new Pace();
     const ponds: number[] = [];
     /** For each kind the corners of its plots, x and z. */
     const spots = TREES.map((): number[] => []);
     let free = 0;
     for (const { use, used } of [layout.north, layout.south]) {
       for (let step = 0; step < used; step++) {
+        if (pace.isDue()) yield;
         free += (use[step] ?? 0) > 1 ? 1 : 0;
       }
     }
@@ -137,7 +141,9 @@ export class Parks {
           half.zOf(path.lineOf(step)) + CELL / 2,
         );
       }
+      yield;
       for (let step = 0; step < used; step++) {
+        if (pace.isDue()) yield;
         if ((use[step] ?? 0) <= 1) {
           continue;
         }
@@ -160,14 +166,15 @@ export class Parks {
           .setPosition(ponds[2 * i] ?? 0, FLOOR + height, ponds[2 * i + 1] ?? 0);
       });
     }
-    this.trees.forEach((layer, kind) => {
+    for (const [kind, layer] of this.trees.entries()) {
+      yield;
       const all = spots[kind] ?? [];
       layer.show(all.length / 2, (matrix, i) => {
         matrix
           .makeScale(CELL, CELL * PARK_HEIGHT, CELL)
           .setPosition(all[2 * i] ?? 0, FLOOR, all[2 * i + 1] ?? 0);
       });
-    });
+    }
   }
 
   /** Tells how far Models got: trees taller than so many units per unit of distance are its own, up to `reach`. */

@@ -174,7 +174,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] Try the city with its [districts and merged houses](plan-districts.md) in Firefox. It looks right, and in a real window it is smooth
       ([ADR 0038](adr/0038-models-from-a-worker.md)).
 - [x] Less stutter: a worker builds the houses in the background ([ADR 0038](adr/0038-models-from-a-worker.md)).
-- [ ] Smooth when files change, and less power when nobody touches the city: items 8, 12, 13, 14 and 18 of the
+- [x] Smooth when files change, and less power when nobody touches the city: items 12, 13, 14 and 18 of the
       [performance plan](plan-performance.md).
 - [x] A natural edge: the city ends in a random, natural outline instead of a large rectangle
       ([ADR 0037](adr/0037-a-city-on-a-river.md)).

@@ -10,7 +10,7 @@ import { borderOf } from '../layout/ground';
 import type { Road } from '../layout/roads';
 import { Terrain } from '../layout/terrain';
 import type { Box, Rect } from '../layout/treemap';
-import { Pace, type Work } from '../layout/work';
+import { finish, Pace, proceed, type Work } from '../layout/work';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
@@ -47,6 +47,12 @@ import { Models } from './models';
 const LABEL_INTERVAL_MS = 200;
 /** Parks and streets are written all at once, so not more often than this. */
 const GROUND_INTERVAL_MS = 250;
+/** So long is a slice of the work on colors and trees, per picture. */
+const SLICE_MS = 4;
+/** So long after the last movement, only about 30 pictures per second are drawn. */
+const QUIET_AFTER_MS = 1000;
+/** A little less than two pictures at 60 per second, because they never come exactly in time. */
+const QUIET_INTERVAL_MS = 30;
 /** How often the models near the camera are chosen again while it moves. */
 const MODEL_INTERVAL_MS = 120;
 /** Drawing all shadows again takes long, so it is done less often than once per picture. */
@@ -156,6 +162,16 @@ export class City {
   private cameraMoved = false;
   private flight: Flight | null = null;
   private lens: LensView | null = null;
+  /** The lens for which the next city is being made. */
+  private preparedFor: LensView | null = null;
+  /** Up to this row, the boxes have the colors of the lens. */
+  private painted = Infinity;
+  /** The work on trees and ponds, and whether the ground has changed since it began. */
+  private parksWork: Work<void> | null = null;
+  private areParksLate = false;
+  /** When the camera moved for the last time, and when the last picture was drawn. */
+  private movedAt = 0;
+  private drawnAt = 0;
   private selected: Spot | null = null;
   private isHome = false;
   /** The edges of the selected box, and a beam above it that can be seen from far away. */
@@ -187,6 +203,10 @@ export class City {
       this.cameraMoved = true;
       this.flight = null;
     });
+    // Also comes between two pictures, when a wheel turns.
+    this.controls.addEventListener('change', () => {
+      this.movedAt = performance.now();
+    });
     this.outline.visible = false;
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group);
@@ -214,6 +234,7 @@ export class City {
   /** Makes everything for a new plan, next to the city that is shown until moveIn(). The plan must not change. */
   *prepare(layout: CityLayout, store: FsStore): Work<Drawn> {
     this.late = new Set();
+    this.preparedFor = this.lens;
     this.store ??= store;
     const { rowCount } = store;
     const drawn: Drawn = {
@@ -251,10 +272,13 @@ export class City {
     for (const row of this.models.rows) {
       this.writeBox(row, drawn);
     }
-    this.parks.show(layout);
+    this.parksWork = null;
+    finish(this.parks.draw(layout));
     this.groundDrawn = { layout, changes: layout.groundChanges };
     const late = this.late ?? [];
     this.late = null;
+    // If the lens is another one since the colors were written, all of them have to be written again.
+    this.painted = this.lens === this.preparedFor ? Infinity : 0;
     this.recolor([...late]);
     this.fit(layout);
     this.shine.show(layout, this.lights);
@@ -295,12 +319,30 @@ export class City {
     }
   }
 
-  /** Colors the city by a lens, or by file size if it is null. */
+  /** Colors the city by a lens, or by file size if it is null. The houses far away follow within a moment. */
   setLens(lens: LensView | null): void {
     this.lens = lens;
     this.isPaintStale = true;
     this.groundDue = 0;
-    this.recolor(Array.from({ length: this.store?.rowCount ?? 0 }, (_, row) => row));
+    this.models.repaint(this.paintOf, this.litOf);
+    this.painted = 0;
+  }
+
+  /** Goes on with the colors of all boxes, after another lens was chosen. */
+  private paintOn(): void {
+    const { drawn, store } = this;
+    // The ground comes first, with a picture of its own.
+    if (drawn === null || store === null || this.isPaintStale) {
+      return;
+    }
+    const end = performance.now() + SLICE_MS;
+    while (this.painted < store.rowCount && performance.now() < end) {
+      const next = Math.min(store.rowCount, this.painted + 1024);
+      for (let row = this.painted; row < next; row++) {
+        this.writeColor(row, drawn);
+      }
+      this.painted = next;
+    }
   }
 
   /** Gives rows their color again after something other than their box changed. */
@@ -627,10 +669,24 @@ export class City {
       return;
     }
     sheets.show(layout, this.paintOf);
-    this.parks.show(layout);
+    this.parksWork ??= this.parks.draw(layout);
+    this.areParksLate = true;
     this.groundDrawn = { layout, changes: layout.groundChanges };
     this.groundDue = now + GROUND_INTERVAL_MS;
     this.modelsStale = true; // and with them the lamps
+  }
+
+  /** Goes on with the trees and ponds, after the ground changed. */
+  private plantOn(): void {
+    const { drawn, parksWork } = this;
+    if (drawn === null || parksWork === null) {
+      return;
+    }
+    if (proceed(parksWork, SLICE_MS) !== null) {
+      // Whatever changed in the meantime may have been missed.
+      this.parksWork = this.areParksLate ? this.parks.draw(drawn.layout) : null;
+      this.areParksLate = false;
+    }
   }
 
   /** Chooses the models near the camera again, if it moved or the city changed. */
@@ -693,13 +749,20 @@ export class City {
   start(beforeFrame: (now: number) => void): void {
     this.renderer.setAnimationLoop((now) => {
       beforeFrame(now);
+      this.fly(now);
+      this.controls.update();
+      // The city shows its own load, too. So it works less while nobody touches it.
+      if (now - this.movedAt > QUIET_AFTER_MS && now - this.drawnAt < QUIET_INTERVAL_MS) {
+        return;
+      }
+      this.drawnAt = now;
       this.glows.animate(now);
       this.landmarks.animate(now);
       this.ringbahn.animate(now);
-      this.fly(now);
-      this.controls.update();
       this.fitRange();
       this.camera.updateMatrixWorld();
+      this.paintOn();
+      this.plantOn();
       this.showGround(now);
       this.chooseModels(now);
       this.roads.animate(now, this.startOfRoads(), this.camera, this.canvas.clientHeight);
@@ -786,6 +849,7 @@ export class City {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     this.renderer.setSize(width, height, false);
+    this.drawnAt = 0; // the canvas is empty now
     this.camera.aspect = width / Math.max(height, 1);
     this.camera.updateProjectionMatrix();
   }

@@ -1,3 +1,4 @@
+import type { Work } from '../layout/work';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { GROUND, type FsStore } from './fs-store';
 import { fileType, FileType, SETGID, SETUID, WRITE_BY_OTHERS } from './mode';
@@ -137,6 +138,9 @@ export const MOUNT_LENSES: readonly MountLens[] = [
   },
 ];
 
+/** So many files are sorted at once. */
+const PORTION = 4096;
+
 /** A lens applied to a store: the category of every row, and how many there are of each. */
 export class LensView {
   readonly counts: number[];
@@ -148,7 +152,19 @@ export class LensView {
     private readonly store: FsStore,
   ) {
     this.counts = lens.categories.map(() => 0);
-    this.update(Array.from({ length: store.rowCount - 1 }, (_, i) => i + 1));
+  }
+
+  /** Sorts all files, again if need be. Returns those that are in another category now. */
+  *sort(): Work<number[]> {
+    const changed: number[] = [];
+    for (let from = 1; from < this.store.rowCount; from += PORTION) {
+      const length = Math.min(PORTION, this.store.rowCount - from);
+      for (const row of this.update(Array.from({ length }, (_, i) => from + i))) {
+        changed.push(row);
+      }
+      yield;
+    }
+    return changed;
   }
 
   category(row: number): number {

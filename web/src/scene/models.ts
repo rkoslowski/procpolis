@@ -233,9 +233,9 @@ export class Models {
         this.box.min.set(x, base, z);
         this.box.max.set(x + width, top, z + depth);
         const distance = this.box.distanceToPoint(camera.position);
-        // Nothing in a folder is larger than the folder, or taller than its highest building.
-        const size =
-          (Math.max(Math.min(width, depth), top - base) * focal) / Math.max(distance, 0.1);
+        // Nothing in a folder is wider than one plot, or taller than its highest building.
+        const wide = Math.min(width, depth, isFolder ? CELL : Infinity);
+        const size = (Math.max(wide, top - base) * focal) / Math.max(distance, 0.1);
         if (size < SIMPLE_FROM || !this.frustum.intersectsBox(this.box)) {
           continue;
         }

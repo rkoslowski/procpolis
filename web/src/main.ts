@@ -12,6 +12,7 @@ import { roadsFrom, type Road } from './layout/roads';
 import { trainsFor } from './layout/ringbahn';
 import { programOf, type Registered } from './layout/registry';
 import type { Terrain } from './layout/terrain';
+import { proceed, type Work } from './layout/work';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
 import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
@@ -95,6 +96,8 @@ const UPDATE_SHARE = 0.25;
 const PANEL_INTERVAL_MS = 500;
 /** How often all files are sorted again by the chosen lens: those changed lately get older. */
 const LENS_INTERVAL_MS = 60_000;
+/** So long is a slice of that, per picture. */
+const LENS_SLICE_MS = 4;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
 const MAX_BUSY = 24;
@@ -442,6 +445,8 @@ function run(token: string, status: StatusLine): void {
   /** When time alone may have put files into another category. */
   let lensDue = 0;
   let lens: LensView | null = null;
+  /** The files that are being sorted by a lens, and those that changed in the meantime. */
+  let sorting: { view: LensView; work: Work<number[]>; late: number[] } | null = null;
   const legend = new Legend(element('legend', HTMLElement), LENS_COLORS, () => {
     showMatches();
   });
@@ -461,11 +466,52 @@ function run(token: string, status: StatusLine): void {
     const chosen =
       MOUNT_LENSES.find(({ label }) => label === lensName)?.create(store, mounts) ??
       lenses.find(({ label }) => label === lensName);
-    lens = chosen === undefined ? null : new LensView(chosen, store);
-    lensDue = performance.now() + LENS_INTERVAL_MS;
+    if (chosen === undefined) {
+      sorting = null;
+      showLens(null);
+    } else {
+      sortFiles(new LensView(chosen, store));
+    }
+  };
+  const showLens = (view: LensView | null): void => {
+    lens = view;
     city.setLens(lens);
     legend.open(lens);
     showMatches();
+  };
+  /** Begins to sort all files by a lens. A slice of that is done with every picture. */
+  const sortFiles = (view: LensView): void => {
+    sorting = { view, work: view.sort(), late: [] };
+  };
+  const sortOn = (now: number): void => {
+    if (sorting === null) {
+      if (lens !== null && now >= lensDue) {
+        sortFiles(lens);
+      }
+      return;
+    }
+    const { view, work, late } = sorting;
+    const sorted = proceed(work, LENS_SLICE_MS);
+    if (sorted === null) {
+      return;
+    }
+    sorting = null;
+    lensDue = now + LENS_INTERVAL_MS;
+    const changed = sorted.value.concat(view.update(late));
+    if (view === lens) {
+      city.recolor(changed);
+    } else {
+      showLens(view);
+    }
+  };
+  /** Follows files that changed. */
+  const sortAgain = (rows: readonly number[]): void => {
+    if (lens !== null) {
+      city.recolor(lens.update(rows));
+    }
+    if (sorting !== null) {
+      sorting = { ...sorting, late: sorting.late.concat(rows) };
+    }
   };
   const lensNames = [NORMAL, ...[...lenses, ...MOUNT_LENSES].map(({ label }) => label)];
   addChoices(element('lens', HTMLElement), lensNames, (name) => {
@@ -516,10 +562,10 @@ function run(token: string, status: StatusLine): void {
       placesChanged = true;
       placesDue = 0;
     }
-    if (lens !== null && isFirst) {
+    if (isFirst && lensName !== NORMAL) {
       openLens(); // every row is new
-    } else if (lens !== null) {
-      city.recolor(lens.update(rows));
+    } else {
+      sortAgain(rows);
     }
     if (!isFirst && !coverage.scanning) {
       // Directories change with everything inside them; lighting them up would say nothing.
@@ -609,10 +655,7 @@ function run(token: string, status: StatusLine): void {
       plots,
     );
     city.showPlaces(plan, plots);
-    const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
-    if (lens !== null) {
-      city.recolor(lens.update(programs));
-    }
+    sortAgain(processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []));
     const { terrain: land } = updater.layout;
     network = planNetwork(plan, (x) => land.riverAt(x));
     trains = trainsFor(findPlace(LOAD)?.building?.pace ?? 0, trains);
@@ -690,10 +733,7 @@ function run(token: string, status: StatusLine): void {
     if (begun.size + failed.size + written.size > 0) {
       showLives();
     }
-    if (lens !== null && now >= lensDue) {
-      city.recolor(lens.update(Array.from({ length: store.rowCount - 1 }, (_, i) => i + 1)));
-      lensDue = now + LENS_INTERVAL_MS;
-    }
+    sortOn(now);
     if (connected && now >= panelsDue) {
       updatePanels();
       clock.refresh();

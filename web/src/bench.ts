@@ -36,6 +36,7 @@ import {
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2. &load= sets the load of the system.
+// /bench.html?view=changes measures what small changes cost, and writes it to the console.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
 // processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
@@ -607,7 +608,9 @@ if (query.has('lots')) {
 }
 const lens = LENSES[Number(query.get('lens') ?? -1)];
 if (lens !== undefined) {
-  city.setLens(new LensView(lens, store));
+  const view = new LensView(lens, store);
+  finish(view.sort());
+  city.setLens(view);
 }
 
 // &hour=22 for the night. Every fourth program runs, some of them many times.
@@ -1046,11 +1049,14 @@ if (landmark !== undefined) {
 const updater = new Updater(store, city);
 const pauses: number[] = [];
 let rebuildFrom = query.has('rebuild') ? performance.now() + 4000 : Infinity;
+/** &view=changes: what small things cost while the city is shown, one after the other. */
+const changes = view === 'changes' ? watchChanges() : null;
 let last = 0;
 let frames = 0;
 let since = performance.now();
 city.start((now) => {
   frames += 1;
+  changes?.(now);
   if (now > rebuildFrom) {
     if (pauses.length === 0) {
       updater.tidy();
@@ -1076,3 +1082,100 @@ city.start((now) => {
     since = now;
   }
 });
+
+/** Returns what has to run before every picture. The time is that of all scripts for the picture. */
+function watchChanges(): (now: number) => void {
+  const side = layout.side;
+  const home = (sway: number): void => {
+    const at = new THREE.Vector3(sway, side * 0.55, side * 0.55);
+    city.lookFrom(at, new THREE.Vector3(sway, 0, side * 0.02));
+  };
+  let id = 50_000_000;
+  let folder = 1; // one with a few files
+  while (store.kinds[folder] !== EntityKind.Dir || layout.children(folder).length < 8) {
+    folder += 1;
+  }
+  const parent = store.ids[folder] ?? 0;
+  const write = (size: number): void => {
+    store.applyCreates(columns([file(id, parent, size)]));
+  };
+  // The page sorts all files in slices before, so only the painting counts here.
+  const colors = LENSES[0] && new LensView(LENSES[0], store);
+  if (colors !== undefined) {
+    finish(colors.sort());
+  }
+  const runs: readonly (readonly [string, (picture: number) => void])[] = [
+    ['nothing', () => undefined],
+    ['the camera moves', home],
+    [
+      'a file comes',
+      (picture) => {
+        if (picture === 0) write(5000);
+      },
+    ],
+    [
+      'a file grows',
+      (picture) => {
+        if (picture === 0) write(5_000_000);
+      },
+    ],
+    [
+      'a file goes',
+      (picture) => {
+        if (picture === 0) store.applyDeletes(Uint32Array.of(id++));
+      },
+    ],
+    [
+      'other colors',
+      (picture) => {
+        if (picture === 0 && colors) city.setLens(colors);
+      },
+    ],
+    [
+      'no colors',
+      (picture) => {
+        if (picture === 0) city.setLens(null);
+      },
+    ],
+  ];
+  const [each, rounds] = [40, 4];
+  const work = watchWork();
+  const times = new Map<string, { whole: number[]; parts: Record<string, number> }>();
+  let picture = -1;
+  let isReady = false;
+  home(0);
+  updater.tidy();
+  return (now) => {
+    const start = performance.now();
+    if (!isReady) {
+      isReady = updater.step(now) !== null;
+      return;
+    }
+    picture += 1;
+    const at = picture - 120; // until everything has settled
+    const [name, run] = runs[Math.floor(at / each) % runs.length] ?? [];
+    if (at < 0 || name === undefined || at >= each * runs.length * rounds) {
+      if (at === each * runs.length * rounds) {
+        for (const [what, { whole, parts }] of times) {
+          const longest = [...whole].sort((a, b) => b - a).slice(0, rounds);
+          const list = Object.entries(parts).map(([part, ms]) => `${part} ${ms.toFixed(1)}`);
+          console.log(
+            `${what}: longest ${longest.map((ms) => ms.toFixed(1)).join(', ')} ms (${list.join(', ')})`,
+          );
+        }
+        console.log('done');
+      }
+      return;
+    }
+    run?.(at % each);
+    updater.step(now);
+    queueMicrotask(() => {
+      const entry = times.get(name) ?? { whole: [], parts: {} };
+      entry.whole.push(performance.now() - start);
+      for (const [part, ms] of Object.entries(work.take())) {
+        entry.parts[part] = Math.max(entry.parts[part] ?? 0, ms);
+      }
+      times.set(name, entry);
+    });
+  };
+}

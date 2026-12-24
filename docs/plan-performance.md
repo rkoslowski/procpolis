@@ -1,7 +1,7 @@
 # Performance plan: a large city that stays smooth and beautiful
 
 - Date: 2026-12-23
-- Status: In progress. Items 1, 7, 10 and 20 are built ([ADR 0038](adr/0038-models-from-a-worker.md))
+- Status: In progress. Items 1, 7, 10, 12, 13, 14, 18 and 20 are built ([ADR 0038](adr/0038-models-from-a-worker.md)), item 8 is dropped
 
 The city draws one box per file, and real buildings near the camera. This plan lists what can make that faster, what each item
 gains, and what it does to the look. It belongs to step 13 of the [building plan](plan-new-center.md), "measure and clean up".
@@ -62,7 +62,9 @@ a real system, and other graphics cards. The flight was faster than people usual
    detail. In the fast flight that was nearly every frame.
    - Gain: 2 ms for each redraw with 300,000 files, 4 ms with a million.
    - Look: a shadow may follow a few frames late. That must not be visible.
-8. **Leave out houses whose shadow falls outside the picture.** Uses the tiles of item 1.
+8. **Leave out houses whose shadow falls outside the picture** (dropped on 2026-12-24). The shadows cover a fixed area around the view, so they
+   stay right while the camera moves inside it. Without the houses at its edge, they would have to be drawn again with every
+   movement, which is what item 7 ended.
 9. **Two or three shadow maps** instead of one: sharp nearby, coarse far away. It costs time, but looks better.
 
 ### D. Stutter
@@ -70,15 +72,15 @@ a real system, and other graphics cards. The flight was faster than people usual
 10. **Build models in the background** (built, see [ADR 0038](adr/0038-models-from-a-worker.md)). Until now, each is built when it is first seen (`batch()` in `scene/models.ts`).
     - Gain: the largest take 25 to 40 ms each. Several at once cause the frames of 150 ms.
 11. **Prepare the shaders at the start** (`compileAsync` in Three.js). Its share of the stutter isn't measured.
-12. **Find nearby models faster.** From high up the search takes 12 ms with 300,000 files and 24 ms with a million, though almost no
+12. **Find nearby models faster** (built: a folder is skipped if neither one plot nor its highest building would be large enough). From high up the search takes 12 ms with 300,000 files and 24 ms with a million, though almost no
     house is large enough. A folder is searched if the folder is large on screen. If each folder knew its largest building, most
     could be skipped.
 
 ### E. Live changes
 
-13. **Update only parks that changed.** One file with another size rewrites all parks, streets and window lights.
+13. **Update only parks that changed** (built differently: everything is written again, but a slice with every picture). One file with another size rewrites all parks, streets and window lights.
     - Gain: 6 to 19 ms per change with 300,000 files, 25 to 29 ms with a million.
-14. **Recolor in portions.** Another view recolors every file at once, and an open view does so once a minute.
+14. **Recolor in portions** (built, both the sorting and the painting). Another view recolors every file at once, and an open view does so once a minute.
     - Gain: a pause of 50 to 140 ms with 300,000 files, about 180 ms with a million.
 15. **Decode and lay out in a Web Worker.** `store/` and `layout/` have no DOM and no Three.js for this reason (ADR 0008).
     - Gain: a pause of 0.13 to 0.2 s with 300,000 files, 0.55 s with a million. The time for decoding isn't measured.
@@ -89,7 +91,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 
 17. **Store names more compactly**, for example as bytes that are decoded when shown. The test page used up to 330 MB with 300,000
     files and 740 MB with a million. How much of that is names isn't measured.
-18. **30 instead of 60 pictures per second while nobody touches the city.** It saves power, and the city disturbs less what it
+18. **30 instead of 60 pictures per second while nobody touches the city** (built, from one second after the last movement). It saves power, and the city disturbs less what it
     shows: its own load is part of the picture.
 
 ### G. Safety net
@@ -118,7 +120,17 @@ None of these is measured, so each starts with a test.
 | 4 | 9 and the middle level of detail, then the rest of the beauty | Pays with what steps 1 to 3 saved |
 
 **Measured again on 2026-12-24:** on a sharp screen, 3 of 566 pictures of a flight are late in Chromium and 6 of 583 in Firefox. So item 6 isn't needed on
-the Radeon 780M. Items 8, 12, 13, 14 and 18 are still open.
+the Radeon 780M.
+
+**After items 12, 13, 14 and 18**, the same day, with 300,000 files and `bench.html?view=changes`. The longest time that all scripts took for one picture:
+
+| What happens | Before | After |
+| --- | --- | --- |
+| Other colors | 121 ms | 20 ms |
+| Back to no colors | 71 ms | 15 ms |
+| A file comes | 27 ms | 11 ms |
+| A file goes | 20 ms | 7 ms |
+| Choosing the models while the camera moves | 3.7 ms | 0.2 ms |
 
 Items 5, 11 and 19 are small or depend on the others, and fit in wherever their code is touched anyway.
 

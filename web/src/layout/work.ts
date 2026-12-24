@@ -15,6 +15,18 @@ export function finish<T>(work: Work<T>): T {
   }
 }
 
+/** Goes on for about so many milliseconds. Returns the result once there is one, or else null. */
+export function proceed<T>(work: Work<T>, milliseconds: number): { readonly value: T } | null {
+  const end = performance.now() + milliseconds;
+  do {
+    const { done, value } = work.next();
+    if (done === true) {
+      return { value };
+    }
+  } while (performance.now() < end);
+  return null;
+}
+
 /** Counts small steps, and says after how many it is time for a pause. */
 export class Pace {
   private count = 0;

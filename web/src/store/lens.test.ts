@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { AclTag } from '../protocol/generated/procpolis/proto/acl-tag.js';
 import { FsStore } from './fs-store';
-import { isSparse, LENSES, LensView, MOUNT_LENSES, NONE, recentLens } from './lens';
+import { finish } from '../layout/work';
+import { isSparse, LENSES, LensView, type Lens, MOUNT_LENSES, NONE, recentLens } from './lens';
 import type { Mount } from './mounts';
 import { columns, dir, file, mount, type Item } from './testing';
 
@@ -19,13 +20,19 @@ function named<T extends { label: string }>(lenses: readonly T[], label: string)
   }
   return lens;
 }
+/** A view of all files, sorted at once. */
+function sorted(lens: Lens, store: FsStore): LensView {
+  const view = new LensView(lens, store);
+  finish(view.sort());
+  return view;
+}
 const lensNamed = (label: string) => named(LENSES, label);
 const mountLens = (label: string, store: FsStore, mounts: readonly Mount[]) =>
-  new LensView(named(MOUNT_LENSES, label).create(store, mounts), store);
+  sorted(named(MOUNT_LENSES, label).create(store, mounts), store);
 
 /** The category each item falls into. */
 function classify(label: string, ...items: Item[]): (string | undefined)[] {
-  const view = new LensView(lensNamed(label), storeWith(...items));
+  const view = sorted(lensNamed(label), storeWith(...items));
   return items.map((_, i) => view.lens.categories[view.category(i + 1)]);
 }
 
@@ -72,7 +79,7 @@ describe('lenses', () => {
       store.mtimes[i + 1] = mtime;
     });
     let later = 0;
-    const view = new LensView(
+    const view = sorted(
       recentLens(() => (now + later) * 1000),
       store,
     );
@@ -108,9 +115,9 @@ describe('LensView', () => {
     const lens = lensNamed('Security');
     const store = storeWith(dir(1, 0), { ...file(2, 1), mode: 0o104755 }, file(3, 1));
     store.takeTouched();
-    const view = new LensView(lens, store);
+    const view = sorted(lens, store);
     const check = () => {
-      const fresh = new LensView(lens, store);
+      const fresh = sorted(lens, store);
       expect(view.counts).toEqual(fresh.counts);
       for (let row = 0; row < store.rowCount; row++) {
         expect(view.category(row)).toBe(fresh.category(row));
@@ -136,4 +143,23 @@ describe('LensView', () => {
     expect(view.matches(1, 5)).toHaveLength(5);
     expect(view.category(99_999)).toBe(NONE);
   });
+});
+
+it('sorts many files in portions, and says which are new in a category', () => {
+  const items = Array.from({ length: 10_000 }, (_, i) =>
+    i === 0 ? dir(1, 0) : { ...file(i + 1, 1), mode: i % 100 === 0 ? 0o104755 : 0o644 },
+  );
+  const store = storeWith(...items);
+  const view = new LensView(lensNamed('Security'), store);
+  const work = view.sort();
+  let portions = 1;
+  let step = work.next();
+  while (step.done !== true) {
+    portions += 1;
+    step = work.next();
+  }
+  expect(portions).toBeGreaterThan(2);
+  expect(view.counts[0]).toBe(99);
+  expect(step.value).toEqual(view.matches(0, 1000));
+  expect(finish(view.sort())).toEqual([]);
 });

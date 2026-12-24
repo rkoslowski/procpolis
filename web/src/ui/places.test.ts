@@ -91,7 +91,9 @@ it('leads from a device to its driver, and back', () => {
   const plan = placeQuarters(planQuarters(store));
   const from = (id: string): string[] => {
     const place = plan.places.find((p) => p.id === id);
-    return place === undefined ? ['no such place'] : neighbors(plan, place).map((item) => String(item.id));
+    return place === undefined
+      ? ['no such place']
+      : neighbors(plan, place).map((item) => String(item.id));
   };
   const [radeon, disk] = ['pci devices/0000:01:00.0', 'pci devices/0000:02:00.0'];
   expect(from(radeon)).toEqual(expect.arrayContaining(['modules/amdgpu', 'gpus/card1']));
