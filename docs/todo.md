@@ -200,8 +200,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
       data aren't built. Decide what the demo shows in their place.
 - [ ] The video.
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
-- [ ] The redaction tool with its leak check. Since it was planned, more has to be covered: names of Wi-Fi networks, messages of the
-      journal, addresses in the network, and who read which file.
+- [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
 - [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.
       Maybe it needs a simpler quality level.
 - [ ] The page on GitHub: pictures in the README, a description, and how to install it (for now: build it yourself).

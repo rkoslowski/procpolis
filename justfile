@@ -132,6 +132,10 @@ record *args: (run "--record" ("recordings/" + datetime("%Y-%m-%d-%H%M%S") + ".p
 inspect *args: (build "release" "procpolis-inspect")
     build/release/tools/procpolis-inspect {{ args }}
 
+# Make a copy of a recording without names of people, files, networks and addresses, fit for sharing
+redact *args: (build "release" "procpolis-redact")
+    build/release/tools/procpolis-redact {{ args }}
+
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
     for name in small facts processes lives storm network labels audit held programs compounds running; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done

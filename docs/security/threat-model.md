@@ -46,7 +46,8 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | An attacker who took over the sensor | Changes the audit rules, or switches auditing off | The sensor only joins the read-only group of the audit log (`CAP_AUDIT_READ`), and gives that right up before anyone connects. It has no `CAP_AUDIT_CONTROL` or `CAP_AUDIT_WRITE` (ADR 0027) | T1 |
 | A local program that provokes or reports denials, or puts hostile bytes in a record | Floods the sensor, or breaks its parser or the display | At most 1,000 denials per second, the rest counted; records are parsed as bytes with limits and fuzzed; the same sanitizer as for file names | T1 |
 | A program that takes the sensor's place | Feeds the server false or broken data | The socket is in a directory that only the owner of the sensor can write to; every message is verified, and the decoder and the model are fuzzed | M3 |
-| Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; leak check; CI privacy guard | M6 |
+| Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; a leak check that is independent of it (ADR 0041); CI privacy guard | M6 |
+| A recording from somebody else, opened in the page | Uses up the memory of the browser, or attacks the page | At most 1 GiB unpacked; each message has a size limit and goes through the same reader and sanitizer as the live stream (ADR 0040) | M6 |
 
 ## Accepted risks
 

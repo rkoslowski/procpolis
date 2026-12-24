@@ -7,3 +7,8 @@ target_link_libraries(procpolis-spike-priv PRIVATE procpolis::options procpolis:
 add_executable(procpolis-inspect inspect/main.cpp)
 target_link_libraries(procpolis-inspect PRIVATE
     procpolis::record procpolis::common procpolis::host_program)
+
+# Makes a recording fit for sharing (ADR 0041).
+add_executable(procpolis-redact redact/main.cpp)
+target_link_libraries(procpolis-redact PRIVATE
+    procpolis::redact procpolis::record procpolis::common procpolis::host_program)

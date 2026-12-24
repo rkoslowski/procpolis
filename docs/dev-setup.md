@@ -40,7 +40,10 @@ just web-install
 - `just record` does the same and records the session to `recordings/<date>.ppr`. Ctrl+C finishes the
   file and prints a checksum of the final state; `just inspect recordings/<date>.ppr` replays the file
   and prints the same one. A recording holds the name of every file in the city, so it is readable only
-  by you, ignored by git, and not meant to be shared before the redaction tool exists (M6).
+  by you, ignored by git, and not meant to be shared.
+- To look at a recording again, open `/#replay` on the page and choose the file. It stays in the browser.
+- `just redact recordings/<date>.ppr shared.ppr` makes a copy without names of people, files and networks (ADR 0041). It fails, and leaves no file,
+  if your user name or the name of the computer is still in it. A public recording comes from the demo VM all the same (ADR 0009).
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so

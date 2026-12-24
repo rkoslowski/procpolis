@@ -45,5 +45,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0038](0038-models-from-a-worker.md) | Models are built in a worker | Accepted, amends 0006 |
 | [0039](0039-the-page-is-a-network-map.md) | The page is a network map | Accepted |
 | [0040](0040-replay-in-the-browser.md) | Replay in the browser | Accepted, builds on 0014 |
+| [0041](0041-redaction.md) | Redaction: what may stay is listed, everything else gets a number | Accepted, carries out 0009 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
