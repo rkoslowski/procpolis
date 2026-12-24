@@ -239,6 +239,30 @@ export function ball(b: Builder, [x, y, z]: P3, radius: number, m: Paint): void 
   }
 }
 
+/** A tube along z. Unlike a turned body, it lies. */
+export function tube(b: Builder, y: number, [z0, r0]: P2, [z1, r1]: P2, m: Paint): void {
+  const n = b.detailed ? 16 : 8;
+  const at = (k: number, r: number, z: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [Math.cos(a) * r, y + Math.sin(a) * r, z];
+  };
+  const [flat, slope] = [z0 - z1, r1 - r0];
+  const length = Math.hypot(flat, slope) || 1;
+  const normal = (k: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [(Math.cos(a) * flat) / length, (Math.sin(a) * flat) / length, slope / length];
+  };
+  for (let k = 0; k < n; k++) {
+    b.quad(
+      [at(k, r0, z0), at(k + 1, r0, z0), at(k + 1, r1, z1), at(k, r1, z1)],
+      m,
+      undefined,
+      undefined,
+      [normal(k), normal(k + 1), normal(k + 1), normal(k)],
+    );
+  }
+}
+
 /** For what shines in the color of a share: a bright surface would wash it out. */
 export const LAMP = paint(Surface.Paint, '#2a2622');
 
@@ -268,33 +292,54 @@ export function ring(b: Builder, [cx, cy]: P2, [r0, r1]: P2, z: number, m: Paint
   }
 }
 
-/** Slanted blades around a hub, to be seen from the front: what a fan or a turbine turns. */
-export function blades(
+/** A flat ring or disk that looks up, around x and z. */
+export function disk(
   b: Builder,
-  [cx, cy]: P2,
-  { count, hub, radius, wide }: { count: number; hub: number; radius: number; wide: number },
-  [z0, z1]: P2,
-  [blade, cap]: readonly [Paint, Paint],
+  [cx, cz]: P2,
+  [r0, r1]: P2,
+  y: number,
+  m: Paint,
+  coarse = 16,
 ): void {
-  for (let i = 0; i < count; i++) {
-    const a = (i * 2 * Math.PI) / count;
-    const point = (r: number, turn: number, z: number): P3 => [
-      cx + Math.cos(a + turn) * r,
-      cy + Math.sin(a + turn) * r,
-      z,
-    ];
-    const [low, high] = [-0.4 * wide, 0.6 * wide];
-    b.quad(
-      [
-        point(hub * 0.8, low, z0),
-        point(radius, low / 2, z0),
-        point(radius, high / 2, z1),
-        point(hub * 0.8, high, z1),
-      ],
-      blade,
-    );
+  const n = b.detailed ? 40 : coarse;
+  const at = (r: number, k: number): P3 => {
+    const a = (2 * Math.PI * k) / n;
+    return [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
+  };
+  for (let k = 0; k < n; k++) {
+    b.quad([at(r0, k + 1), at(r1, k + 1), at(r1, k), at(r0, k)], m);
   }
-  ring(b, [cx, cy], [0, hub], z1 + 0.1, cap);
+}
+
+/** Curved blades that lie flat, to be seen from above: turbines and computer fans. One can have a color of its own. */
+export function flatBlades(
+  b: Builder,
+  [cx, cz]: P2,
+  [y0, y1]: P2,
+  shape: {
+    readonly count: number;
+    readonly hub: number;
+    readonly radius: number;
+    /** How much of a round one blade covers, and how far its tip runs ahead, both in radians. */
+    readonly wide: number;
+    readonly bent: number;
+  },
+  [blade, marked]: readonly [Paint, Paint],
+): void {
+  const { count, hub, radius, wide, bent } = shape;
+  const steps = b.detailed ? 6 : 2;
+  for (let i = 0; i < count; i++) {
+    const start = (2 * Math.PI * i) / count;
+    const at = (t: number, side: number): P3 => {
+      const r = hub + (radius - hub) * t;
+      const a = start + bent * t * t + side * wide;
+      return [cx + Math.cos(a) * r, y0 + (y1 - y0) * side, cz + Math.sin(a) * r];
+    };
+    for (let k = 0; k < steps; k++) {
+      const [t0, t1] = [k / steps, (k + 1) / steps];
+      b.quad([at(t0, 1), at(t1, 1), at(t1, 0), at(t0, 0)], i === 0 ? marked : blade);
+    }
+  }
 }
 
 /** A window in the roof, with a curved roof of its own. */

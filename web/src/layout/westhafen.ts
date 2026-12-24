@@ -13,35 +13,31 @@ const DRAFT = 1.8;
 
 /** The models, with their width, height and depth. */
 export const MODELS = {
-  harborSite: [78, 14, 166],
-  granary: [74, 47, 24],
+  harborSite: [96, 14, 112],
   crane: [12, 30, 12],
   ship: [62, 21, 13],
   shipLights: [62, 21, 13],
   shipFlag: [5, 9, 0.6],
   slip: [66, 4.4, 15],
   dock: [68, 5, 18],
-  bootSign: [34, 3, 0.6],
-  harborShed: [6, 4, 6],
+  harborShed: [44, 7, 12],
 } as const satisfies Record<string, Size>;
 
-/** Where the ships lie, from the front to the back. The last one ends where the warehouse begins. */
-const BASIN: Span = [-46, -4];
-const SLIPWAY: Span = [-76, -52];
-const DOCK: Span = [-112, -80];
-const GRANARY_Z = -146;
-/** The board on the warehouse, where the ships are announced. */
-export const BOARD = { x: [-33, 5], y: [9, 23], z: GRANARY_Z + 12.6 } as const;
+/** Where the ships lie, from the front to the back, and west of the crane. */
+const SHIPS_X = -12;
+export const BASIN: Span = [-32, -4];
+const SLIPWAY: Span = [-54, -36];
+const DOCK: Span = [-94, -58];
 
 export function placeWesthafen(quarter: Quarter, ground: Rect): CivicPlan {
-  const { plan, around, boxAt, put, open, placeRest } = planOn(quarter, ground, MODELS);
+  const { plan, around, put, open } = planOn(quarter, ground, MODELS);
   put('harborSite', null, [0, -PLINTH, -ground.depth / METER / 2]);
-  put('granary', null, [0, 0, GRANARY_Z]);
-  put('crane', null, [-30, 0, -48]);
-  put('crane', null, [31, 0, -48], { turn: Math.PI });
+  put('harborShed', null, [SHIPS_X, 0, -103]);
+  // Next to the ramp, with its arm over the ship there.
+  put('crane', null, [30, 0, (SLIPWAY[0] + SLIPWAY[1]) / 2], { turn: -Math.PI / 2 });
 
   // --- ships: in the water, on the slipway or in the dock ---
-  const images = open('Images', [-38, 38], [DOCK[0], BASIN[1]]);
+  const images = open('Images', [-46, 22], [DOCK[0], BASIN[1]]);
   const [long, tall, wide] = MODELS.ship;
   const berth = (
     ships: readonly Building[],
@@ -54,17 +50,26 @@ export function placeWesthafen(quarter: Quarter, ground: Rect): CivicPlan {
     ships.forEach((building, i) => {
       const z = front - (i + 0.5) * deep;
       const low = y * size;
-      images.place(building, around(0, z, long * size, [low, low + tall * size], wide * size));
+      images.place(
+        building,
+        around(SHIPS_X, z, long * size, [low, low + tall * size], wide * size),
+      );
       // One that nobody has started for a while is as gray as the dock.
       const isKept = under === 'dock';
-      put('ship', building, [0, low, z], { size, ...(isKept ? { tint: 'quiet' as const } : {}) });
+      put('ship', building, [SHIPS_X, low, z], {
+        size,
+        ...(isKept ? { tint: 'quiet' as const } : {}),
+      });
       if (under !== null) {
-        put(under, null, [0, 0, z], { size });
+        put(under, null, [SHIPS_X, 0, z], { size });
       } else {
-        put('shipLights', building, [0, low, z], { size, tint: 'light', lit: true });
+        put('shipLights', building, [SHIPS_X, low, z], { size, tint: 'light', lit: true });
       }
       if (!isKept) {
-        put('shipFlag', building, [-26 * size, low + 7 * size, z], { size, tint: building.shade });
+        put('shipFlag', building, [SHIPS_X - 26 * size, low + 7 * size, z], {
+          size,
+          tint: building.shade,
+        });
       }
     });
   };
@@ -78,22 +83,5 @@ export function placeWesthafen(quarter: Quarter, ground: Rect): CivicPlan {
     0.6,
     'dock',
   );
-
-  // --- the boot menu: a line for each entry on the board of the warehouse ---
-  const { x, y, z } = BOARD;
-  const menu = open('Boot menu', x, [z - 0.6, z + 3], 0, [boxAt(x, y, [z - 0.5, z - 0.4])]);
-  const line = Math.min(
-    MODELS.bootSign[1] * 1.4,
-    (y[1] - y[0]) / Math.max(1, menu.buildings.length),
-  );
-  menu.buildings.forEach((building, i) => {
-    const [signWide, , thick] = MODELS.bootSign;
-    const high = line / 1.4;
-    const low = y[1] - (i + 0.5) * line - high / 2;
-    const atX = (x[0] + x[1]) / 2;
-    menu.place(building, around(atX, z, signWide, [low, low + high], thick));
-    put('bootSign', building, [atX, low, z], { high, tint: 'light', lit: true });
-  });
-  placeRest('harborShed', [], [-37, 37], [-120, -114]);
   return plan;
 }

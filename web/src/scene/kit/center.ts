@@ -52,17 +52,26 @@ function street(b: Builder, along: Along, at: number, [from, to]: P2): void {
 }
 
 /** The river and the lawns on both sides, from one edge of the files to the other. */
-function banks(b: Builder, [x0, x1]: P2, harbors: readonly P2[]): void {
+function banks(
+  b: Builder,
+  [x0, x1]: P2,
+  harbors: readonly { readonly x: P2; readonly back: number }[],
+): void {
   const north = NORTH_EDGE - SOUTH_EDGE;
   const [near, far] = [SHORE - SOUTH_EDGE, -SHORE - SOUTH_EDGE];
   b.box([x0, x1], [0, LEVEL], [far, near], water);
   b.box([x0, x1], [0, LAWN], [near, 0], P.lawn);
   let from = x0;
-  for (const [h0, h1] of [...harbors, [x1, x1] as const]) {
-    b.box([from, h0], [0, LAWN], [north, far], P.lawn);
-    b.box([from, h0], [0, PLINTH], [far - 1.2, far], wall, walk);
-    from = h1;
+  const shore = (to: number): void => {
+    b.box([from, to], [0, LAWN], [north, far], P.lawn);
+    b.box([from, to], [0, PLINTH], [far - 1.2, far], wall, walk);
+  };
+  for (const { x, back } of harbors) {
+    shore(x[0]);
+    b.box(x, [0, LAWN], [north, back - SOUTH_EDGE], P.lawn);
+    from = x[1];
   }
+  shore(x1);
   b.box([x0, x1], [0, PLINTH], [near, near + 1.2], wall, walk);
 }
 
@@ -72,7 +81,11 @@ function centerSite(b: Builder): void {
   const middle = (west + east) / 2;
   const half = width / 2;
   const inSite = ([a, c]: P2): P2 => [a - middle, c - middle];
-  banks(b, [-half, half], HARBORS.map(inSite));
+  banks(
+    b,
+    [-half, half],
+    HARBORS.map(({ x, back }) => ({ x: inSite(x), back })),
+  );
   const z = (meters: number): number => meters - SOUTH_EDGE;
   const quay = SHORE + STREETS.fromShore;
   street(b, 'x', z(quay), [-half, half]);

@@ -11,8 +11,6 @@ describe('placeWesthafen', () => {
   it.each([0, 1, 9])('has a place on its ground for %i of everything', (n) => {
     const sections = {
       Images: [RUNS, NEXT, ...many('images', n, { shade: 'quiet' })],
-      'Boot menu': many('boot', n),
-      'Something new': [thing('else')],
     };
     expectSound(placeWesthafen(quarterOf(sections), GROUND), GROUND, sections);
   });
@@ -27,6 +25,14 @@ describe('placeWesthafen', () => {
     expect(front('next')).toBeGreaterThan(front('old'));
     expect(modelsIn(plan, 'shipLights').map(({ place }) => place)).toEqual(['running']);
     expect(modelsIn(plan, 'slip', 'dock')).toHaveLength(2);
+  });
+
+  it('leaves the boot menu to the info panel', () => {
+    const plan = placeWesthafen(
+      quarterOf({ Images: [RUNS], 'Boot menu': many('boot', 2) }),
+      GROUND,
+    );
+    expect(plan.places.filter(({ building }) => building !== null)).toHaveLength(1);
   });
 
   it('has nothing in the dock without old images', () => {

@@ -1,10 +1,12 @@
 import { PLINTH } from '../../layout/landmark';
 import {
-  BOARD,
+  BLOCKS,
   CLOCK_Y,
+  CRASHES,
   DRUM,
   FLATS,
   MODELS,
+  PEOPLE,
   USER_WINDOWS,
   USER_WINDOWS_Y,
 } from '../../layout/rotes-rathaus';
@@ -54,8 +56,6 @@ const aluminum = paint(Surface.Metal, '#8d9296');
 const dark = paint(Surface.Paint, '#1c1d1f');
 const soot = paint(Surface.Firewall, '#3a332f');
 const char = paint(Surface.Wood, '#241f1c');
-const snow = paint(Surface.Plaster, '#eef4f8');
-const shutter = paint(Surface.Seam, '#7d7f7c');
 const cream = paint(Surface.Plaster, '#dccfae');
 const wood = paint(Surface.Wood, '#7a5637');
 const smokeGray = paint(Surface.Paint, '#4b4744');
@@ -385,79 +385,6 @@ function timerPanel(b: Builder): void {
   }
 }
 
-function posterColumn(b: Builder): void {
-  const [, height, depth] = MODELS.posterColumn;
-  const at: P2 = [0, -depth / 2];
-  b.lathe(
-    at,
-    [
-      [1.5, 0],
-      [1.5, 0.7],
-      [1.3, 0.9],
-      [1.3, 4.7],
-      [1.55, 4.8],
-      [1.55, 5.1],
-    ],
-    24,
-    P.green,
-    0,
-    10,
-  );
-  b.lathe(
-    at,
-    [
-      [1.55, 5.1],
-      [1.1, 5.45],
-      [0.35, 5.7],
-      [0.12, height],
-    ],
-    24,
-    P.copper,
-    0,
-    10,
-  );
-}
-
-function posterBand(b: Builder): void {
-  const [, height, depth] = MODELS.posterBand;
-  b.lathe(
-    [0, -depth / 2],
-    [
-      [1.42, 0],
-      [1.42, height],
-    ],
-    24,
-    white,
-    0,
-    10,
-  );
-  // Posters: lines of text and a picture each.
-  for (let k = 0; k < (b.detailed ? 5 : 0); k++) {
-    const a = (k * 2 * Math.PI) / 5;
-    const [x, , z] = onCircle(-depth / 2, 1.4, a, 0);
-    const f = frame(x, 0, z, a);
-    b.block(f, [-0.5, 0.5], [1.7 - (k % 2) * 0.4, 2.9], [0, 0.06], dark);
-    b.block(f, [-0.5, 0.35], [0.8, 0.95], [0, 0.06], dark);
-    b.block(f, [-0.5, 0.15], [0.45, 0.6], [0, 0.06], dark);
-  }
-}
-
-function startsBoard(b: Builder): void {
-  const [width, height, depth] = MODELS.startsBoard;
-  const half = width / 2;
-  for (const x of [-half + 4, 0, half - 4]) {
-    b.box([x - 0.7, x + 0.7], [0, 6], [-depth + 0.6, -0.8], P.steel);
-    b.strut([x, 0.2, -depth + 0.2], [x, 9, -2], 0.5, P.steel);
-  }
-  b.box([-half, half], [5, height], [-2.4, -0.5], P.steel);
-  b.box(
-    [-BOARD.wide / 2 - 0.4, BOARD.wide / 2 + 0.4],
-    [BOARD.y[0] - 0.4, BOARD.y[1] + 0.2],
-    [-0.5, -0.1],
-    dark,
-  );
-}
-
 // ---------- houses ----------
 
 const FLOOR = MODELS.flatsLight[1];
@@ -499,26 +426,6 @@ function flatsLight(b: Builder): void {
   }
 }
 
-function iceCap(b: Builder, r: Random): void {
-  const [width, height, depth] = MODELS.iceCap;
-  const half = width / 2;
-  b.box([-half - 0.25, half + 0.25], [-0.1, 0.55], [-depth - 0.25, 0.25], snow);
-  for (let i = 0; i < 9; i++) {
-    const [x, z] = [(r() - 0.5) * 7, -depth / 2 + (r() - 0.5) * 7];
-    const s = 0.9 + r();
-    b.lathe(
-      [x, z],
-      [
-        [s, 0.5],
-        [s * 0.7, 0.5 + (height - 0.5) * 0.7],
-        [0, height],
-      ],
-      10,
-      snow,
-    );
-  }
-}
-
 function burntHouse(b: Builder, r: Random): void {
   const [width, height, depth] = MODELS.burntHouse;
   const half = width / 2;
@@ -555,49 +462,6 @@ function burntHouse(b: Builder, r: Random): void {
     }
   }
   b.strut([-half + 1, height - 1.2, -depth / 2], [half - 2, height - 1.8, -depth / 2], 0.45, char);
-}
-
-/** Nobody works here now: the shutters are down. */
-function closedHouse(b: Builder): void {
-  const [width, , depth] = MODELS.closedHouse;
-  const half = width / 2 - 0.3;
-  const block = { x: [-half, half], z: [-depth + 0.3, -0.3] } as const;
-  b.box(block.x, [0, 5.2], block.z, cream);
-  for (const [f, w] of wallsOf(block, 0)) {
-    for (const u of [w * 0.25, w * 0.75]) {
-      b.block(f, [u - 1.1, u + 1.1], [1, 3.6], [0, 0.12], shutter);
-      b.block(f, [u - 1.25, u + 1.25], [3.6, 3.95], [0, 0.25], P.zinc);
-    }
-  }
-  b.block(frame(0, 0, -0.3), [-0.55, 0.55], [0, 2.4], [0, 0.1], wood);
-  ledge(b, block, 5.2, 0.4, 0.3, P.zinc, P.roofing);
-  b.box([1.6, 2.6], [5.6, MODELS.closedHouse[1]], [-depth + 1.4, -depth + 2.4], P.brick);
-}
-
-/** Somebody waits here for the first one to come: a booth with a bell on its roof. */
-function porter(b: Builder): void {
-  const [width, height, depth] = MODELS.porter;
-  const half = width / 2 - 0.4;
-  const block = { x: [-half, half], z: [-depth + 0.4, -0.4] } as const;
-  b.box(block.x, [0, 1.3], block.z, P.green);
-  storeys(
-    b,
-    { ...block, y: 1.3, floors: 1, floor: 2.7 },
-    { bay: 1.9, share: 0.8, sill: 0.1, head: 0.3, fill: 'grid', columns: 2, rows: 2, depth: 0.1 },
-    P.green,
-  );
-  ledge(b, block, 4, 0.4, 0.4, P.zinc);
-  b.lathe(
-    [1, -1.4],
-    [
-      [0.5, 4.4],
-      [0.45, 4.8],
-      [0.2, 5.1],
-      [0, height],
-    ],
-    12,
-    P.bronze,
-  );
 }
 
 function userHouse(b: Builder): void {
@@ -645,64 +509,6 @@ function userHouse(b: Builder): void {
   b.box([1.6, 2.4], [6.5, height], [-depth / 2 - 1.4, -depth / 2 - 0.6], P.brick);
 }
 
-function clubhouse(b: Builder): void {
-  const [width, height, depth] = MODELS.clubhouse;
-  const half = width / 2 - 0.5;
-  const block = { x: [-half, half], z: [-depth + 0.5, -2.4] } as const;
-  b.box([-half, half], [0, 0.4], [-depth + 0.5, -0.4], P.socle);
-  storeys(
-    b,
-    { ...block, y: 0.4, floors: 1, floor: 4.4 },
-    {
-      bay: 2.7,
-      share: 0.5,
-      sill: 0.4,
-      head: 0.7,
-      fill: 'grid',
-      arch: 'round',
-      columns: 2,
-      rows: 3,
-    },
-    cream,
-  );
-  // A porch with columns, where members meet.
-  for (let i = 0; i < 5; i++) {
-    const x = -half + 0.5 + (i * (2 * half - 1)) / 4;
-    b.lathe(
-      [x, -0.9],
-      [
-        [0.32, 0.4],
-        [0.26, 4.6],
-        [0.4, 4.8],
-      ],
-      12,
-      P.trim,
-    );
-  }
-  ledge(b, { x: block.x, z: [-depth + 0.5, -0.6] }, 4.8, 0.7, 0.3, P.trim, P.zinc);
-  b.box([-2.2, 2.2], [5.5, 6.6], [-depth + 1.6, -3.2], cream, P.copper);
-  b.lathe(
-    [0, -depth / 2 - 0.6],
-    [
-      [1.3, 6.6],
-      [1.1, 7.6],
-      [0.4, 8.5],
-      [0, height],
-    ],
-    16,
-    P.copper,
-  );
-}
-
-/** A flag on a pole, in one color. */
-const flag =
-  ([wide, high]: readonly [number, number, number]): LandmarkBuild['build'] =>
-  (b) => {
-    const pole = -wide / 2 + 0.2;
-    b.box([pole - 0.12, pole + 0.12], [0, high], [-0.37, -0.13], white);
-    b.box([pole + 0.12, wide / 2], [high * 0.55, high * 0.97], [-0.3, -0.2], white);
-  };
-
 // ---------- the ground ----------
 
 function townSite(b: Builder, r: Random): void {
@@ -710,75 +516,39 @@ function townSite(b: Builder, r: Random): void {
   const half = width / 2;
   const y = PLINTH;
   b.box([-half, half], [0, y], [-depth, 0], paving);
-  // Gardens for the houses at the left, and grass where there is nothing else.
-  for (const [x, z] of [
-    [
-      [-96, -63],
-      [-158.5, -57],
-    ],
-    [
-      [-96, -48],
-      [-210, -160],
-    ],
-    [
-      [48, 96],
-      [-210, -160],
-    ],
-    [
-      [24, 92],
-      [-31, -5],
-    ],
-  ] as const) {
+  // Lawns around the high-rises and for the houses of the people.
+  for (const { x, z } of [BLOCKS.own, BLOCKS.system, PEOPLE]) {
     b.box([x[0], x[1]], [y, y + 0.12], [z[0], z[1]], P.lawn);
     ledge(b, { x, z }, y, 0.06, 0.4, kerb);
   }
   // Around the burnt houses nothing grows any more.
-  b.box([65, 96], [y, y + 0.1], [-101, -57], paint(Surface.Gravel, '#5a534c'));
-  b.box([65, 96], [y, y + 0.1], [-158.5, -103], pavingDark);
-  // The way to the town hall, and flower beds in front of the board.
-  b.box([-6, 6], [y, y + 0.08], [-12, 0], pavingLight);
-  for (let i = 0; i < 4; i++) {
-    const x = 33 + i * 16.6;
-    b.box(
-      [x - 5, x + 5],
-      [y + 0.12, y + 0.6],
-      [-20, -14],
-      paint(Surface.Grass, i % 2 === 0 ? '#a8435a' : '#c9a03c'),
-    );
-  }
-  for (const [x, z] of [
-    [54, -166],
-    [68, -168],
-    [83, -165],
-    [90, -180],
-    [60, -186],
-    [76, -190],
-    [55, -203],
-    [90, -204],
-    [71, -205],
-    [26, -7],
-    [90, -7],
-    [-17, -7],
-    [17, -7],
-    [-17, -50],
-    [17, -50],
-  ] as const) {
-    tree(b, r, x, z, 7.5 + r() * 3, y);
-  }
-  // Benches in the park and on the square.
-  for (const x of [41, 58, 75]) {
-    b.box([x - 1.6, x + 1.6], [y + 0.5, y + 0.7], [-11, -10], wood);
-    b.box([x - 1.4, x - 1.1], [y, y + 0.5], [-10.9, -10.1], P.iron);
-    b.box([x + 1.1, x + 1.4], [y, y + 0.5], [-10.9, -10.1], P.iron);
+  b.box(
+    [CRASHES.x[0], CRASHES.x[1]],
+    [y, y + 0.1],
+    [CRASHES.z[0], CRASHES.z[1]],
+    paint(Surface.Gravel, '#5a534c'),
+  );
+  // The square: a lighter way to the town hall, around the World Clock.
+  b.box([-7, 7], [y, y + 0.08], [-108, 0], pavingLight);
+  b.box([-38, 38], [y, y + 0.06], [-62, -48], pavingLight);
+  // Two rows of trees with benches between them.
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      tree(b, r, s * 33, -10 - i * 18, 8 + r() * 3, y);
+      if (i < 5) {
+        const z = -19 - i * 18;
+        b.box([s * 33 - 0.5, s * 33 + 0.5], [y + 0.5, y + 0.7], [z - 1.6, z + 1.6], wood);
+        for (const at of [z - 1.2, z + 1.2]) {
+          b.box([s * 33 - 0.4, s * 33 + 0.4], [y, y + 0.5], [at - 0.15, at + 0.15], P.iron);
+        }
+      }
+    }
+    // Between the high-rises, where the lawn is widest.
+    for (const z of [-68, -109, -150]) {
+      tree(b, r, s * 66, z, 7 + r() * 2, y);
+    }
   }
 }
-
-const square =
-  (m: Paint): LandmarkBuild['build'] =>
-  (b) => {
-    const [width, height, depth] = MODELS.squareLight;
-    b.box([-width / 2, width / 2], [0, height], [-depth, 0], kerb, m);
-  };
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   townSite: { build: townSite },
@@ -790,32 +560,13 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
       ring(b, [0, r], [0, r], -0.05, LAMP);
     },
   },
-  squareLight: { build: square(pavingLight) },
-  squareDark: { build: square(pavingDark) },
   flatsLow: { build: flats(FLATS[0][1]) },
   flatsHouse: { build: flats(FLATS[1][1]) },
   flatsTall: { build: flats(FLATS[2][1]) },
   flatsTower: { build: flats(FLATS[3][1]) },
   flatsLight: { build: flatsLight },
-  iceCap: { build: iceCap },
-  beacon: {
-    build: (b) => {
-      b.box([-0.12, 0.12], [0, 1.4], [-0.92, -0.68], LAMP);
-      ball(b, [0, 1.8, -0.8], 0.76, LAMP);
-    },
-  },
-  complaintFlag: { build: flag(MODELS.complaintFlag) },
   worldClock: { build: worldClock },
   timerPanel: { build: timerPanel },
-  posterColumn: { build: posterColumn },
-  posterBand: { build: posterBand },
-  startsBoard: { build: startsBoard },
-  boardBar: { build: slab(MODELS.boardBar) },
-  boardLamp: {
-    build: (b) => {
-      ball(b, [0, 0.8, -0.6], 0.66, LAMP);
-    },
-  },
   burntHouse: { build: burntHouse },
   ember: { build: slab(MODELS.ember) },
   smoke: {
@@ -824,8 +575,6 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
     },
     made: 'smoke',
   },
-  closedHouse: { build: closedHouse },
-  porter: { build: porter },
   userHouse: { build: userHouse },
   userLight: {
     build: (b) => {
@@ -835,11 +584,4 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
     },
   },
   userDoor: { build: slab(MODELS.userDoor) },
-  clubhouse: { build: clubhouse },
-  clubFlag: { build: flag(MODELS.clubFlag) },
-  townHut: {
-    build: (b) => {
-      b.box([-2.8, 2.8], [0, 3.8], [-5.8, -0.2], wood, P.zinc);
-    },
-  },
 };

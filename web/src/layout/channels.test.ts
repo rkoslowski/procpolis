@@ -4,7 +4,7 @@ import { FactStore } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { SocketKind, SocketStore } from '../store/sockets';
 import { activity, facts, process, socket } from '../store/testing';
-import { channelSections } from './channels';
+import { channelSections, vanOf } from './channels';
 import { Desk, type Building } from './quarter';
 
 const only = (buildings: readonly Building[] | undefined, name: string): Building => {
@@ -60,15 +60,36 @@ describe('channels in the City gates', () => {
     ]),
   );
 
-  it('shows a door open to every network', () => {
-    const door = only(sections.get('Doors'), 'TCP 0.0.0.0:22');
-    expect(door.shade).toBe('weak');
+  /** What a van or a gap in the wall stands for. */
+  const insideOf = (buildings: readonly Building[] | undefined, name: string) =>
+    only(buildings, name).inside;
+
+  it('has a gap in the wall for each program that others can reach', () => {
+    const gap = only(sections.get('Firewall'), 'sshd');
+    expect(gap.summary).toBe('can be reached from outside, in 1 way');
+    expect([gap.shade, gap.people]).toEqual(['weak', [1]]);
+    const door = only(gap.inside, 'TCP 0.0.0.0:22');
     expect(door.summary).toBe('sshd, open to every network');
-    expect(door.people).toEqual([1]);
+    expect(sections.get('Doors')).toEqual([]);
+  });
+
+  it('has one gap for IPv4 and IPv6 together', () => {
+    const both = new SocketStore();
+    both.apply(
+      [
+        socket(10, { state: 10, localPort: 22 }),
+        socket(11, { state: 10, localPort: 22, local: new Uint8Array(16) }),
+      ],
+      null,
+    );
+    const gaps = channelSections({ sockets: both, processes }).find(
+      ({ name }) => name === 'Firewall',
+    )?.buildings;
+    expect(gaps?.map(({ name, inside }) => [name, inside?.length])).toEqual([['sshd', 2]]);
   });
 
   it('says which socket systemd made, and takes its facts', () => {
-    const door = only(sections.get('Doors'), 'TCP 0.0.0.0:22');
+    const door = only(insideOf(sections.get('Firewall'), 'sshd'), 'TCP 0.0.0.0:22');
     expect(door.about).toContain('starts sshd.service when the first program connects');
     expect(door.facts.some(({ item }) => item === 'sshd.socket')).toBe(true);
     const display = only(sections.get('Local sockets'), '/run/user/1000/wayland-0');
@@ -77,29 +98,50 @@ describe('channels in the City gates', () => {
   });
 
   it('judges a door open to every network by the firewall', () => {
-    const judge = (lets: string): Building => {
+    const judge = (lets: string) => {
       const known = new FactStore();
       known.apply([facts('firewall', { public: { target: 'default', 'lets in': lets } })]);
-      const doors = channelSections({ sockets, processes }, new Desk(known)).find(
-        ({ name }) => name === 'Doors',
-      )?.buildings;
-      return only(doors, 'TCP 0.0.0.0:22');
+      const all = channelSections({ sockets, processes }, new Desk(known));
+      const of = (name: string) => all.find((section) => section.name === name)?.buildings;
+      return { gaps: of('Firewall'), doors: of('Doors') };
     };
-    const open = judge('22/tcp');
-    expect(open.shade).toBe('weak');
+    const open = only(insideOf(judge('22/tcp').gaps, 'sshd'), 'TCP 0.0.0.0:22');
     expect(open.summary).toBe('sshd, open to every network, and the firewall lets others in');
     expect(open.facts.find(({ key }) => key === 'firewall')?.value).toBe(
       'lets others in (zone public)',
     );
-    const closed = judge('22/udp, 443/tcp');
+    const { gaps, doors } = judge('22/udp, 443/tcp');
+    expect(gaps).toEqual([]);
+    const closed = only(doors, 'TCP 0.0.0.0:22');
     expect(closed.shade).toBe('info');
     expect(closed.summary).toBe('sshd, open to every network, but the firewall keeps others out');
   });
 
-  it('shows connections with what they carried', () => {
-    const connection = only(sections.get('Connections'), '127.0.0.1:40000 → 127.0.0.1:631');
-    expect(connection.people).toEqual([1]);
-    expect(connection.facts.find(({ key }) => key === 'sent')?.value).toBe(4096);
+  it('keeps connections apart that never leave this computer', () => {
+    expect(sections.get('Connections')).toEqual([]);
+    const inside = only(sections.get('Connections inside'), '127.0.0.1:40000 → 127.0.0.1:631');
+    expect(inside.people).toEqual([1]);
+    expect(inside.facts.find(({ key }) => key === 'sent')?.value).toBe(4096);
+  });
+
+  it('has a van per program, which drives only while data flows', () => {
+    const travelling = new SocketStore();
+    const far = (id: number, sent: number) =>
+      socket(id, { remote: Uint8Array.of(192, 0, 2, 7), remotePort: 443, localPort: id, sent });
+    travelling.apply([far(10, 0), far(20, 0), far(99, 0)], null, 1);
+    travelling.apply([far(10, 1e6)], null, 3);
+    const vans = (now: number) =>
+      channelSections({ sockets: travelling, processes, now }).find(
+        ({ name }) => name === 'Connections',
+      )?.buildings;
+    expect(vans(3)?.map(({ name }) => name)).toEqual(['sshd', 'unknown']);
+    const van = only(vans(3), 'sshd');
+    expect(van.id).toBe(vanOf(processes.byId.get(1)));
+    expect(van.inside).toHaveLength(2);
+    expect(van.pace).toBeGreaterThan(0);
+    expect(van.summary).toBe('2 connections, in 0 B/s, out 488.3 KiB/s');
+    expect(only(vans(60), 'sshd').pace).toBe(0);
+    expect(only(vans(60), 'sshd').summary).toBe('2 connections');
   });
 
   it('lists the clients of the display', () => {
@@ -110,6 +152,12 @@ describe('channels in the City gates', () => {
   });
 
   it('leaves pipes to the inspector of their processes', () => {
-    expect([...sections.keys()]).toEqual(['Doors', 'Connections', 'Local sockets']);
+    expect([...sections.keys()]).toEqual([
+      'Connections',
+      'Firewall',
+      'Doors',
+      'Local sockets',
+      'Connections inside',
+    ]);
   });
 });

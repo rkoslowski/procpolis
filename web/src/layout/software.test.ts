@@ -76,23 +76,34 @@ function people(): ProcessStore {
 }
 
 const planOf = (store: FactStore) => planQuarters(store, new Map(), people());
-const software = (store: FactStore) => planOf(store).find(({ name }) => name === 'Software');
+const quarterIn = (store: FactStore, name: string) =>
+  planOf(store).find((quarter) => quarter.name === name);
+const software = (store: FactStore) => quarterIn(store, 'Apps');
+/** Everything in this quarter and at the container terminal. */
 const all = (store: FactStore): Map<string, Building> =>
   new Map(
-    software(store)?.sections.flatMap(({ buildings }) => buildings.map((b) => [b.id, b])) ?? [],
+    [software(store), quarterIn(store, 'Container terminal')]
+      .flatMap((quarter) => quarter?.sections ?? [])
+      .flatMap(({ buildings }) => buildings.map((b) => [b.id, b])),
   );
 
-describe('the quarter Software', () => {
+describe('the quarter Apps', () => {
   it('has a building for everything that is installed, as high as the disk space it uses', () => {
     const quarter = software(example());
     expect(quarter?.sections.map(({ name, buildings }) => [name, buildings.length])).toEqual([
-      ['Apps', 2],
+      ['Installed apps', 2],
       ['Runtimes', 2],
       ['Add-ons', 1],
       ['Repositories', 1],
+    ]);
+    const terminal = quarterIn(example(), 'Container terminal');
+    expect(terminal?.sections.map(({ name, buildings }) => [name, buildings.length])).toEqual([
+      ['Containers', 2],
+      ['Flatpak apps', 1],
       ['Container images', 2],
       ['Image storage', 2],
     ]);
+    expect(terminal?.summary).toBe('2 containers, 1 running Flatpak app, 2 images');
     const buildings = all(example());
     const height = (id: string) => buildings.get(id)?.height ?? 0;
     expect(height(`installed apps/${RUNTIME}`)).toBeGreaterThan(height(`installed apps/${APP}`));
@@ -100,10 +111,13 @@ describe('the quarter Software', () => {
   });
 
   it('counts everything once in the total', () => {
-    // 1.2 GB and 0.25 GB of the folders, not the sum of what is in them.
-    expect(software(example())?.summary).toBe(
-      '1.4 GiB: 2 Flatpak apps, 2 runtimes, 2 container images',
+    // What the folders take, not the sum of what is in them.
+    expect(software(example())?.summary).toBe('1.1 GiB: 2 Flatpak apps, 2 runtimes');
+    const [mine] = (quarterIn(example(), 'Container terminal')?.sections ?? []).flatMap(
+      ({ name, buildings }) => (name === 'Image storage' ? buildings : []),
     );
+    expect(mine?.name).toBe('Image storage of me'); // the largest first
+    expect(mine?.label).toBe('238.4 MiB of images');
   });
 
   it('says that it is still counting', () => {
@@ -115,12 +129,25 @@ describe('the quarter Software', () => {
 
   it('has lights on where something runs, and in the runtime below it', () => {
     const buildings = all(example());
-    const lit = [...buildings.values()].filter((one) => (one.people?.length ?? 0) > 0);
+    const lit = [...buildings.values()].filter(
+      ({ id, people: who = [] }) => who.length > 0 && !/^(containers|flatpak)\//.test(id),
+    );
     expect(lit.map(({ id, people: who }) => [id, who])).toEqual([
       [`installed apps/${APP}`, [7]],
       [`installed apps/${RUNTIME}`, [7]],
       ['container images/1000:a1', [8]],
     ]);
+  });
+
+  it('says on its label how much could go', () => {
+    const label = (store: FactStore) =>
+      software(store)?.sections.find(({ name }) => name === 'Installed apps')?.label;
+    expect(label(example())).toBe('1 unused runtime'); // nobody has counted yet
+    const runtime = { id: 'org.example.Platform', kind: 'runtime', branch: '0', user: 0 };
+    const app = { id: 'org.example.Notes', kind: 'app', name: 'Notes' };
+    const store = new FactStore();
+    store.apply([facts('installed apps', { [APP]: app, [OLD]: { ...runtime, 'only this': 5e8 } })]);
+    expect(label(store)).toBe('1 unused runtime, 476.8 MiB');
   });
 
   it('says what nobody needs', () => {

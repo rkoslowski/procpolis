@@ -52,14 +52,19 @@ describe('placeGasometer', () => {
   ])('has a place on its ground for %i swap devices and the rest', (n, shares) => {
     const pumps = ['pgpgin', 'pgpgout', 'pswpin', 'pswpout', 'pgfault', 'oom_kill', 'new'];
     const sections = {
-      Memory: [...memory(...shares), thing('memory/Huge pages', 1), thing('memory/New', 0.5)],
+      Memory: memory(...shares),
       Swap: Array.from({ length: n }, (_, i) =>
         thing(`swap/${i % 2 ? 'zram' : 'sda'}${String(i)}`, 1),
       ),
       Pumps: pumps.map((key) => thing(`paging/${key}`, null, 0.5)),
-      'Something new': [thing('else')],
     };
-    const { places, pieces } = plan(sections);
+    // What has no place here becomes a detail, see placeQuarters.
+    const huge = thing('memory/Huge pages', 1);
+    const { places, pieces } = plan({
+      ...sections,
+      Memory: [...sections.Memory, huge],
+      'Something new': [thing('else')],
+    });
     const buildings = places.filter((place) => place.building !== null);
     expect(buildings.map(({ id }) => id).sort()).toEqual(
       Object.values(sections)
@@ -132,12 +137,6 @@ describe('placeGasometer', () => {
       boxOf(plan({ Memory: memory(share) }), 'memory/Programs').height;
     expect(heightAt(0.3001)).toBe(heightAt(0.3));
     expect(heightAt(0.31)).toBeGreaterThan(heightAt(0.3));
-  });
-
-  it('fills the yard with blocks as far as memory is in huge pages', () => {
-    const blocks = (share: number): number =>
-      models(plan({ Memory: [thing('memory/Huge pages', share)] }), 'block').length;
-    expect([0, 0.03, 0.5, 1].map(blocks)).toEqual([0, 1, 9, 18]);
   });
 
   it('keeps compressed swap in a ball and that on a disk in a holder', () => {

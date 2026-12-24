@@ -12,6 +12,8 @@ export interface Building {
   readonly id: string;
   /** Untrusted text, like all texts of facts: sanitize before display. */
   readonly name: string;
+  /** What is written over it in the city, if not its name. Untrusted text, too. */
+  readonly label?: string;
   /** From 0 to 1. Shows an amount. */
   readonly height: number;
   /** From 0 to 1. Shows a share, such as how full or busy it is. Null if it has none. */
@@ -39,6 +41,8 @@ export interface GroupedFact extends Fact {
 /** Buildings that belong together. */
 export interface Section {
   readonly name: string;
+  /** What is written over it in the city, if not its name. Untrusted text. */
+  readonly label?: string;
   readonly about?: string;
   /** By default, how many buildings it has. */
   readonly summary?: string;

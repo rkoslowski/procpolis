@@ -85,7 +85,10 @@ export class Pieces {
     const drawn = pieces
       // Light and steam have no shadow. shortcut: that of what moves stays as it was when shadows were drawn last;
       // give the landmarks a shadow map of their own if that ever shows.
-      .filter(({ model, lit }) => lit !== true && model !== 'steam' && model !== 'smoke')
+      .filter(
+        ({ model, lit }) =>
+          lit !== true && model !== 'steam' && model !== 'smoke' && model !== 'van',
+      )
       .map(({ model, box }) => `${model} ${String(box.x)} ${String(box.z)} ${String(box.height)}`)
       .join();
     const moved = drawn !== this.drawn;
@@ -146,6 +149,7 @@ export class Pieces {
       for (const level of [0, 1] as const) {
         const mesh = this.batch(model, level, pieces.length);
         const state = mesh.geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
+        const lights = mesh.geometry.getAttribute('lit') as THREE.InstancedBufferAttribute;
         mesh.count = pieces.length;
         pieces.forEach((piece, i) => {
           mesh.setMatrixAt(i, poseOf(piece, this.runners.phaseOf(piece), matrix));
@@ -153,10 +157,12 @@ export class Pieces {
           if (level === 0 && piece.move !== undefined) {
             this.movers.push({ piece, i, strength });
           }
+          lights.setX(i, Math.min(0.99, piece.windows ?? 0));
           state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, strength);
         });
         mesh.instanceMatrix.needsUpdate = true;
         state.needsUpdate = true;
+        lights.needsUpdate = true;
       }
     }
   }
@@ -178,13 +184,15 @@ export class Pieces {
       'state',
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
+    geometry.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
     const mesh = new THREE.InstancedMesh(
       geometry,
       made === undefined ? HOUSE : SEE_THROUGH[made],
       capacity,
     );
     mesh.frustumCulled = false; // its bounds would have to follow every change
-    mesh.castShadow = made === undefined;
+    // Shadows are drawn once, and a van would leave its own behind.
+    mesh.castShadow = made === undefined && model !== 'van';
     mesh.receiveShadow = made === undefined;
     this.levels[level].add(mesh);
     this.batches.set(key, mesh);

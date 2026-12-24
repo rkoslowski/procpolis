@@ -34,7 +34,7 @@ import {
 // /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
-// processors (&threads=16) and graphics cards (&gpus=1), view=memory its memory, and view=tower its
+// processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
 // temperatures. &calm leaves out the problems.
 
 const query = new URLSearchParams(location.search);
@@ -132,7 +132,8 @@ function townFacts(calm: boolean): ReturnType<typeof facts>[] {
     facts('lives', { '': { watched: 1 } }),
     facts('users', {
       root: { id: 0 },
-      person: { id: 1000 },
+      person: { id: 1000, shell: '/bin/bash' },
+      ...(calm ? {} : { guest: { id: 1001, shell: '/bin/zsh' } }),
       ...items(80, 'service', (i) => ({ id: 100 + i })),
     }),
     facts('sudo', calm ? {} : { person: { may: 'ALL', password: 'not asked' } }),
@@ -221,7 +222,10 @@ function madeUpKernel(calm: boolean): FactStore {
           ...Object.fromEntries(
             Array.from({ length: 64 }, (_, i) => [
               String(i),
-              { count: count(i), device: `device ${String(i)}` },
+              {
+                count: count(i),
+                device: i < 40 ? `ssd${String(i % 2)}q${String(i)}` : `device ${String(i)}`,
+              },
             ]),
           ),
           ...items(12, 'IPI', (i) => ({ count: count(i) })),
@@ -310,6 +314,7 @@ function madeUpKernel(calm: boolean): FactStore {
       'modules',
       items(186, 'module', (i) => ({
         size: 2 ** (13 + ((i * 7) % 11)),
+        users: (i * 5) % 4,
         ...(i === 40 ? { taint: 'OE' } : {}),
       })),
     ),
@@ -407,7 +412,9 @@ function madeUpKernel(calm: boolean): FactStore {
       '192.0.2.1': { state: 'reachable', router: 'yes' },
       ...items(4, '192.0.2.1', (i) => ({ state: i === 2 ? 'failed' : 'stale' })),
     }),
-    facts('firewall', { home: { default: 'yes', interfaces: 'wlan0', ports: '1025-65535/tcp' } }),
+    facts('firewall', {
+      home: { default: 'yes', interfaces: 'wlan0', 'lets in': '1025-65535/tcp' },
+    }),
     facts('containers', {
       a1: {
         kind: 'distrobox',
@@ -595,12 +602,18 @@ const MOUNTS = [
     parent: 0,
     point,
     source: `/dev/${device}`,
-    total: 0,
-    free: 0,
+    total: [GIB, 2 * GIB, 800 * GIB][id] ?? 0,
+    free: [GIB, GIB, 320 * GIB][id] ?? 0,
     available: 0,
   };
 });
 
+/** Programs with connections to other computers, and how many bytes each has sent in the last seconds. */
+const ONLINE = [0, 4e7, 0, 2e4, 6e5, 0, 0, 3e3, 0, 9e6, 0, 0, 0];
+/** So many of them can be reached from outside. */
+const REACHABLE = 3;
+/** When the sockets were looked at last. */
+const LOOKED = 3;
 /** Doors, connections, and local sockets with some programs at each. */
 function madeUpSockets(): SocketStore {
   const store = new SocketStore();
@@ -632,14 +645,31 @@ function madeUpSockets(): SocketStore {
           path: `/run/socket${String(Math.floor(Math.sqrt(i)) * 3)}`,
         }),
       ),
+      ...Array.from({ length: REACHABLE }, (_, i) =>
+        socket(3000 + i, { state: 10, localPort: 8000 + i }),
+      ),
     ],
     null,
   );
+  for (const [now, share] of [
+    [LOOKED - 2, 0],
+    [LOOKED, 1],
+  ] as const) {
+    const online = ONLINE.map((sent, i) =>
+      socket(2000 + i, {
+        localPort: 6000 + i,
+        remote: Uint8Array.of(192, 0, 2, 7),
+        remotePort: 443,
+        sent: sent * share,
+      }),
+    );
+    store.apply(online, null, now);
+  }
   return store;
 }
 
 const ME = [1000, 1000, 1000, 1000] as const;
-/** Who lives in the compounds: containers, apps, a virtual machine, and sandboxes. */
+/** Who runs at the container terminal: containers, apps, a virtual machine, and sandboxes. */
 function madeUpPeople(): ProcessStore {
   const homes = [
     ...Array.from({ length: 14 }, () => '/user.slice/libpod-a1.scope'),
@@ -656,6 +686,7 @@ function madeUpPeople(): ProcessStore {
       process(1, { pid: 1, rights: own(0) }),
       ...homes.map((cgroup, i) => process(100 + i, { cgroup })),
       process(200, { name: 'qemu' }),
+      ...ONLINE.map((_, i) => process(400 + i, { name: `program ${String(i)}` })),
       // Somebody in each control group, some of them in the name of services.
       ...GROUPS.map((cgroup, i) =>
         process(1000 + i, {
@@ -667,7 +698,14 @@ function madeUpPeople(): ProcessStore {
     ],
     null,
     null,
-    [activity(200, { virtualMachines: 1, virtualProcessors: 4 })],
+    [
+      activity(200, { virtualMachines: 1, virtualProcessors: 4 }),
+      ...ONLINE.map((_, i) =>
+        activity(400 + i, {
+          sockets: i < REACHABLE ? [BigInt(2000 + i), BigInt(3000 + i)] : [BigInt(2000 + i)],
+        }),
+      ),
+    ],
   );
   return store;
 }
@@ -681,14 +719,14 @@ const LANDMARK_VIEWS: Readonly<Record<string, string | null>> = {
   tower: 'TV Tower',
   memory: 'Gasometer',
   harbor: 'Shipyard',
-  guests: 'Guest house',
+  tacheles: 'Tacheles',
   storage: 'Storage',
   workshop: 'Workshop',
-  compounds: 'Compounds',
+  terminal: 'Container terminal',
   gates: 'City gates',
-  software: 'Software',
+  apps: 'Apps',
   town: 'Town hall',
-  bells: 'Bell tower',
+  fire: 'Fire station',
 };
 if (view !== 'kinds') {
   const people = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
@@ -723,6 +761,8 @@ if (view !== 'kinds') {
       madeUpSockets(),
       denials.list(),
       MOUNTS,
+      [],
+      LOOKED,
     ),
   );
   city.showPlaces(plan);

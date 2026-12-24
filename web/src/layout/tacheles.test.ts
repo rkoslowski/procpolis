@@ -1,32 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectSound, many, modelsIn, quarterOf, thing, plotOf } from './landmark-testing';
+import { expectSound, modelsIn, plotOf, quarterOf, thing } from './landmark-testing';
 import { BLOCKS } from './people';
 import { placeTacheles } from './tacheles';
 
-const GROUND = plotOf('Guest house');
-const guests = (height: number) =>
-  [BLOCKS.foreign, BLOCKS.hidden, BLOCKS.homeless].map((id) =>
-    thing(id, { height, shade: height > 0 ? 'info' : 'quiet' }),
-  );
+const GROUND = plotOf('Tacheles');
+const people = (count: number) => ({ people: Array.from({ length: count }, (_, i) => i) });
+const sections = (old: number, others: number) => ({
+  'Old programs': [thing(BLOCKS.homeless, people(old))],
+  Hostel: [thing(BLOCKS.foreign, people(others)), thing(BLOCKS.hidden)],
+});
+const lights = (old: number, others: number) => {
+  const all = modelsIn(placeTacheles(quarterOf(sections(old, others)), GROUND), 'guestLight');
+  const ruin = all.filter(({ place }) => place === BLOCKS.homeless).length;
+  return { ruin, hostel: all.length - ruin };
+};
 
 describe('placeTacheles', () => {
-  it('has a place on its ground for everyone', () => {
-    const sections = { Guests: [...guests(1), ...many('more', 5)], New: [thing('else')] };
-    expectSound(placeTacheles(quarterOf(sections), GROUND), GROUND, sections);
+  it('has the ruin for old programs and one hostel for all others, on its ground', () => {
+    const plan = placeTacheles(quarterOf(sections(3, 9)), GROUND);
+    expectSound(plan, GROUND, sections(3, 9));
+    expect(plan.places.map(({ id }) => id)).toEqual([
+      'quarter/Test',
+      'quarter/Test/Old programs',
+      BLOCKS.homeless,
+      'quarter/Test/Hostel',
+    ]);
   });
 
-  it('lights more windows for more people, and none for nobody', () => {
-    const lights = (height: number) =>
-      modelsIn(placeTacheles(quarterOf({ Guests: guests(height) }), GROUND), 'guestLight').length;
-    expect(lights(0)).toBe(0);
-    expect(lights(0.1)).toBeGreaterThan(0);
-    expect(lights(0.8)).toBeGreaterThan(3 * lights(0.1));
-  });
-
-  it('shows only cracks of light where people are hidden', () => {
-    const plan = placeTacheles(quarterOf({ Guests: guests(0.5) }), GROUND);
-    const cracks = modelsIn(plan, 'guestCrack');
-    expect(new Set(cracks.map(({ place }) => place))).toEqual(new Set([BLOCKS.hidden]));
+  it('lights more windows for more programs, and none for none', () => {
+    expect(lights(0, 0)).toEqual({ ruin: 0, hostel: 0 });
+    expect(lights(1, 0).ruin).toBeGreaterThan(0);
+    expect(lights(60, 0).ruin).toBeGreaterThan(2 * lights(2, 0).ruin);
+    expect(lights(0, 60).hostel).toBeGreaterThan(lights(0, 2).hostel);
+    expect(lights(0, 60).ruin).toBe(0);
   });
 });

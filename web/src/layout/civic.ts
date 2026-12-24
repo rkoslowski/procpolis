@@ -24,7 +24,7 @@ import {
 } from '../store/security';
 import { deviceName, PCI } from '../store/devices';
 import { formatFact, formatPeople, formatSize } from '../ui/format';
-import { auditOffice } from './audit';
+import { auditOffice, pavilion } from './audit';
 import { cityGates } from './city-gates';
 import { compoundsQuarter } from './compounds';
 import { doors } from './doors';
@@ -93,13 +93,13 @@ const WAITING: ReadonlyMap<string, string> = new Map([
   ['irq', 'Held up by interrupts'],
 ]);
 
-const IMAGE_STATES: ReadonlyMap<string, readonly [height: number, Shade, about: string]> = new Map<
+const IMAGE_STATES: ReadonlyMap<
   string,
-  readonly [number, Shade, string]
->([
-  ['running', [1, 'good', 'It is running now.']],
-  ['starts next', [0.75, 'info', 'It will run after the next restart.']],
-  ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.']],
+  readonly [height: number, Shade, about: string, label: string]
+> = new Map<string, readonly [number, Shade, string, string]>([
+  ['running', [1, 'good', 'It is running now.', 'Running']],
+  ['starts next', [0.75, 'info', 'It will run after the next restart.', 'After the next restart']],
+  ['kept', [0.5, 'quiet', 'It is kept, to go back to it if something doesn’t work.', 'Previous']],
 ]);
 
 /** What a processor draws when it works hard. */
@@ -107,8 +107,8 @@ const LARGE_WATTS = 65;
 
 const GPUS = 'gpus';
 
-/** The GPUs: a cinema each, lit as far as it is busy, where the driver tells (amdgpu). */
-function cinemas(desk: Desk, processes: ProcessStore): Building[] {
+/** The GPUs: a solar field each, lit as far as it is busy, where the driver tells (amdgpu). */
+function solarFields(desk: Desk, processes: ProcessStore): Building[] {
   const { store } = desk;
   const cards = store.items(GPUS);
   // shortcut: a process's GPU use is summed over all GPUs, so users are shown only when there is
@@ -131,7 +131,7 @@ function cinemas(desk: Desk, processes: ProcessStore): Building[] {
     const summary = asleep
       ? 'asleep'
       : [
-          share === null ? '' : `${percent(share)} busy`,
+          share === null ? (device === null ? '' : 'load unknown') : `${percent(share)} busy`,
           clock === null ? '' : `${(clock / 1e9).toFixed(1)} GHz`,
           memory === null || used === null ? '' : `${formatSize(used)} of ${formatSize(memory)}`,
           displays === null ? '' : `drives ${displays}`,
@@ -147,22 +147,48 @@ function cinemas(desk: Desk, processes: ProcessStore): Building[] {
       summary,
       about: [
         device === null
-          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it is not a cinema, only a screen in the open.`
+          ? `A GPU without hardware of its own: the driver ${driver} sends what it draws elsewhere, as DisplayLink does to a dock over USB. So it has no solar field of its own.`
           : 'A GPU: it draws the screen and runs work that programs hand it. Its PCI device is in the workshop.',
         asleep
           ? 'It sleeps to save power, and wakes when a program needs it. The collector does not wake it to ask.'
           : share === null
-            ? ''
-            : 'The front of the cinema is lit as far as it is busy.',
+            ? device === null
+              ? ''
+              : 'Its driver doesn’t say how busy it is, so the panels stay dark.'
+            : 'The busier it is, the more of the solar panels shine.',
         memory === null
           ? ''
-          : 'The posters next to it show how much of its memory is in use. That memory (VRAM) is its own; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
+          : 'Its own memory (VRAM) is listed below; it can also use RAM that the kernel maps for it (GTT). An integrated GPU takes its memory from RAM as well.',
         users.length > 0 && device !== null ? 'The programs below hold memory on it.' : '',
       ]
         .filter((part) => part !== '')
         .join(' '),
       facts: desk.take(GPUS, card),
       people: device === null ? [] : users,
+    });
+  });
+}
+
+/** Batteries and chargers. */
+function supplies(desk: Desk): Building[] {
+  const { store } = desk;
+  return store.items('power').map((item) => {
+    const charge = store.number('power', item, 'charge');
+    const isOn = desk.number('power', item, 'online') > 0;
+    return building({
+      id: `power/${item}`,
+      name: item,
+      height: charge === null ? 0.3 : 0.7,
+      level: charge === null ? null : clamp(charge / 100),
+      shade: charge === null ? (isOn ? 'good' : 'quiet') : charge > 20 ? 'good' : 'weak',
+      summary:
+        charge === null
+          ? isOn
+            ? 'plugged in'
+            : 'not plugged in'
+          : `${charge.toFixed(0)}%, ${(store.text('power', item, 'status') ?? '').toLowerCase()}`,
+      about: charge === null ? 'A socket for power.' : 'A battery, filled as far as it is charged.',
+      facts: desk.take('power', item),
     });
   });
 }
@@ -201,22 +227,22 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
         (busy === null ? '…' : `${percent(busy)} busy`) +
         (frequency > 0 ? `, ${(frequency / 1e9).toFixed(1)} GHz` : ''),
       about:
-        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The turbine on the roof turns with the clock rate, and stands while there is nothing to do. The programs below ran here last.',
+        'One processor, in a machine hall: the busier it is, the more of its windows are lit. Two that share a core stand side by side before one cooling tower, and its steam rises higher the more they work. The turbine that lies on the roof turns with the clock rate, and stands while there is nothing to do. The programs below ran here last.',
       facts,
       people: lastOn.get(item) ?? [],
     });
   });
   const queues = store.items('run queues').map((item) => {
     // Little's law: seconds waited per second, summed over all who wait, is how many wait.
-    const waiting = store.rate('run queues', item, 'waited for it');
+    const waits = store.rate('run queues', item, 'waited for it');
     return building({
       id: `run queues/${item}`,
       name: `Queue for ${item}`,
-      height: 0.03 + 0.97 * logarithmic(waiting ?? 0, 32),
-      shade: waiting === null || waiting < 0.01 ? 'quiet' : clamp(waiting / 2),
-      summary: waiting === null ? '…' : `${waiting.toFixed(2)} waiting on average`,
+      height: 0.03 + 0.97 * logarithmic(waits ?? 0, 32),
+      shade: waits === null || waits < 0.01 ? 'quiet' : clamp(waits / 2),
+      summary: waits === null ? '…' : `${waits.toFixed(2)} waiting on average`,
       about:
-        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The more wait, the more coal wagons stand here. The time they wait is counted for each of them, so it can be more than 100%.',
+        'Programs that are ready to run but have to wait, because this processor is busy with another. The scheduler decides who goes next. The time they wait is counted for each of them, so it can be more than 100%.',
       facts: desk.take('run queues', item),
     });
   });
@@ -240,59 +266,74 @@ function powerStation(desk: Desk, processes: ProcessStore): Quarter {
     ...desk.take('cpu', ''),
     ...desk.take('processors', ''),
   ];
-  const loadTower = building({
+  const loadNow = building({
     id: 'load/',
     name: 'Load',
     height: 0.05 + 0.95 * clamp(load / Math.max(1, 2 * threads.length)),
     shade: clamp(load / Math.max(1, threads.length)),
     summary: load.toFixed(2),
     about:
-      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. The three bars are the last minute, the last 5 and the last 15; one that is full and red means more than there are processors.',
+      'How many programs want to run at the same time, on average. More than there are processors means that some have to wait. There is one number for the last minute, one for the last 5 and one for the last 15.',
     facts: loadFacts,
   });
-  const control = [
-    ...(loadFacts.length > 0 ? [loadTower] : []),
-    ...meters,
-    ...store.items('pressure').map((item) => {
-      // While an interrupt is handled, nothing else runs, so for them there is only "full".
-      const waited =
-        store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
-      const share = waited / 100;
-      return building({
-        id: `pressure/${item}`,
-        name: WAITING.get(item) ?? item,
-        height: 0.5,
-        level: clamp(share),
-        shade: clamp(share * 2),
-        summary: `${(share * 100).toFixed(1)}% of the time`,
-        about:
-          'The share of time in which at least one program had to wait (some), or all of them at once (full).',
-        facts: desk.take('pressure', item),
-      });
-    }),
-  ];
+  const waiting = store.items('pressure').map((item) => {
+    // While an interrupt is handled, nothing else runs, so for them there is only "full".
+    const waited =
+      store.number('pressure', item, 'some avg10') ?? desk.number('pressure', item, 'full avg10');
+    const share = waited / 100;
+    return building({
+      id: `pressure/${item}`,
+      name: WAITING.get(item) ?? item,
+      height: 0.5,
+      level: clamp(share),
+      shade: clamp(share * 2),
+      summary: `${(share * 100).toFixed(1)}% of the time`,
+      about:
+        'The share of time in which at least one program had to wait (some), or all of them at once (full).',
+      facts: desk.take('pressure', item),
+    });
+  });
   return {
     name: 'Power station',
-    about: 'The processors.',
+    about:
+      'The processors, and the power they draw. In front of the plant: the substation for the watts, the battery, and a solar field for the graphics card.',
     summary: all === null ? `${String(threads.length)} processors` : `${percent(all)} busy`,
     sections: [
       { name: 'Processors', buildings: processors },
+      {
+        name: 'Substation',
+        about:
+          'The power that the processors draw. The transformers and the power lines shine from blue to red, the more watts it is.',
+        buildings: meters,
+      },
+      {
+        name: 'Battery',
+        about:
+          'One container per 10% of charge. Orange: nearly empty. The post beside them is lit when the computer is plugged in.',
+        buildings: supplies(desk),
+      },
+      { name: 'Solar field', buildings: solarFields(desk, processes) },
+      { name: 'Load', buildings: loadFacts.length > 0 ? [loadNow] : [] },
+      { name: 'Waiting', buildings: waiting },
       { name: 'Queues', buildings: queues },
-      { name: 'Cinema', buildings: cinemas(desk, processes) },
-      { name: 'Control room', buildings: control },
     ],
   };
 }
 
-function bellTower(desk: Desk): Quarter {
+/** What follows the name of a device when it has a line for each of its queues, such as "nvme0q3". */
+const LINE_OF_MANY = /(?:[-_:.](?:card|config|input|output|queue|req|rx|tx|txrx)?|q)[-_:.]?\d+$/i;
+
+function fireStation(desk: Desk): Quarter {
   const { store } = desk;
-  const bell = (group: string, item: string, name: string, about: string): Building => {
+  const often = (rate: number | null): Shade =>
+    (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e5) : 'quiet';
+  const source = (group: string, item: string, name: string, about: string): Building => {
     const rate = store.rate(group, item, 'count');
     return building({
       id: `${group}/${item}`,
       name,
       height: 0.05 + 0.95 * logarithmic(rate ?? 0, 1e5),
-      shade: (rate ?? 0) > 0 ? logarithmic(rate ?? 0, 1e5) : 'quiet',
+      shade: often(rate),
       summary: perSecond(rate),
       about,
       facts: desk.take(group, item),
@@ -303,34 +344,57 @@ function bellTower(desk: Desk): Quarter {
     .filter((item) => desk.number('interrupts', item, 'count') > 0);
   const isDevice = (item: string): boolean => /^\d+$/.test(item);
   const name = (item: string): string => store.text('interrupts', item, 'device') ?? item;
+  // A device can have a line for each processor. They are one gate, or an SSD would need the whole station.
+  const devices = new Map<string, string[]>();
+  for (const line of lines.filter(isDevice)) {
+    const device = name(line).replace(LINE_OF_MANY, '') || name(line);
+    devices.set(device, [...(devices.get(device) ?? []), line]);
+  }
   return {
-    name: 'Bell tower',
-    about: 'Interrupts: somebody calls a processor away from its work.',
+    name: 'Fire station',
+    about:
+      'Interrupts: a device calls, and a processor drops its work to answer. The lamp above a gate flashes while its device calls, the more often the faster.',
     summary: perSecond(store.rate('cpu', '', 'interrupts')),
     sections: [
       {
         name: 'Devices',
-        buildings: lines
-          .filter(isDevice)
-          .map((item) =>
-            bell(
-              'interrupts',
-              item,
-              name(item),
-              'A device that rings when it has something to say: a key was pressed, data has arrived.',
+        about:
+          'One gate for each device that called since the start. The lamp flashes while it calls; the more often, the faster and the redder.',
+        buildings: [...devices].map(([device, own]) => {
+          const rates = own.map((line) => store.rate('interrupts', line, 'count'));
+          const rate = rates.includes(null)
+            ? null
+            : rates.reduce<number>((sum, one) => sum + (one ?? 0), 0);
+          return building({
+            id: `interrupts/${device}`,
+            name: device,
+            height: 0.05 + 0.95 * logarithmic(rate ?? 0, 1e5),
+            shade: often(rate),
+            summary: perSecond(rate),
+            about: `A device that calls when it has something to say: a key was pressed, data has arrived.${
+              own.length > 1
+                ? ` It has ${String(own.length)} lines, so that several processors can answer.`
+                : ''
+            }`,
+            // The lines are items of their own, so their number has to be in the text.
+            facts: own.flatMap((line) =>
+              desk
+                .take('interrupts', line)
+                .map((fact) => (own.length > 1 ? { ...fact, key: `${line} ${fact.key}` } : fact)),
             ),
-          ),
+          });
+        }),
       },
       {
         name: 'Processors',
         buildings: lines
           .filter((item) => !isDevice(item))
           .map((item) =>
-            bell(
+            source(
               'interrupts',
               item,
               name(item),
-              'Processors ring each other, and their clocks ring them.',
+              'Processors call each other, and their clocks call them.',
             ),
           ),
       },
@@ -339,11 +403,11 @@ function bellTower(desk: Desk): Quarter {
         buildings: store
           .items('softirqs')
           .map((item) =>
-            bell(
+            source(
               'softirqs',
               item,
               item,
-              'Softirqs: work that an interrupt leaves for later, so that the bell can ring again soon.',
+              'Softirqs: work that an interrupt leaves for later, so that the next call can come through soon.',
             ),
           ),
       },
@@ -433,7 +497,7 @@ function gasometer(desk: Desk): Quarter {
           'FilePmdMapped',
         ],
         sum(huge),
-        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. It is also part of the rings of the Gasometer.',
+        'Memory in pieces of 2 MiB instead of 4 KiB. The processor finds its way faster. They are already counted in the rings of the Gasometer.',
       ),
       tank(
         'Empty',
@@ -447,6 +511,7 @@ function gasometer(desk: Desk): Quarter {
       building({
         id: 'memory/all',
         name: 'Main memory',
+        label: `${percent(used)} of ${formatSize(total)} in use`,
         height: 1,
         level: used,
         shade: used,
@@ -555,6 +620,7 @@ const LARGE: Readonly<Partial<Record<FactUnit, number>>> = {
 function tvTower(desk: Desk): Quarter {
   const { store } = desk;
   const thermometers: Building[] = [];
+  const fans: Building[] = [];
   const meters: Building[] = [];
   let hottest = -Infinity;
   for (const item of store.items('sensors')) {
@@ -583,7 +649,7 @@ function tvTower(desk: Desk): Quarter {
       continue;
     }
     const share = clamp(Math.abs(value) / (LARGE[unit] ?? 100));
-    meters.push(
+    (unit === FactUnit.Rpm ? fans : meters).push(
       building({
         id: `sensors/${item}`,
         name: item,
@@ -593,44 +659,26 @@ function tvTower(desk: Desk): Quarter {
         summary: formatFact(main, null),
         about:
           unit === FactUnit.Rpm
-            ? 'A fan. Its blades turn with its speed, but much slower, or you couldn’t see them.'
-            : 'A meter for electricity.',
+            ? 'A fan. Its blades turn with its speed, but much slower, or you couldn’t see them. The faster, the brighter its ring.'
+            : 'A meter for electricity or a clock rate.',
         facts,
       }),
     );
   }
-  const supplies = store.items('power').map((item) => {
-    const charge = store.number('power', item, 'charge');
-    const isOn = desk.number('power', item, 'online') > 0;
-    return building({
-      id: `power/${item}`,
-      name: item,
-      height: charge === null ? 0.3 : 0.7,
-      level: charge === null ? null : clamp(charge / 100),
-      shade: charge === null ? (isOn ? 'good' : 'quiet') : charge > 20 ? 'good' : 'weak',
-      summary:
-        charge === null
-          ? isOn
-            ? 'plugged in'
-            : 'not plugged in'
-          : `${charge.toFixed(0)}%, ${(store.text('power', item, 'status') ?? '').toLowerCase()}`,
-      about: charge === null ? 'A socket for power.' : 'A battery, filled as far as it is charged.',
-      facts: desk.take('power', item),
-    });
-  });
   return {
     name: 'TV Tower',
-    about: 'Temperatures, fans and power.',
+    about: 'Temperatures and fans.',
     summary: Number.isFinite(hottest) ? `up to ${hottest.toFixed(0)} °C` : '',
     sections: [
       {
         name: 'Thermometers',
         about:
-          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot.',
+          'One for each sensor. The sphere of the tower shines in the color of the one that is closest to its limit: blue is cool, red is hot. Only the three that are closest to theirs stand at its foot.',
+        ...(Number.isFinite(hottest) && { label: `up to ${hottest.toFixed(0)} °C` }),
         buildings: thermometers,
       },
-      { name: 'Meters', buildings: meters },
-      { name: 'Power', buildings: supplies },
+      { name: 'Fans', buildings: fans },
+      { name: 'Electricity', buildings: meters },
     ],
   };
 }
@@ -653,11 +701,12 @@ function reichstag(
   crowd: Crowd,
   refusals: readonly Refusal[],
   processes: ProcessStore,
+  now: number,
 ): Quarter {
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
-  const flags = store.items('security').map((item) => {
+  const bollards = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
     return protection('security', item, checkSetting(item, value), String(value), [
       ...desk.take('security', item),
@@ -686,7 +735,7 @@ function reichstag(
       desk.take('vulnerabilities', item),
     );
   });
-  // Build options that protect have a flag too; the others are lines of the kernel (ADR 0028).
+  // Build options that protect have a bollard too; the others are lines of the kernel (ADR 0028).
   const traits: GroupedFact[] = [];
   for (const item of store.items('kernel config')) {
     const value = valueOf('kernel config', item, 'value');
@@ -695,7 +744,7 @@ function reichstag(
     if (check === null || check.mark === 'info') {
       traits.push(...facts.map((fact) => ({ ...fact, key: item })));
     } else {
-      flags.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
+      bollards.push(protection('kernel config', item, check, `built with ${String(value)}`, facts));
     }
   }
   const repairs = store
@@ -712,13 +761,15 @@ function reichstag(
   const modules = [...store.items('modules')].sort().map((item) => {
     const size = desk.number('modules', item, 'size');
     const check = checkModule(store.text('modules', item, 'taint'));
+    const users = desk.number('modules', item, 'users');
     return building({
       id: `modules/${item}`,
       name: item,
       height: 0.04 + 0.4 * clamp(Math.log2(1 + size / 4096) / 12),
+      level: users > 0 ? 1 : 0,
       // Signed modules are the normal case. Only the others should catch the eye.
       shade: check.mark === 'good' ? 'plain' : check.mark,
-      summary: formatSize(size) + (check.mark === 'weak' ? ', no valid signature' : ''),
+      summary: `${formatSize(size)}, ${users > 0 ? 'in use' : 'only loaded'}${check.mark === 'weak' ? ', no valid signature' : ''}`,
       about: check.about,
       facts: desk.take('modules', item),
     });
@@ -780,16 +831,21 @@ function reichstag(
           }),
         ];
   const threads = crowd.get(BLOCKS.staff) ?? [];
+  const work = threads.reduce((sum, id) => sum + (processes.load(id) ?? 0), 0);
   const staff =
     threads.length === 0
       ? []
       : [
-          blockOf(
-            BLOCKS.staff,
-            'Kernel threads',
-            'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for.',
-            threads,
-          ),
+          {
+            ...blockOf(
+              BLOCKS.staff,
+              'Kernel threads',
+              'Threads of the kernel itself. They tidy up memory, write to disks and serve devices. Their names say what for. The more they work, the more windows of the building are lit.',
+              threads,
+            ),
+            level: clamp(work),
+            summary: `${String(threads.length)} threads, ${(work * 100).toFixed(1)}% of a processor`,
+          },
         ];
   // Only those a process holds: the kernel's own list needs CAP_SYS_ADMIN (ADR 0028).
   const programs = [...bpfHolders(processes)]
@@ -807,34 +863,30 @@ function reichstag(
         people,
       }),
     );
-  const judged = [...flags, ...panes];
+  const judged = [...bollards, ...panes];
   const count = (mark: Mark): string => String(judged.filter(({ shade }) => shade === mark).length);
   return {
     name: 'Reichstag',
     about:
-      'The seat of the kernel, with its protections on the lawn and its modules in the offices beside it.',
+      'The seat of the kernel. Bollards in front of it stand for what protects it, and the long office building beside it for its modules.',
     summary: `${count('good')} protections hold, ${count('weak')} could be stronger`,
     sections: [
       {
-        name: 'Flags',
+        name: 'Protections',
         about:
-          'One flag for each protection. At the top: it holds. Half way down and orange: it could be stronger. A bare pole: there is nothing to judge. SELinux has the large flag on the roof.',
-        buildings: flags,
+          'One bollard for each protection. Up, with a green ring: it holds. Half up and orange: it could be stronger. Sunk into the ground: it is off, or there is nothing to judge. SELinux has the large flag on the roof.',
+        buildings: bollards,
       },
       doors(desk),
+      { name: 'Kernel', buildings: kernel },
       {
         name: 'Modules',
         about:
-          'Parts of the kernel that are loaded when they are needed, mostly drivers. The larger the module, the higher its office. Orange: no valid signature.',
+          'Parts of the kernel that are loaded when they are needed, mostly drivers. Each has a window in this office building: lit when something uses it, dark when it is only loaded, orange without a valid signature.',
+        summary: `${String(modules.length)} modules, ${String(modules.filter(({ level }) => level === 1).length)} in use`,
         buildings: modules,
       },
-      { name: 'Kernel', buildings: kernel },
-      {
-        name: 'Entrance checks',
-        about:
-          'Security modules of the kernel. Every request passes them in this order, and each of them can refuse it.',
-        buildings: guards,
-      },
+      pavilion(guards, refusals, now),
       {
         name: 'Dome',
         about:
@@ -842,13 +894,9 @@ function reichstag(
         buildings: panes,
       },
       { name: 'Repairs', buildings: repairs },
+      { name: 'Kernel threads', buildings: staff },
       { name: 'eBPF programs', buildings: programs },
-      {
-        name: 'Staff',
-        about: 'The threads of the kernel itself live in the four towers.',
-        buildings: staff,
-      },
-      ...auditOffice(desk, refusals),
+      auditOffice(desk),
     ],
   };
 }
@@ -875,10 +923,11 @@ function shipyard(desk: Desk): Quarter {
   const { store } = desk;
   const images = store.items('images').map((item) => {
     const state = store.text('images', item, 'state') ?? '';
-    const [height, shade, about] = IMAGE_STATES.get(state) ?? [0.5, 'plain', ''];
+    const [height, shade, about, label] = IMAGE_STATES.get(state) ?? [0.5, 'plain', '', state];
     return building({
       id: `images/${item}`,
       name: `${store.text('images', item, 'system') ?? ''} ${store.text('images', item, 'version') ?? item}`.trim(),
+      label,
       height,
       shade,
       summary: state,
@@ -898,6 +947,7 @@ function shipyard(desk: Desk): Quarter {
       building({
         id: `boot/${BOOT}`,
         name: 'This boot',
+        label: 'Running',
         height: 0.5,
         shade: 'good',
         summary: '',
@@ -934,40 +984,55 @@ function shipyard(desk: Desk): Quarter {
       'The images of the system, and what the boot menu offers. An update puts a new image next to the running one; it runs after the next restart. Packages that rpm-ostree added or removed are part of each image.',
     summary: (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
     sections: [
-      { name: 'Images', buildings: images, weight: 6 },
-      { name: 'Boot menu', buildings: entries, weight: 3 },
+      { name: 'Images', buildings: images },
+      { name: 'Boot menu', buildings: entries },
     ],
   };
 }
 
-function guestHouse(_desk: Desk, crowd: Crowd): Quarter {
-  const blocks = [
+/** Who has no building of its own: those who should start again, and those whose program the city can't show. */
+function tacheles(crowd: Crowd, processes: ProcessStore): Quarter {
+  const of = (block: string): readonly number[] => crowd.get(block) ?? [];
+  const homeless = of(BLOCKS.homeless);
+  const programs = new Set(homeless.map((id) => processes.byId.get(id)?.name ?? id)).size;
+  const old = {
+    ...blockOf(
+      BLOCKS.homeless,
+      'Program deleted',
+      'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
+      homeless,
+    ),
+    label:
+      programs === 0
+        ? 'Nothing needs a restart'
+        : programs === 1
+          ? '1 program needs a restart'
+          : `${String(programs)} programs need a restart`,
+  };
+  const hostel = [
     blockOf(
       BLOCKS.foreign,
       'From elsewhere',
-      'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps live in their compounds.',
-      crowd.get(BLOCKS.foreign) ?? [],
+      'Their program is in a folder that the city doesn’t show, or in a container that it doesn’t know. Those of known containers and Flatpak apps are at the container terminal.',
+      of(BLOCKS.foreign),
     ),
     blockOf(
       BLOCKS.hidden,
       'Hidden',
       'The kernel doesn’t tell us which program they run, because they belong to another user.',
-      crowd.get(BLOCKS.hidden) ?? [],
-    ),
-    blockOf(
-      BLOCKS.homeless,
-      'Program deleted',
-      'The file of their program was deleted or replaced by an update. They go on with the old one until they are started again.',
-      crowd.get(BLOCKS.homeless) ?? [],
+      of(BLOCKS.hidden),
     ),
   ];
-  const count = blocks.reduce((sum, { people }) => sum + (people?.length ?? 0), 0);
+  const count = [old, ...hostel].reduce((sum, { people }) => sum + (people?.length ?? 0), 0);
   return {
-    name: 'Guest house',
+    name: 'Tacheles',
     about: 'Running programs whose file has no building in the city.',
     summary: formatPeople(count),
     // All three or none, so that they keep their places.
-    sections: [{ name: 'Guests', buildings: count === 0 ? [] : blocks }],
+    sections: [
+      { name: 'Old programs', buildings: count === 0 ? [] : [old] },
+      { name: 'Hostel', buildings: count === 0 ? [] : hostel },
+    ],
   };
 }
 
@@ -1003,18 +1068,20 @@ export function planQuarters(
   refusals: readonly Refusal[] = [],
   mounts: readonly Mount[] = [],
   victims: readonly Received[] = [],
+  /** On the page's clock, in seconds. */
+  now = 0,
 ): Quarter[] {
   const desk = new Desk(store);
   // In this order on purpose: "Unsorted" takes what the others left.
   return [
     (d: Desk) => powerStation(d, processes),
-    bellTower,
-    (d: Desk) => reichstag(d, crowd, refusals, processes),
+    fireStation,
+    (d: Desk) => reichstag(d, crowd, refusals, processes, now),
     gasometer,
     tvTower,
     shipyard,
-    guestHouse,
-    (d: Desk) => cityGates(d, { sockets, processes }),
+    () => tacheles(crowd, processes),
+    (d: Desk) => cityGates(d, { sockets, processes, now }),
     (d: Desk) => compoundsQuarter(d, processes),
     (d: Desk) => workshop(d, processes),
     (d: Desk) => storage(d, mounts),
@@ -1022,7 +1089,7 @@ export function planQuarters(
     (d: Desk) => townHall(d, processes, programs, victims),
     unsorted,
   ]
-    .map((plan) => plan(desk, crowd))
+    .map((plan) => plan(desk))
     .map((quarter) => ({
       ...quarter,
       sections: quarter.sections.filter(({ buildings }) => buildings.length > 0),

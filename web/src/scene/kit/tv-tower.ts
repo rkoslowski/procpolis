@@ -1,5 +1,5 @@
 import { PLINTH } from '../../layout/landmark';
-import { CELLS, MODELS, SCALE, SPHERE } from '../../layout/tv-tower';
+import { MODELS, SCALE, SPHERE } from '../../layout/tv-tower';
 import {
   frame,
   paint,
@@ -11,7 +11,18 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { ball, blades, LAMP, onCircle, P, ring, slab, type LandmarkBuild } from './parts';
+import {
+  ball,
+  disk,
+  flatBlades,
+  LAMP,
+  onCircle,
+  P,
+  ring,
+  slab,
+  wallsOf,
+  type LandmarkBuild,
+} from './parts';
 
 // The TV Tower at Alexanderplatz, with the folded roofs at its foot, and what measures the machine around it. Which
 // model means what is decided in layout/tv-tower.ts, which also has their sizes. In meters: x from the middle, the
@@ -36,10 +47,28 @@ function fold(b: Builder, top: P3, tip: P3, left: P3, right: P3, m: Paint): void
   b.quad([top, tip, right, right], m);
 }
 
+/** How much larger the tower is than the numbers below, which are easier to read. */
+const S = MODELS.tvTower[1] / 221;
+/** The same for the pavilion at its foot. */
+const F = MODELS.tvTower[0] / 57;
+
 function tvTower(b: Builder): void {
   const at: P2 = [0, MID];
-  const turn = (profile: readonly P2[], segments: number, m: Paint, coarse = 16): void => {
-    b.lathe(at, profile, segments, m, 0, coarse);
+  const turn = (
+    profile: readonly P2[],
+    segments: number,
+    m: Paint,
+    coarse = 16,
+    size = S,
+  ): void => {
+    b.lathe(
+      at,
+      profile.map(([r, y]): P2 => [r * size, y * size]),
+      segments,
+      m,
+      0,
+      coarse,
+    );
   };
   // The shaft: it swings out at its foot.
   turn(
@@ -50,7 +79,7 @@ function tvTower(b: Builder): void {
       [5.1, 19],
       [4.6, 34],
       [3.9, 70],
-      [3.1, 119.5],
+      [3.1, 121],
     ],
     48,
     concrete,
@@ -66,16 +95,16 @@ function tvTower(b: Builder): void {
       return onCircle(MID, (radius + 0.05) * Math.cos(up), a, y + (radius + 0.05) * Math.sin(up));
     };
     for (let k = 0; k < n; k++) {
-      b.strut(point(k), point(k + 1), 0.22, seam);
+      b.strut(point(k), point(k + 1), 0.26, seam);
     }
   }
   // Rings above it, then the antenna with its red and white bands.
   for (const [r, low, high] of [
-    [4, 142, 145],
-    [5, 145, 146.2],
-    [3.2, 146.2, 152],
-    [4, 152, 153],
-    [2.6, 153, 160],
+    [3.6, 138, 145],
+    [4.6, 145, 146.2],
+    [3, 146.2, 152],
+    [3.6, 152, 153],
+    [2.4, 153, 160],
   ] as const) {
     turn(
       [
@@ -91,7 +120,7 @@ function tvTower(b: Builder): void {
   const bands = 9;
   for (let i = 0; i < bands; i++) {
     const low = 160 + (i * 56) / bands;
-    const r = 2 - i * 0.19;
+    const r = 1.8 - i * 0.17;
     turn(
       [
         [r, low],
@@ -103,7 +132,7 @@ function tvTower(b: Builder): void {
       8,
     );
   }
-  b.box([-0.22, 0.22], [216, 221], [MID - 0.22, MID + 0.22], white);
+  b.box([-0.3, 0.3], [216 * S, 221 * S], [MID - 0.3, MID + 0.3], white);
   // The pavilion: a glass wall under folded roofs whose tips reach far out.
   turn(
     [
@@ -113,23 +142,22 @@ function tvTower(b: Builder): void {
     36,
     paint(Surface.Pane, '#4d5c66'),
     24,
+    F,
   );
   const folds = 12;
+  const rim = (r: number, a: number, up: number): P3 => onCircle(MID, r * F, a, up * F);
   for (let i = 0; i < folds; i++) {
     const a = (i * 2 * Math.PI) / folds;
     const half = Math.PI / folds;
-    const tip = onCircle(MID, 28, a, 7.4);
-    const [left, right] = [onCircle(MID, 21, a - half, 3.6), onCircle(MID, 21, a + half, 3.6)];
-    const top = onCircle(MID, 5.5, a, 8.6);
-    const [inLeft, inRight] = [
-      onCircle(MID, 5.5, a - half, 5.6),
-      onCircle(MID, 5.5, a + half, 5.6),
-    ];
+    const tip = rim(28, a, 7.4);
+    const [left, right] = [rim(21, a - half, 3.6), rim(21, a + half, 3.6)];
+    const top = rim(5.5, a, 8.6);
+    const [inLeft, inRight] = [rim(5.5, a - half, 5.6), rim(5.5, a + half, 5.6)];
     b.quad([top, inLeft, left, tip], pale);
     b.quad([top, tip, right, inRight], pale);
     // Seen from below, and the edge in front.
-    const low = onCircle(MID, 27.6, a, 6.7);
-    fold(b, onCircle(MID, 19, a, 5), low, right, left, concrete);
+    const low = rim(27.6, a, 6.7);
+    fold(b, rim(19, a, 5), low, right, left, concrete);
     b.quad([left, low, tip, tip], concrete);
     b.quad([low, right, tip, tip], concrete);
   }
@@ -138,14 +166,14 @@ function tvTower(b: Builder): void {
 /** The bands of windows around the sphere: the café that turns, and the deck to look out from. */
 function sphereGlow(b: Builder): void {
   const { y, radius, glow } = SPHERE;
-  const reach = (h: number): number => Math.sqrt(Math.max(0, radius ** 2 - (h - y) ** 2)) + 0.22;
+  const reach = (h: number): number => Math.sqrt(Math.max(0, radius ** 2 - (h - y) ** 2)) + 0.3;
   for (const [low, high] of [
-    [126, 129.4],
-    [131.2, 135.4],
+    [y - 6.6, y - 2.2],
+    [y + 0.3, y + 5.8],
   ] as const) {
     const steps = 4;
     b.lathe(
-      [0, -13],
+      [0, -MODELS.sphereGlow[2] / 2],
       Array.from({ length: steps + 1 }, (_, i): P2 => {
         const h = low + ((high - low) * i) / steps;
         return [reach(h), h - glow];
@@ -187,121 +215,84 @@ function thermometer(b: Builder): void {
   }
 }
 
-/** The round case of a fan, as large ones for tunnels are. */
-function fan(b: Builder): void {
-  const mid: P2 = [0, 5.8];
-  const n = b.detailed ? 32 : 14;
-  const at = (r: number, k: number, z: number): P3 => {
+/** A low cooling unit: the square frame of a computer fan, as large as a house. */
+function coolingUnit(b: Builder): void {
+  const [wide, high, deep] = MODELS.coolingUnit;
+  const [half, mid] = [wide / 2, -deep / 2];
+  const hole = 6.1;
+  const walls = { x: [-half + 0.5, half - 0.5], z: [-deep + 0.5, -0.5] } as const;
+  // Louvers all around, between solid corners.
+  for (const [f, w] of wallsOf(walls, 0)) {
+    b.face(f, 0, w, 0, high - 0.6, 0, dark);
+    for (let k = 0; k < 5; k++) {
+      b.block(f, [1.4, w - 1.4], [0.7 + k * 0.62, 0.95 + k * 0.62], [0, 0.22], gray);
+    }
+    for (const u of [0.7, w - 0.7]) {
+      b.block(f, [u - 0.7, u + 0.7], [0, high - 0.6], [0, 0.3], gray);
+    }
+  }
+  // The top: a square with a round hole, and the shaft below it.
+  const n = b.detailed ? 48 : 24;
+  const at = (k: number): readonly [P2, P2] => {
     const a = (2 * Math.PI * k) / n;
-    return [Math.cos(a) * r, mid[1] + Math.sin(a) * r, z];
+    const [x, z] = [Math.cos(a), Math.sin(a)];
+    const out = half / Math.max(Math.abs(x), Math.abs(z));
+    return [
+      [x * hole, mid + z * hole],
+      [x * out, mid + z * out],
+    ];
   };
+  const [top, low] = [high - 0.1, high - 2.6];
   for (let k = 0; k < n; k++) {
-    b.quad([at(4.8, k, -0.3), at(4.8, k, -4.5), at(4.8, k + 1, -4.5), at(4.8, k + 1, -0.3)], gray);
-    b.quad([at(4.2, k + 1, -0.3), at(4.2, k + 1, -4), at(4.2, k, -4), at(4.2, k, -0.3)], seam);
+    const [[ax, az], [bx, bz]] = at(k);
+    const [[cx, cz], [dx, dz]] = at(k + 1);
+    b.quad(
+      [
+        [cx, top, cz],
+        [dx, top, dz],
+        [bx, top, bz],
+        [ax, top, az],
+      ],
+      gray,
+    );
+    b.quad(
+      [
+        [ax, low, az],
+        [cx, low, cz],
+        [cx, top, cz],
+        [ax, top, az],
+      ],
+      seam,
+    );
   }
-  ring(b, mid, [4.2, 4.8], -0.3, gray);
-  ring(b, mid, [0, 4.3], -4, dark);
-  for (const x of [-3, 3]) {
-    b.box([x - 0.5, x + 0.5], [0, 2.4], [-4, -0.8], P.iron);
+  for (const [f, w] of wallsOf({ x: [-half, half], z: [-deep, 0] }, 0)) {
+    b.face(f, 0, w, high - 0.7, top, 0, gray);
   }
-  b.box([-4.6, 4.6], [0, 0.4], [-4.6, -0.3], concrete);
+  disk(b, [0, mid], [0, hole], low, dark);
 }
 
-const fanBlades = (b: Builder): void => {
-  const shape = { count: 7, hub: 1, radius: 4, wide: 0.8 };
-  blades(b, [0, 4.5], shape, [-1.3, -0.3], [steel, red]);
-  // A red tip, or nobody would see how fast it turns.
-  ring(b, [0, 7.9], [0, 0.3], -0.15, red);
-};
-
-const breeze = (b: Builder): void => {
-  ring(b, [0, 5], [4.15, 4.9], -0.2, LAMP);
-};
-
-/** One of the gray cabinets that stand on every sidewalk. */
-function cabinet(b: Builder): void {
-  b.box([-2.3, 2.3], [0, 0.6], [-2.8, -0.2], concrete);
-  b.box([-2.2, 2.2], [0.6, 5.6], [-2.7, -0.3], gray);
-  b.box([-2.4, 2.4], [5.6, 5.95], [-2.9, -0.15], concrete);
-  const f = frame(0, 0, -0.3);
-  b.face(f, -0.85, 0.85, 1.3, 5.3, 0.04, dark);
-  for (const u of [-1.6, 1.6]) {
-    b.block(f, [u - 0.1, u + 0.1], [2.6, 3.6], [0, 0.12], P.iron);
-  }
-}
-
-// ---------- power ----------
-
-function battery(b: Builder): void {
-  const at: P2 = [0, -6];
-  const top = 1.5 + CELLS * 1.2;
-  const turn = (profile: readonly P2[], m: Paint): void => {
-    b.lathe(at, profile, 40, m, 0, 16);
-  };
-  turn(
-    [
-      [5.7, 0],
-      [5.7, 1.5],
-      [0, 1.5],
-    ],
-    P.steel,
-  );
-  turn(
-    [
-      [4.2, 1.5],
-      [4.2, top],
-    ],
-    dark,
-  );
-  turn(
-    [
-      [5.7, top],
-      [5.7, top + 1.2],
-      [0, top + 1.2],
-    ],
-    P.steel,
-  );
-  turn(
-    [
-      [2, top + 1.2],
-      [2, 15.9],
-      [0, 15.9],
-    ],
-    steel,
-  );
-  for (let i = 0; i < 4; i++) {
-    const a = ((i + 0.5) * Math.PI) / 2;
-    b.strut(onCircle(at[1], 5.4, a, 1), onCircle(at[1], 5.4, a, top + 0.4), 0.45, P.steel);
-  }
-}
-
-function batteryCell(b: Builder): void {
+/** Wide curved blades around a hub. One is red, or nobody would see how fast it turns. */
+function fanBlades(b: Builder): void {
+  const mid = -MODELS.fanBlades[2] / 2;
+  const shape = { count: 9, hub: 1.7, radius: 5.4, wide: 0.52, bent: 0.75 };
+  flatBlades(b, [0, mid], [0.1, 0.95], shape, [steel, red]);
   b.lathe(
-    [0, -5],
+    [0, mid],
     [
-      [4.2, 0],
-      [4.9, 0.1],
-      [4.9, 0.85],
-      [4.2, 0.95],
+      [1.9, 0],
+      [1.9, 1],
+      [1.6, 1.2],
+      [0, 1.2],
     ],
-    40,
-    LAMP,
+    24,
+    dark,
     0,
-    16,
+    12,
   );
 }
 
-/** A post for charging, as for cars. */
-function charger(b: Builder): void {
-  b.box([-1.4, 1.4], [0, 0.4], [-2.3, -0.1], concrete);
-  b.box([-1.1, 1.1], [0.4, 5.9], [-1.9, -0.2], white, P.steel);
-  const f = frame(0, 0, -0.2);
-  b.face(f, -0.8, 0.8, 2.7, 5.3, 0.04, dark);
-  ring(b, [0, 1.6], [0, 0.45], -0.12, P.steel);
-}
-
-const cable = (b: Builder): void => {
-  b.box([-0.4, 0.4], [0.1, 0.6], [-9.9, -0.1], LAMP);
+const fanRing = (b: Builder): void => {
+  disk(b, [0, -MODELS.fanRing[2] / 2], [6.05, 6.7], 0.1, LAMP, 24);
 };
 
 // ---------- the ground ----------
@@ -310,20 +301,14 @@ function tvSite(b: Builder, r: Random): void {
   const [width, , depth] = MODELS.tvSite;
   const half = width / 2;
   b.box([-half, half], [0, PLINTH], [-depth, 0], paint(Surface.Slabs, '#a7a196'));
-  // Lawns left and right of the pavilion, and trees along the edge.
+  // Lawns at the back corners, with trees.
   for (const s of [-1, 1]) {
-    const x: P2 = s < 0 ? [-half + 1.5, -31] : [31, half - 1.5];
-    b.box(x, [PLINTH, PLINTH + 0.12], [-depth + 2, -101], P.lawn);
-    for (let i = 0; i < 4; i++) {
-      tree(b, r, s * 44, -110 - i * 14, 9 + r() * 2.5, PLINTH);
+    const x: P2 = s < 0 ? [-half + 1.5, -30] : [30, half - 1.5];
+    b.box(x, [PLINTH, PLINTH + 0.12], [-depth + 1.5, -122], P.lawn);
+    for (let i = 0; i < 2; i++) {
+      tree(b, r, s * (35 + i * 7), -128 - i * 2, 9 + r() * 2.5, PLINTH);
     }
   }
-  // The line that takes the power from the chargers to the batteries.
-  b.box([-46, 47], [PLINTH, PLINTH + 0.5], [-22.2, -21.2], P.steel);
-}
-
-function shed(b: Builder): void {
-  b.box([-2.8, 2.8], [0, 3.6], [-5.8, -0.2], concrete, P.zinc);
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
@@ -338,15 +323,7 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
     },
   },
   limit: { build: slab(MODELS.limit, red) },
-  fan: { build: fan },
+  coolingUnit: { build: coolingUnit },
   fanBlades: { build: fanBlades },
-  breeze: { build: breeze },
-  cabinet: { build: cabinet },
-  cabinetBar: { build: slab(MODELS.cabinetBar) },
-  battery: { build: battery },
-  batteryCell: { build: batteryCell },
-  charger: { build: charger },
-  chargerLight: { build: slab(MODELS.chargerLight) },
-  cable: { build: cable },
-  tvShed: { build: shed },
+  fanRing: { build: fanRing },
 };

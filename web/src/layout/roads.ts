@@ -1,13 +1,14 @@
 import type { FsStore } from '../store/fs-store';
 import type { ProcessStore } from '../store/processes';
 import {
-  formatAddress,
   holders,
   isDoor,
   SocketKind,
+  stayingHere,
   type Socket,
   type SocketStore,
 } from '../store/sockets';
+import { vanOf } from './channels';
 import { homeOf, type Home } from './people';
 
 // The roads from what is selected to everything it is connected with (docs/visual-design.md). Only for the
@@ -40,19 +41,15 @@ export interface Start {
 
 /** Places that stand for a connection, and not for those who have it. */
 const ENDS: readonly (readonly [string, RoadKind])[] = [
+  ['vans/', 'network'],
   ['connections/', 'network'],
+  ['openings/', 'network'],
   ['doors/', 'network'],
   ['unix/', 'program'],
 ];
 
-/** Where the network begins: all connections of a program share one road. */
-export const NETWORK = 'quarter/City gates';
-
 /** Processes only pass through a processor or a graphics card, so what they are connected with isn't its own. */
 const PASSED_THROUGH = ['cpu/', 'gpus/'];
-
-const oneEnd = (local: Uint8Array, port: number, other: Uint8Array, otherPort: number): string =>
-  `${formatAddress(local, port)} ${formatAddress(other, otherPort)}`;
 
 export function roadsFrom(
   { home, people }: Start,
@@ -114,27 +111,27 @@ export function roadsFrom(
   }
 
   const own: Socket[] = [];
-  const byEnds = new Map<string, Socket>();
   for (const socket of sockets.byId.values()) {
     if (isMine(held.sockets.get(socket.inode))) {
       own.push(socket);
     }
-    if (socket.kind === SocketKind.Tcp && !isDoor(socket)) {
-      byEnds.set(oneEnd(socket.local, socket.localPort, socket.remote, socket.remotePort), socket);
-    }
   }
   const speeds = sockets.traffic(now);
+  const here = stayingHere(sockets);
   for (const socket of own) {
-    const { kind, peer, inode, local, localPort, remote, remotePort } = socket;
+    const { kind, peer, inode } = socket;
     if (kind === SocketKind.Unix) {
       addHomes('program', held.sockets.get(peer) ?? []);
     } else if ((kind === SocketKind.Tcp || kind === SocketKind.Udp) && !isDoor(socket)) {
-      const partner = byEnds.get(oneEnd(remote, remotePort, local, localPort));
+      const partner = here.get(inode);
       if (partner !== undefined) {
-        addHomes('program', held.sockets.get(partner.inode) ?? []); // it never leaves this computer
+        // It never leaves this computer.
+        addHomes('program', partner === null ? [] : (held.sockets.get(partner) ?? []));
       } else {
+        // All connections of a program share one road, to its van.
+        const holder = held.sockets.get(inode)?.find((id) => mine.has(id)) ?? 0;
         const { sent = 0, received = 0 } = speeds.get(inode) ?? {};
-        add('network', NETWORK, 0, sent, received);
+        add('network', vanOf(processes.byId.get(holder)), 0, sent, received);
       }
     }
   }

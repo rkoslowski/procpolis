@@ -5,7 +5,7 @@ import { MODELS as SIZES, type LandmarkModel } from '../../layout/civic-layout';
 import { WAREHOUSES, WORKS } from './brick';
 import { Builder, random } from './builder';
 import { LANDMARKS as CENTER } from './center';
-import { LANDMARKS as CARILLON } from './carillon';
+import { LANDMARKS as FIRE_STATION } from './fire-station';
 import { LANDMARKS as GASOMETER } from './gasometer';
 import { HOUSES } from './house';
 import { KIOSKS } from './kiosk';
@@ -14,9 +14,9 @@ import { PARKS } from './park';
 import type { LandmarkBuild, Model } from './parts';
 import { LANDMARKS as WESTHAFEN } from './westhafen';
 import { LANDMARKS as TACHELES } from './tacheles';
-import { LANDMARKS as METRO } from './metro';
+import { LANDMARKS as ROUNDHOUSE } from './roundhouse';
 import { LANDMARKS as RAILWAY_WORKS } from './railway-works';
-import { LANDMARKS as COURTYARDS } from './courtyards';
+import { LANDMARKS as TERMINAL } from './container-terminal';
 import { LANDMARKS as BRANDENBURG_GATE } from './brandenburg-gate';
 import { LANDMARKS as ROTES_RATHAUS } from './rotes-rathaus';
 import { LANDMARKS as POTSDAMER_PLATZ } from './potsdamer-platz';
@@ -44,13 +44,13 @@ const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {
   ...POWER_STATION,
   ...GASOMETER,
   ...TV_TOWER,
-  ...CARILLON,
+  ...FIRE_STATION,
   ...ROTES_RATHAUS,
   ...POTSDAMER_PLATZ,
   ...BRANDENBURG_GATE,
-  ...COURTYARDS,
+  ...TERMINAL,
   ...RAILWAY_WORKS,
-  ...METRO,
+  ...ROUNDHOUSE,
   ...TACHELES,
   ...WESTHAFEN,
 };

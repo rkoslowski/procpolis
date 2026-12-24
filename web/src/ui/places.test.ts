@@ -58,11 +58,20 @@ it('leads from the index to a quarter, to a building, and back', () => {
     }
     return place;
   };
+  // First what needs attention, then the parts of the quarter.
   const inside = neighbors(plan, at(index[0]?.id));
-  expect(inside.map(({ name }) => name)).toEqual(['lockdown', 'SELinux', 'evil⟨U+202E⟩name']);
+  expect(inside.map(({ name }) => name)).toEqual(['lockdown', 'Protections', 'Modules']);
   expect(inside[0]?.detail).toBe('none (could be stronger)');
 
   const lockdown = at(inside[0]?.id);
   expect(inspectPlace(lockdown, store)).toContainEqual(['Value', 'none']);
-  expect(neighbors(plan, lockdown)).toEqual(index);
+  const back = neighbors(plan, lockdown);
+  expect(back.map(({ name }) => name)).toEqual(['Protections']);
+  expect(neighbors(plan, at(back[0]?.id)).map(({ name }) => name)).toEqual([
+    'Reichstag',
+    'lockdown',
+    'SELinux',
+  ]);
+  const modules = neighbors(plan, at(inside[2]?.id));
+  expect(modules.map(({ name }) => name)).toEqual(['Reichstag', 'evil⟨U+202E⟩name']);
 });

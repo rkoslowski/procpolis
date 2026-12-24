@@ -12,6 +12,26 @@ export function unitName(path: string): string {
   );
 }
 
+/**
+ * A short name for a unit that people recognize: "firefox" for "app-gnome-org.mozilla.firefox-4711.scope". systemd and
+ * the desktops agree on how such names are made. Untrusted text.
+ */
+export function shortName(unit: string): string {
+  const name = unit.replace(/\.(service|scope|slice|socket|mount)$/, '');
+  const app =
+    /^app-(?:(?:gnome|kde|flatpak|dbus|niri|cosmic)-)?(.+?)(?:-\d+|@[^@]*)?$/.exec(name)?.[1] ??
+    name;
+  const container = /^libpod-(?:conmon-)?([0-9a-f]{12})/.exec(app)?.[1];
+  if (container !== undefined) {
+    return `container ${container}`;
+  }
+  const own = app.replace(/@$/, '').replace(/^dbus-:[\d.]+-/, '');
+  // "org.gnome.Nautilus" is a domain turned around, and its end is the name of the app.
+  return /^[a-z][\w-]*(\.[\w-]+){2,}(@.*)?$/i.test(own)
+    ? (own.split('@')[0]?.split('.').at(-1) ?? own)
+    : own;
+}
+
 /** The processes in each control group, without those in groups below it. */
 export function peopleByGroup(processes: ProcessStore): Map<string, number[]> {
   const result = new Map<string, number[]>();

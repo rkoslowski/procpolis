@@ -24,29 +24,29 @@ type Plot = readonly [name: string, width: number, depth: number];
 /** Groups of plots from west to east. The TV Tower and the City gates stand at x = 0, on both ends of the bridge. */
 const NORTH: readonly (readonly Plot[])[] = [
   [
-    ['Power station', 122, 211],
-    ['Bell tower', 94, 166],
+    ['Power station', 122, 156],
+    ['Fire station', 72, 62],
   ],
   [
-    ['Reichstag', 222, 211],
-    ['TV Tower', 100, 166],
-    ['Town hall', 194, 211],
+    ['Reichstag', 176, 192],
+    ['TV Tower', 92, 136],
+    ['Town hall', 176, 164],
   ],
   [
-    ['Shipyard', 78, 166],
-    ['Compounds', 122, 166],
+    ['Shipyard', 96, 112],
+    ['Container terminal', 130, 136],
   ],
 ];
 const SOUTH: readonly (readonly Plot[])[] = [
   [
-    ['Gasometer', 122, 166],
-    ['Storage', 111, 166],
+    ['Gasometer', 122, 148],
+    ['Storage', 112, 112],
   ],
-  [['City gates', 133, 166]],
+  [['City gates', 134, 112]],
   [
-    ['Software', 222, 188],
-    ['Workshop', 133, 166],
-    ['Guest house', 89, 166],
+    ['Apps', 140, 132],
+    ['Workshop', 112, 80],
+    ['Tacheles', 104, 60],
   ],
   // At the end, because it is empty most of the time.
   [['Unsorted', 60, 60]],
@@ -132,10 +132,10 @@ export const STREETS = {
   fromShore: 14,
   fromEdge: EDGE / 2,
 } as const satisfies Record<string, Span | readonly number[] | number>;
-/** Where the lawn has a hole: harbors have water of their own. */
-export const HARBORS: readonly Span[] = north.plots
+/** Where the lawn has a hole: harbors have water of their own. `back` is where it goes on behind them. */
+export const HARBORS: readonly { readonly x: Span; readonly back: number }[] = north.plots
   .filter(([name]) => ON_THE_WATER.has(name))
-  .map(([, { x, width }]) => [x, x + width]);
+  .map(([, { x, width, z }]) => ({ x: [x, x + width], back: z }));
 
 /** The models of the ground, with their width, height and depth in meters. */
 export const MODELS = {

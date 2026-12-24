@@ -1,13 +1,13 @@
 import { MODELS as GROUND, parkOn, PLOTS } from './center';
 import { GAP, PLATE, placeBuildings, shrink } from './plates';
 import type { Building, Quarter, Section, Shade } from './quarter';
-import { MODELS as CARILLON, placeCarillon } from './carillon';
+import { MODELS as FIRE_STATION, placeFireStation } from './fire-station';
 import { MODELS as GASOMETER, placeGasometer } from './gasometer';
 import { MODELS as WESTHAFEN, placeWesthafen } from './westhafen';
 import { MODELS as TACHELES, placeTacheles } from './tacheles';
-import { MODELS as METRO, placeMetro } from './metro';
+import { MODELS as ROUNDHOUSE, placeRoundhouses } from './roundhouse';
 import { MODELS as RAILWAY_WORKS, placeRailwayWorks } from './railway-works';
-import { MODELS as COURTYARDS, placeCourtyards } from './courtyards';
+import { MODELS as TERMINAL, placeTerminal } from './container-terminal';
 import { MODELS as BRANDENBURG_GATE, placeBrandenburgGate } from './brandenburg-gate';
 import { MODELS as ROTES_RATHAUS, placeRotesRathaus } from './rotes-rathaus';
 import { MODELS as POTSDAMER_PLATZ, placePotsdamerPlatz } from './potsdamer-platz';
@@ -29,7 +29,7 @@ export interface Place {
   readonly building: Building | null;
   /** It is drawn as `pieces` of the plan, not as its box. */
   readonly isModeled?: boolean;
-  /** It stands nowhere and is only in the list of its landmark, whose ground is its box. */
+  /** It stands nowhere and is only in the list of its landmark. Its box is the ground of its section or landmark. */
   readonly isDetail?: boolean;
   /** More boxes that belong to it, if it can't be clicked on in a single one. */
   readonly also?: readonly Box[];
@@ -44,12 +44,12 @@ export const MODELS = {
   ...POWER_STATION,
   ...GASOMETER,
   ...TV_TOWER,
-  ...CARILLON,
+  ...FIRE_STATION,
   ...WESTHAFEN,
   ...TACHELES,
-  ...METRO,
+  ...ROUNDHOUSE,
   ...RAILWAY_WORKS,
-  ...COURTYARDS,
+  ...TERMINAL,
   ...BRANDENBURG_GATE,
   ...ROTES_RATHAUS,
   ...POTSDAMER_PLATZ,
@@ -59,14 +59,17 @@ export type LandmarkModel = keyof typeof MODELS;
 /** What a piece does all the time. Motion means flow: work, data or traffic, and the more of it, the faster. */
 export interface Move {
   /**
-   * spin: turns like a wheel. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
-   * the back, again and again. rise: up like a puff of smoke, again and again. blink: its light goes on and off.
+   * spin: turns like a wheel. turn: like a turntable. swing: like a bell that hangs at its top. drive: along the front, to and fro. flow: to
+   * the back, again and again. rise: up like a puff of smoke, again and again. flicker: like a flame. round: along its `path` and back to where it starts. blink: its light goes on and off.
    */
-  readonly kind: 'spin' | 'swing' | 'drive' | 'flow' | 'rise' | 'blink';
+  readonly kind:
+    'spin' | 'turn' | 'swing' | 'drive' | 'flow' | 'rise' | 'flicker' | 'round' | 'blink';
   /** Rounds per second. */
   readonly pace: number;
   /** How far: in radians for a swing, or else in units of the city. */
   readonly reach?: number;
+  /** The way of a round trip: points at equal distances, from where it stands and in units of the city. */
+  readonly path?: readonly (readonly [x: number, z: number])[];
   /** Where in its round it begins, from 0 to 1. */
   readonly start?: number;
 }
@@ -88,12 +91,14 @@ export interface Piece {
   readonly tint?: Shade | 'light' | 'alarm';
   /** Whether it shines. */
   readonly lit?: boolean;
+  /** Which share of its windows is lit. */
+  readonly windows?: number;
   readonly move?: Move;
 }
 
 /** Whether other things stand on it. */
-export const isGround = ({ building }: Place): boolean =>
-  building === null || building.inside !== undefined;
+export const isGround = ({ building, isModeled }: Place): boolean =>
+  building === null || (building.inside !== undefined && isModeled !== true);
 
 export interface CivicPlan {
   /** Quarters come before their sections, and those before their buildings. */
@@ -107,14 +112,14 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   'Power station': placePowerStation,
   Gasometer: placeGasometer,
   'TV Tower': placeTvTower,
-  'Bell tower': placeCarillon,
+  'Fire station': placeFireStation,
   'Town hall': placeRotesRathaus,
   'City gates': placeBrandenburgGate,
-  Compounds: placeCourtyards,
+  'Container terminal': placeTerminal,
   Workshop: placeRailwayWorks,
-  Storage: placeMetro,
-  Software: placePotsdamerPlatz,
-  'Guest house': placeTacheles,
+  Storage: placeRoundhouses,
+  Apps: placePotsdamerPlatz,
+  Tacheles: placeTacheles,
   Shipyard: placeWesthafen,
 };
 const UNSORTED: Rect = PLOTS.Unsorted ?? { x: 0, z: 0, width: 30, depth: 30 };
@@ -177,12 +182,29 @@ const withInside = (building: Building): Building[] => [
 function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place[] {
   const placed = new Set(places.map(({ building }) => building?.id));
   const box = places[0]?.box ?? { ...ground, base: 0, height: QUARTER_SLAB };
-  return quarter.sections.flatMap((section) =>
-    section.buildings
+  const grounds = new Map(
+    places.flatMap((place) =>
+      place.section !== null && place.building === null ? [[place.section, place.box]] : [],
+    ),
+  );
+  return quarter.sections.flatMap((section) => [
+    ...(grounds.has(section)
+      ? []
+      : [
+          {
+            id: `quarter/${quarter.name}/${section.name}`,
+            ...{ box, quarter, section, building: null, isDetail: true },
+          },
+        ]),
+    ...section.buildings
       .flatMap(withInside)
       .filter(({ id }) => !placed.has(id))
-      .map((building) => ({ id: building.id, box, quarter, section, building, isDetail: true })),
-  );
+      .map((building) => ({
+        id: building.id,
+        box: grounds.get(section) ?? box,
+        ...{ quarter, section, building, isDetail: true },
+      })),
+  ]);
 }
 
 export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {

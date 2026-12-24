@@ -67,7 +67,7 @@ export function registry(desk: Desk, programs: readonly Registered[]): Section {
   return {
     name: 'Registry',
     about:
-      'Every program that was started in the last minute. Longer: more often. From yellow to red: some of them failed, which means that they ended with an error code or a signal. Many programs also say “no” that way, such as grep when it finds nothing.',
+      'Every program that was started in the last minute. Some of them may have failed, which means that they ended with an error code or a signal. Many programs also say “no” that way, such as grep when it finds nothing.',
     summary:
       programs.length === 1 ? '1 program' : `${programs.length.toLocaleString('en')} programs`,
     // By name, so that they don't change places whenever one is started more often.
@@ -77,6 +77,5 @@ export function registry(desk: Desk, programs: readonly Registered[]): Section {
         .map(entry)
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1)),
     ],
-    weight: 60,
   };
 }

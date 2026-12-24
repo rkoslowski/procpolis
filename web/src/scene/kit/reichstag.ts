@@ -1,5 +1,5 @@
 import { PLINTH } from '../../layout/landmark';
-import { MODELS, RIBS } from '../../layout/reichstag';
+import { HOUSE, MODELS, RIBS, WING } from '../../layout/reichstag';
 import {
   frame,
   paint,
@@ -11,7 +11,19 @@ import {
   type Random,
 } from './builder';
 import { tree } from './park';
-import { balustrade, ledge, P, storeys, type Block, type Grid, type LandmarkBuild } from './parts';
+import {
+  balustrade,
+  disk,
+  LAMP,
+  ledge,
+  P,
+  slab,
+  storeys,
+  wallsOf,
+  type Block,
+  type Grid,
+  type LandmarkBuild,
+} from './parts';
 
 // The Reichstag and what stands around it. Which model means what is decided in layout/reichstag.ts, which also
 // has their sizes. In meters: x from the middle, the front at z = 0.
@@ -417,8 +429,8 @@ function pane(m: Paint): (b: Builder) => void {
 // ---------- the lawn ----------
 
 const LAWN = [
-  [-65, -10],
-  [10, 65],
+  [HOUSE - 64, HOUSE - 5],
+  [HOUSE + 5, HOUSE + 64],
 ] as const;
 
 function site(b: Builder, r: Random): void {
@@ -426,22 +438,14 @@ function site(b: Builder, r: Random): void {
   const half = width / 2;
   b.box([-half, half], [0, PLINTH], [-depth, 0], paint(Surface.Slabs, '#9d978b'));
   for (const x of LAWN) {
-    b.box(x, [PLINTH, PLINTH + 0.12], [-82, -12], P.lawn);
-    b.box([x[0] - 0.4, x[1] + 0.4], [PLINTH, PLINTH + 0.08], [-82.4, -11.6], light);
+    b.box(x, [PLINTH, PLINTH + 0.12], [-82, -16], P.lawn);
+    b.box([x[0] - 0.4, x[1] + 0.4], [PLINTH, PLINTH + 0.08], [-82.4, -15.6], light);
   }
-  // The offices stand on lawns too, and so does the station behind the house.
-  for (const s of [-1, 1]) {
-    b.box(
-      s < 0 ? [-110, -71] : [71, 110],
-      [PLINTH, PLINTH + 0.06],
-      [-208, -4],
-      paint(Surface.Grass, '#66803d'),
-    );
-    for (let i = 0; i < 9; i++) {
-      tree(b, r, s * (67.6 + r()), -14 - i * 8.2, 9.5 + r() * 3, PLINTH);
-    }
+  // Trees along the outer edges of the lawn, and behind the house.
+  for (let i = 0; i < 7; i++) {
+    tree(b, r, HOUSE + 61 + r(), -22 - i * 9, 9.5 + r() * 3, PLINTH);
+    tree(b, r, HOUSE - 60 - r(), -22 - i * 9, 9.5 + r() * 3, PLINTH);
   }
-  b.box([-66, 9], [PLINTH, PLINTH + 0.06], [-210, -191.5], paint(Surface.Grass, '#66803d'));
 }
 
 /** A flag that hangs in the wind, `up` meters above the ground. */
@@ -478,57 +482,88 @@ function flagpole(up: number | null, color: string): (b: Builder) => void {
   };
 }
 
-/** A gate over the way, with a booth: a guard who has to agree. */
-function check(b: Builder): void {
-  const z = -1.3;
-  for (const x of [-5.6, 5.6]) {
-    b.box([x - 0.6, x + 0.6], [0, 5], [z - 0.6, z + 0.6], light);
-  }
-  b.box([-6.4, 6.4], [5, 5.9], [z - 0.8, z + 0.8], light, P.copper);
-  b.wall(
-    frame(3, 0, z + 0.9),
-    [0, 2],
-    [0, 2.7],
-    [{ u0: 0.25, u1: 1.75, v0: 1.1, v1: 2.3, fill: 'plain', depth: 0.1 }],
-    P.green,
+/** A security bollard, much larger than real ones. */
+function bollard(b: Builder): void {
+  const [wide, high] = MODELS.bollard;
+  const r = wide / 2 - 0.12;
+  b.lathe(
+    [0, -wide / 2],
+    [
+      [r, 0],
+      [r, high - 0.16],
+      [r - 0.14, high],
+      [0, high],
+    ],
+    18,
+    steel,
+    0,
+    10,
   );
-  b.box([3, 5], [0, 2.7], [z - 0.9, z + 0.88], P.green, P.zinc);
-  b.box([-4.6, 2.6], [1, 1.16], [z - 0.08, z + 0.08], white);
+}
+/** The band of light below its head. */
+function bollardRing(b: Builder): void {
+  const [wide, high] = MODELS.bollardRing;
+  const r = wide / 2 - 0.02;
+  b.lathe(
+    [0, -wide / 2],
+    [
+      [r - 0.1, 0],
+      [r, 0.02],
+      [r, high - 0.02],
+      [r - 0.1, high],
+    ],
+    18,
+    LAMP,
+    0,
+    10,
+  );
+}
+
+/** A hall of glass under a thin white roof: here visitors are checked. */
+function pavilion(b: Builder): void {
+  const [wide, high, deep] = MODELS.pavilion;
+  const half = wide / 2 - 2;
+  const block = { x: [-half, half], z: [-deep + 2, -3] } as const;
+  b.box([-wide / 2, wide / 2], [0, 0.3], [-deep, 0], light);
+  storeys(
+    b,
+    { ...block, y: 0.3, floors: 1, floor: high - 1.5 },
+    {
+      bay: 2.8,
+      share: 0.94,
+      sill: 0.1,
+      head: 0.1,
+      fill: 'grid',
+      columns: 1,
+      rows: 2,
+      frame: P.steel,
+      depth: 0.1,
+    },
+    P.steel,
+  );
+  b.box([-wide / 2 + 0.2, wide / 2 - 0.2], [high - 1.2, high - 0.1], [-deep + 0.2, -0.2], white);
+  for (let i = 0; i < 6; i++) {
+    const x = -half + 0.4 + (i * (2 * half - 0.8)) / 5;
+    b.box([x - 0.16, x + 0.16], [0.3, high - 1.2], [-1.4, -1.08], white);
+  }
+  // The benches and gates inside.
+  for (const x of [-8, 0, 8]) {
+    b.box([x - 1.6, x + 1.6], [0.3, 1.5], [-9, -8], dark);
+  }
+}
+/** The edge of its roof. */
+function pavilionEdge(b: Builder): void {
+  const [wide, high, deep] = MODELS.pavilionEdge;
+  for (const [f, w] of wallsOf(
+    { x: [-wide / 2 + 0.05, wide / 2 - 0.05], z: [-deep + 0.05, -0.05] },
+    0,
+  )) {
+    b.face(f, 0, w, 0, high, 0, LAMP);
+  }
 }
 
 function door(b: Builder): void {
   b.box([-1.1, 1.1], [0, 7], [-0.4, 0], paint(Surface.Paint, '#ffd9a0'));
-}
-
-/** The barrier of a street that is closed, or opened again. */
-function barrier(isOpen: boolean): (b: Builder) => void {
-  return (b) => {
-    const red = paint(Surface.Paint, '#c33a2c');
-    const z = -0.8;
-    for (const x of [-2.2, 2.2]) {
-      b.box([x - 0.25, x + 0.25], [0, 1.4], [z - 0.25, z + 0.25], P.steel);
-    }
-    for (let i = 0; i < 6; i++) {
-      const m = i % 2 === 0 ? red : white;
-      if (isOpen) {
-        b.box([-2.35, -2.05], [1.2 + i * 0.78, 1.98 + i * 0.78], [z - 0.45, z - 0.2], m);
-      } else {
-        b.box([-2.4 + i * 0.8, -1.6 + i * 0.8], [1, 1.45], [z - 0.45, z + 0.45], m);
-      }
-    }
-    if (!isOpen) {
-      b.lathe(
-        [0, z],
-        [
-          [0.7, 1.5],
-          [0.7, 2.9],
-          [0, 2.95],
-        ],
-        8,
-        red,
-      );
-    }
-  };
 }
 
 function scaffold(b: Builder): void {
@@ -544,57 +579,70 @@ function scaffold(b: Builder): void {
   }
 }
 
-// ---------- around it ----------
+// ---------- the office building ----------
 
-/** An office house like those of the members of parliament: pale concrete, round holes of light, much glass. */
-function office(floors: number): (b: Builder) => void {
-  return (b) => {
-    const [, height] = MODELS[floors === 1 ? 'office1' : floors === 3 ? 'office3' : 'office6'];
-    const block = { x: [-2.8, 2.8], z: [-5.8, -0.2] } as const;
-    const floor = (height - 0.7) / floors;
-    storeys(
-      b,
-      { ...block, y: 0, floors, floor },
-      { bay: 1.9, share: 0.56, sill: 0.5, head: 0.4, fill: 'plain', frame: P.steel, depth: 0.2 },
-      concrete,
-    );
-    ledge(b, block, height - 0.7, 0.3, 0.2, concrete, P.roofing);
-    b.box([-1.6, 0.4], [height - 0.4, height], [-4.2, -2], P.zinc);
-  };
-}
+// The Paul-Löbe-Haus beside the Reichstag: pale concrete, much glass and a thin roof on tall columns.
 
-/** A white dome on a tower: the listening station on the Teufelsberg. */
-function radome(b: Builder): void {
-  const z = -4;
-  b.lathe(
-    [0, z],
-    [
-      [2.6, 0],
-      [2.4, 4.6],
-      [3.2, 4.8],
-      [3.2, 5.2],
-      [0, 5.2],
-    ],
-    12,
-    concrete,
-  );
-  const n = 12;
-  const ball: P2[] = Array.from({ length: n + 1 }, (_, i) => {
-    const a = -1 + (i / n) * (1 + Math.PI / 2);
-    return [Math.cos(a) * 3.7, 8.3 + Math.sin(a) * 3.7];
-  });
-  b.lathe([0, z], ball, 18, paint(Surface.Plaster, '#e8e8e2'));
-}
+const [WING_WIDE, WING_HIGH, WING_DEEP] = MODELS.officeWing;
+const TOP = WING.first + WING.floors * WING.high - 0.6;
 
-/** A site office: somebody brought it along. */
-function cabin(b: Builder): void {
-  const blue = paint(Surface.Seam, '#3c6a94');
-  const f = frame(-2.95, 0, -0.05);
-  b.box([-2.95, 2.95], [0, 2.7], [-2.55, -0.06], blue, P.zinc);
-  for (const u of [0.5, 3.9]) {
-    b.block(f, [u, u + 1.4], [1, 2.1], [0, 0.04], paint(Surface.Pane, '#454e57'));
+/** A wing with bare walls. Each module of the kernel brings its own window. */
+function officeWing(b: Builder): void {
+  const half = WING_WIDE / 2;
+  const deep = WING.bays * WING.wide;
+  b.box([-half, half], [0, TOP], [-deep, 0], concrete, P.roofing);
+  for (const side of [-1, 1]) {
+    const f = frame(side * half, 0, side > 0 ? 0 : -deep, (side * Math.PI) / 2);
+    // The frames that the windows sit in, and a line for each floor.
+    for (let k = 0; k <= WING.floors; k++) {
+      const v = Math.max(0.2, WING.first - 0.75 + k * WING.high);
+      b.block(f, [0, deep], [v, v + 0.3], [0, 0.35], light);
+    }
+    for (let i = 0; i <= WING.bays; i++) {
+      const u = Math.min(deep - 0.14, Math.max(0.14, i * WING.wide));
+      b.block(f, [u - 0.14, u + 0.14], [0, TOP], [0, 0.35], light);
+    }
   }
-  b.block(f, [2.3, 3.2], [0.1, 2.2], [0, 0.04], white);
+  // A joint of glass before the next wing.
+  b.box(
+    [-half + 1.4, half - 1.4],
+    [0, TOP - 0.6],
+    [-WING_DEEP, -deep],
+    paint(Surface.Pane, '#5c6c76'),
+    P.zinc,
+  );
+  b.box([-5, 5], [TOP, WING_HIGH], [-deep + 3, -3], P.zinc);
+}
+
+/** The front: a glass hall under a roof with round holes, on columns as thin as they can be. */
+function officeHall(b: Builder): void {
+  const [wide, high, deep] = MODELS.officeHall;
+  const half = wide / 2;
+  const wall = { x: [-half + 1.4, half - 1.4], z: [-deep, -3.6] } as const;
+  storeys(
+    b,
+    { ...wall, y: 0, floors: 6, floor: (high - 1.2) / 6 },
+    {
+      bay: 2.9,
+      share: 0.92,
+      sill: 0.12,
+      head: 0.12,
+      fill: 'grid',
+      columns: 2,
+      rows: 1,
+      frame: P.steel,
+      depth: 0.1,
+    },
+    P.steel,
+  );
+  b.box([-half, half], [high - 1.2, high - 0.3], [-deep, -0.3], light);
+  for (let i = 0; b.detailed && i < 6; i++) {
+    disk(b, [-half + 3.2 + i * 3.92, -2], [0, 1.2], high - 0.26, dark);
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = -half + 1 + (i * (wide - 2)) / 4;
+    b.box([x - 0.24, x + 0.24], [0, high - 1.2], [-1.2, -0.72], light);
+  }
 }
 
 export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
@@ -607,14 +655,13 @@ export const LANDMARKS: Readonly<Record<keyof typeof MODELS, LandmarkBuild>> = {
   flag: { build: flagpole(12.7, '#2f8f5b') },
   halfFlag: { build: flagpole(6.6, '#e2703a') },
   pole: { build: flagpole(null, '') },
-  check: { build: check },
+  bollard: { build: bollard },
+  bollardRing: { build: bollardRing },
+  pavilion: { build: pavilion },
+  pavilionEdge: { build: pavilionEdge },
   door: { build: door },
-  office1: { build: office(1) },
-  office3: { build: office(3) },
-  office6: { build: office(6) },
-  radome: { build: radome },
-  barrier: { build: barrier(false) },
-  openBarrier: { build: barrier(true) },
+  officeHall: { build: officeHall },
+  officeWing: { build: officeWing },
+  officeWindow: { build: slab(MODELS.officeWindow) },
   scaffold: { build: scaffold },
-  cabin: { build: cabin },
 };

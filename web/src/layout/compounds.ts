@@ -14,16 +14,25 @@ import {
 import { FLATPAK_APPS, flatpakApps, reachOfApp, type FlatpakApp } from '../store/flatpaks';
 import { findSandboxes, type Sandbox } from '../store/groups';
 import { describeMachines, machineName, virtualMachines, type Machine } from '../store/machines';
-import { imageId, imageOfContainer, installed, installedId, runningApps } from '../store/installed';
+import {
+  imageId,
+  imageOfContainer,
+  INSTALLED,
+  installed,
+  installedId,
+  runningApps,
+} from '../store/installed';
 import type { ProcessStore } from '../store/processes';
 import { formatMap, NAMESPACES } from '../store/rights';
 import { formatPeople, formatSize } from '../ui/format';
 import { processName } from '../ui/process';
+import { count } from './disk-space';
+import { imageSections } from './images';
 import { building, logarithmic, type Building, type Desk, type Quarter } from './quarter';
 
-// Compounds (track R2, ADR 0029): every container, toolbox, distrobox and Flatpak app gets one, and
-// the other sandboxes stand beside them. Red when it can reach the host. Pure TypeScript, no DOM and no
-// Three.js.
+// The container terminal: every container, toolbox, distrobox and Flatpak app that runs (track R2, ADR 0029), the other
+// sandboxes, and the container images (ADR 0034). How it looks is decided in container-terminal.ts. Pure TypeScript, no
+// DOM and no Three.js.
 
 const ABOUT: Readonly<Record<string, string>> = {
   container:
@@ -37,8 +46,8 @@ const ABOUT: Readonly<Record<string, string>> = {
 const sentence = (parts: readonly string[]) =>
   parts.length === 0 ? '' : ` ${parts.join('; ').replace(/^./, (c) => c.toUpperCase())}.`;
 
-/** What every compound says: red with a way out, what leads out and what it shares. */
-const walls = ({ escapes, shares }: Reach, unread = false) => ({
+/** What each of them says: open with a way out, what leads out and what it shares. */
+const wallsOf = ({ escapes, shares }: Reach, unread = false) => ({
   shade: escapes.length > 0 ? ('weak' as const) : unread ? ('info' as const) : ('good' as const),
   about:
     (escapes.length > 0 ? ` What leads out of it:${sentence(escapes)}` : '') +
@@ -51,7 +60,7 @@ const heightOf = (people: readonly number[]) => 0.04 + 0.96 * logarithmic(people
 function compound(desk: Desk, container: Container, people: readonly number[]): Building {
   const image = imageOfContainer(desk.store, container.id);
   const kind = KIND_NAMES[container.kind] ?? container.kind;
-  const { shade, about } = walls(
+  const { shade, about } = wallsOf(
     reachOf(container, homeFolderOf(desk.store, container.user)),
     container.own === null,
   );
@@ -90,10 +99,12 @@ function app(
   people: readonly number[],
   from: string | undefined,
 ): Building {
-  const { shade, about } = walls(reachOfApp(flatpak));
+  const { shade, about } = wallsOf(reachOfApp(flatpak));
   return building({
     id: `flatpak/${flatpak.id}`,
     name: flatpak.id,
+    // "Firefox" is on the parcel, "org.mozilla.firefox" in the info panel.
+    label: desk.store.text(INSTALLED, from ?? '', 'name') ?? flatpak.id.replace(/^.*\./, ''),
     height: heightOf(people),
     shade,
     summary: `Flatpak app${flatpak.runtime === '' ? '' : ` on ${flatpak.runtime}`}, ${formatPeople(people.length)}`,
@@ -165,40 +176,45 @@ export function compoundsQuarter(desk: Desk, processes: ProcessStore): Quarter {
   const sandboxes = findSandboxes(processes, ({ cgroup }) => compoundIdOf(cgroup) !== null).flatMap(
     sandbox,
   );
+  const images = imageSections(desk, processes);
+  const parts = [
+    count(boxes.length, 'container'),
+    count(apps.length, 'running Flatpak app'),
+    ...(machines.length === 0 ? [] : [count(machines.length, 'virtual machine')]),
+    count(images[0]?.buildings.length ?? 0, 'image'),
+  ];
   return {
-    name: 'Compounds',
+    name: 'Container terminal',
     about:
-      'Programs that live apart from the system, more or less: containers and other sandboxes.',
-    summary: `${String(boxes.length)} containers, ${String(apps.length)} Flatpak apps, ${String(machines.length)} virtual machines, ${String(sandboxes.length)} other sandboxes`,
+      'Programs that run apart from the system, more or less: in containers, in virtual machines and in other sandboxes. At the back are the images that containers are made from.',
+    summary: parts.join(', '),
     sections: [
       {
         name: 'Containers',
         about:
-          'Podman containers, toolboxes and distroboxes that run now. A breach in the wall: it can reach the host, so what runs in it is not kept apart. Found through conmon, the small program that watches each container, and the files Podman wrote for it.',
+          'Podman containers, toolboxes and distroboxes that run now. Open doors with a red glow: it can reach the host, so what runs in it is not kept apart. A toolbox or distrobox has a wide open side, because it shares your home folder on purpose. Found through conmon, the small program that watches each container, and the files Podman wrote for it.',
         buildings: boxes,
-        weight: 40,
       },
       {
         name: 'Flatpak apps',
         about:
-          'Flatpak apps that run now. A breach in the wall: a permission leads out of the sandbox, so the app can do what the person who started it can. Read from the file /.flatpak-info that Flatpak puts into each sandbox.',
+          'Flatpak apps that run now, a parcel each. An open lid with a red glow: a permission leads out of the sandbox, so the app can do what the person who started it can. Read from the file /.flatpak-info that Flatpak puts into each sandbox.',
         buildings: apps,
-        weight: 40,
       },
       {
         name: 'Virtual machines',
         about:
-          'Processes that run a virtual machine through KVM, such as QEMU for GNOME Boxes or virt-manager.',
+          'Processes that run a virtual machine through KVM, such as QEMU for GNOME Boxes or virt-manager. Containers with cooling and power of their own, because each has its own kernel.',
         buildings: machines,
-        weight: 20,
       },
       {
         name: 'Sandboxes',
+        label: count(sandboxes.length, 'other sandbox', 'other sandboxes'),
         about:
           'Processes that share namespaces: they see their own files, network or process list instead of those of the system. Containers are made of this, and so is the protection of many services. Those of other users are only visible with the rights of root.',
         buildings: sandboxes,
-        weight: 60,
       },
+      ...images,
     ],
   };
 }

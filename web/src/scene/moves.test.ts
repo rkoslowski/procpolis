@@ -6,7 +6,7 @@ import { poseOf, Runners } from './moves';
 
 const piece = (move?: Move, place = 'a'): Piece => ({
   quarter: 'Test',
-  model: 'bell',
+  model: 'steam',
   box: { x: 10, z: 20, width: 2, depth: 2, base: 5, height: 4 },
   place,
   ...(move && { move }),
@@ -36,6 +36,14 @@ describe('poseOf', () => {
     expect(at(bell, 0.5, 0.5, 0, 0.5)[0]).toBeCloseTo(9.82, 2);
   });
 
+  it('turns a turntable around its middle, and keeps its height', () => {
+    const table = piece({ kind: 'turn', pace: 1 });
+    for (const phase of [0, 0.25, 0.8]) {
+      expect(at(table, phase, 0.5, 1, 0.5)).toEqual([11, 9, 21]);
+    }
+    expect(at(table, 0.5, 0, 0, 0.5)).toEqual([12, 5, 21]);
+  });
+
   it('drives to and fro, flows to the back, and rises', () => {
     const middle = (move: Move, phase: number) => at(piece(move), phase, 0.5, 0, 0.5);
     const drive: Move = { kind: 'drive', pace: 1, reach: 6 };
@@ -45,6 +53,33 @@ describe('poseOf', () => {
     const rise: Move = { kind: 'rise', pace: 1, reach: 10 };
     const heights = [0, 0.5, 0.9].map((phase) => middle(rise, phase)[1] ?? 0);
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
+  });
+
+  it('drives a round trip with its front ahead, and ends where it began', () => {
+    const path = [
+      [0, 0],
+      [0, 4],
+      [4, 4],
+      [4, 0],
+    ] as const;
+    const van = piece({ kind: 'round', pace: 1, path });
+    const middle = (phase: number) => at(van, phase, 0.5, 0, 0.5);
+    expect(middle(0)).toEqual([11, 5, 21]);
+    expect(middle(0.25)).toEqual([11, 5, 25]);
+    expect(middle(0.625)).toEqual([15, 5, 23]);
+    expect(middle(1)).toEqual(middle(0));
+    // Between the second and the third point it goes to the east, and so does its front.
+    expect(at(van, 0.375, 0.5, 0, 1)[0]).toBeGreaterThan(middle(0.375)[0] ?? Infinity);
+  });
+
+  it('keeps the foot of a flame where it is, and ends a round as it began', () => {
+    const flame = piece({ kind: 'flicker', pace: 1 });
+    const tips = [0, 0.1, 0.3, 0.6].map((phase) => {
+      expect(at(flame, phase, 0.5, 0, 0.5)).toEqual([11, 5, 21]);
+      return at(flame, phase, 0.5, 1, 0.5)[1];
+    });
+    expect(new Set(tips).size).toBe(4);
+    expect(at(flame, 1, 1, 1, 1)).toEqual(at(flame, 0, 1, 1, 1));
   });
 });
 
@@ -73,12 +108,34 @@ describe('Runners', () => {
     expect(runners.phaseOf(still)).toBeCloseTo(after);
   });
 
+  it('finishes a round trip before it stops, and then waits at home', () => {
+    const runners = new Runners();
+    const path = [
+      [0, 0],
+      [0, 1],
+    ] as const;
+    const [busy, idle] = [0.5, 0].map((pace) => piece({ kind: 'round', pace, path }));
+    if (busy === undefined || idle === undefined) {
+      throw new Error('no pieces');
+    }
+    runners.set([busy]);
+    run(runners, 400);
+    runners.set([idle]);
+    run(runners, 400);
+    expect(runners.phaseOf(idle)).toBeGreaterThan(0.3); // still on its way
+    run(runners, 40_000);
+    expect(runners.phaseOf(idle)).toBe(0);
+    runners.set([busy]);
+    run(runners, 2000);
+    expect(runners.phaseOf(busy)).toBeGreaterThan(0);
+  });
+
   it('moves the parts of one thing together, and forgets what is gone', () => {
     const runners = new Runners();
     const car = piece({ kind: 'drive', pace: 0.5, reach: 1 });
     runners.set([car]);
     run(runners, 200);
-    const light = { ...car, model: 'metroLight' as const };
+    const light = { ...car, model: 'locomotive' as const };
     runners.set([car, light]);
     expect(runners.phaseOf(light)).toBe(runners.phaseOf(car));
     runners.set([]);

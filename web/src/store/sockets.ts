@@ -150,15 +150,42 @@ export const isDoor = ({ kind, state }: Socket): boolean =>
 /** How far it can be reached from: everywhere, only from this computer, or one address. */
 export type Reach = 'everywhere' | 'here' | 'one address';
 
+const isLoopback = (address: Uint8Array): boolean =>
+  address.length === 4
+    ? address[0] === 127
+    : address.slice(0, 15).every((byte) => byte === 0) && address[15] === 1;
+
 export function reachOf({ local }: Socket): Reach {
   if (local.every((byte) => byte === 0)) {
     return 'everywhere';
   }
-  const isLoopback =
-    local.length === 4
-      ? local[0] === 127
-      : local.slice(0, 15).every((byte) => byte === 0) && local[15] === 1;
-  return isLoopback ? 'here' : 'one address';
+  return isLoopback(local) ? 'here' : 'one address';
+}
+
+const oneEnd = (local: Uint8Array, port: number, other: Uint8Array, otherPort: number): string =>
+  `${formatAddress(local, port)} ${formatAddress(other, otherPort)}`;
+
+/**
+ * The connections over TCP and UDP that never leave this computer, by inode, with the inode of their other end; null if
+ * that is gone or hidden.
+ */
+export function stayingHere(sockets: SocketStore): Map<bigint, bigint | null> {
+  const connections = [...sockets.byId.values()].filter(
+    (socket) =>
+      (socket.kind === SocketKind.Tcp || socket.kind === SocketKind.Udp) && !isDoor(socket),
+  );
+  const byEnds = new Map<string, bigint>();
+  for (const { kind, local, localPort, remote, remotePort, inode } of connections) {
+    byEnds.set(`${String(kind)} ${oneEnd(local, localPort, remote, remotePort)}`, inode);
+  }
+  const here = new Map<bigint, bigint | null>();
+  for (const { kind, local, localPort, remote, remotePort, inode } of connections) {
+    const other = byEnds.get(`${String(kind)} ${oneEnd(remote, remotePort, local, localPort)}`);
+    if (other !== undefined || isLoopback(remote)) {
+      here.set(inode, other ?? null);
+    }
+  }
+  return here;
 }
 
 export const isConnection = ({ state }: Socket): boolean => state === CONNECTED;

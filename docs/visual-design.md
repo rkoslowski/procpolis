@@ -33,8 +33,8 @@ the files of the system, in front of it all others. One meter of a landmark is a
 
 | Bank | From west to east |
 | --- | --- |
-| North | Power (Power station, and next to it the interrupts); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, compounds) |
-| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Software, Workshop, Guest house) |
+| North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
+| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Apps, Workshop, Tacheles) |
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
 and its label says so.
@@ -84,7 +84,7 @@ and its label says so.
 
 | Color | Leads to |
 | --- | --- |
-| Orange | The network: one road per program to the City gates. Lights run outward for what is sent and inward for what is received, more of them for more bytes. A silent road is thin and faint |
+| Orange | The network: one road per program to its van at the City gates. Lights run outward for what is sent and inward for what is received, more of them for more bytes. A silent road is thin and faint |
 | Turquoise | Other programs on this computer, over pipes or local sockets |
 
 Only the network has lights, because only for TCP does the kernel say how much flows. The legend in the inspector counts all of them,
@@ -93,20 +93,28 @@ and says how many are pipes. The libraries of a process are a list in its inspec
 **Views** (`Color by`): Normal, Running programs, Kind of file, Recently changed (in the last hour, day or week; sorted again once a
 minute), Security (runs with extra rights; anyone may change it; extra rights for some users) and Filesystem.
 
-### Power station: processors and load
+### Power station: processors, watts and battery
 
 **Berlin model:** a generic Kraftwerk with big cooling towers. The steam above them is the load.
 
 | Row | Looks like |
 | --- | --- |
-| CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot |
+| CPU topology | One cooling tower per core, its hardware threads as machine halls at its foot. With more than 16 cores, a tower stands for several, and its label says so |
 | CPU usage | The busier a thread, the more windows of its hall are lit; the busier the core, the higher and faster the steam |
-| CPU frequency and idle states | An idle core goes dark. The clock rate is in the inspector; the turbine on the roof of the hall turns with it, once a second at 5 GHz, and stands while there is nothing to do |
-| Run queue per CPU, Scheduler | Up to four coal wagons in front of each hall: programs that wait for it |
-| Uptime and load average | The load tower: three bars (1, 5, 15 minutes), full when as many programs want to run as there are processors, and red above that |
-| Memory pressure, PSI | The control room: a dial for each thing that programs wait for |
-| Energy use | Power lines glow, from blue to red with the watts, one stretch per meter |
-| GPU | A cinema in the style of Kino International, because it makes the pictures: the front lights up as far as it is busy, and as many of the twelve posters hang as memory is in use. A card without a GPU of its own (DisplayLink) is an open-air screen |
+| CPU frequency and idle states | The turbine that lies on the roof of the hall turns with the clock rate, once a second at 5 GHz, and stands while there is nothing to do |
+| Energy use | In front of the plant a substation with gray transformers, and the power lines behind it. Both shine from blue to red with the watts |
+| Power and battery | Ten white containers with a strip of light each: one per 10% of charge, orange when nearly empty. One post beside them, green when plugged in |
+| GPU | A field of twenty solar panels: the busier the graphics card, the more of them shine. "Load unknown" when the driver doesn't say. A card without a GPU of its own (DisplayLink) is only in the info panel |
+| Run queue per CPU, load average, pressure (PSI), memory of the graphics card | Only in the info panel |
+
+### Fire station: interrupts
+
+**Berlin model:** a fire station of brick from around 1900, with a tower for the hoses. It is small: this is less important.
+
+| Row | Looks like |
+| --- | --- |
+| Interrupts | A red gate per device; the lines of one device share it. The lamp above it flashes while the device calls, the more often the faster and the redder, but never more than three times a second. Without a call it is dark |
+| Softirqs, calls between processors | Only in the info panel |
 
 ### Gasometer: memory
 
@@ -115,158 +123,131 @@ ring is one use of memory, so a look at it says how much is in use and for what.
 
 | Row | Looks like |
 | --- | --- |
-| System totals, Kernel memory, Kernel memory use | Rings as high as their share, from below: kernel (slate), drivers (sand), programs (red), shared memory (ochre). On their lid stands a ring of milk glass: copies of files, which the kernel can give away at once. The empty frame above is empty memory. A scale on the brick tower beside it says how much is in use, from blue to red |
+| System totals, Kernel memory, Kernel memory use | Rings as high as their share, from below: kernel (slate), drivers (sand), programs (red), shared memory (ochre). On their lid stands a ring of milk glass: copies of files, which the kernel can give away at once. The empty frame above is empty memory. The label on the frame says how much is in use |
 | What the kernel counts nowhere | The ring "Drivers": what remains when all other parts are counted, mostly memory of a graphics chip without its own |
-| Huge pages and THP | A yard with room for 18 large blocks, one for each 18th of all memory |
+| Huge pages and THP | Only in the info panel |
 | Swap, zram and swap | zram is a ball, because gas under pressure is kept in balls, with a scale; swap on a disk is a small gas holder that rises |
 | Paging activity | A pump house for each kind. Arrows on its pipe point to the tank or away from it, and their color says how much; no arrows, no work. They travel along the pipe, the more is moved the faster |
-| Programs that the kernel ended because memory ran out | A flare, which burns while it happens |
+| Programs that the kernel ended because memory ran out | A flare, whose flame flickers while it happens |
 
-### Bell tower: interrupts
+### TV Tower: temperatures and fans
 
-**Berlin model:** the Carillon in the Tiergarten, a tower full of bells.
-
-| Row | Looks like |
-| --- | --- |
-| Interrupts | A bell per device, in rows between the dark slabs of the tower. One that rings swings and shines, from blue to red with how often; a silent one is plain bronze. Calls between processors ring in a frame in front of it, on the left |
-| Softirqs | Smaller bells in the frame on the right |
-
-### TV Tower: temperatures and power
-
-**Berlin model:** the TV Tower, visible from everywhere, at about 60% of its real height so that it fits the view.
+**Berlin model:** the TV Tower with its real height of 368 meters, visible from everywhere.
 
 | Row | Looks like |
 | --- | --- |
-| Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. At the foot stands a thermometer per sensor: the height is the temperature, the color how close it is to its limit, and a red mark is that limit, where the driver tells |
-| Fans | A fan in a round case with a ring that shines while it turns, from blue to red. The blades turn with its speed, sixty times slower than the real ones |
-| Voltage, current, power, clock rates | Gray cabinets as on every sidewalk, with a bar |
-| Power and battery | A battery of ten slices, lit as far as it is charged, orange when nearly empty. A charger per socket, green and with a cable when plugged in |
-| (whole city) | Heat haze and a warmer light when hot, with step 6. Daylight or night as you choose: the panel "Time of day" |
+| Temperatures | The bands of windows around the sphere shine from blue to red, for the sensor that is closest to its limit. That is not always the hottest one: each part has its own. The label over the sphere says the highest temperature. At the foot stand the three thermometers that are closest to their limit: the height is the temperature, the color how close it is, and a red mark is the limit, where the driver tells |
+| Fans | Computer fans as large as houses, flat in low cooling units. The blades turn with their speed, a hundred times slower than the real ones; the ring of light goes from dark to red the faster they are |
+| The other thermometers, voltage, current, power, clock rates | Only in the info panel |
 
 ### Reichstag: the kernel and its protections
 
-**Berlin model:** the Reichstag with its glass dome. No walls: protections are flags on the lawn in front of it.
+**Berlin model:** the Reichstag with its glass dome, and beside it the Paul-Löbe-Haus. No walls: a row of security bollards protects it.
 
 | Row | Looks like |
 | --- | --- |
 | Version and build config | The building itself, with the version as a label over the portico, where the real one has its inscription |
 | Kernel log | A red light in the dome while the kernel wrote errors |
-| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Flagpoles on the lawn: a green flag at the top when the protection holds, an orange one half way down when it could be stronger or is off, none when there is nothing to judge |
-| Active LSMs | Entrance checks on the way to the portal, in the order the kernel asks them |
+| Secure Boot, lockdown, Yama, hardening sysctls, module signing, Thunderbolt | Security bollards before the lawn, two to three times larger than real ones: up with a green ring when the protection holds, half up with an orange ring when it could be stronger, sunk into the ground when it is off or there is nothing to judge |
+| SELinux mode and policy | The large flag on the roof: at the top and green, half way down and orange, or a bare pole |
+| Active LSMs, SELinux denials live | One glass visitor pavilion. The edge of its roof flashes red for a minute when SELinux refuses something. Its info panel lists the modules in the order the kernel asks them, and what was refused |
 | CPU vulnerability mitigations | Panes of the glass dome: clear when safe, dark when vulnerable |
-| SELinux mode and policy | The large flag on the roof, with the same meaning as the others |
 | Syscall gates | Twelve doors behind the columns, dark without calls, and the more calls the wider the light |
-| Kernel threads | The staff, in the four corner towers |
-| Loaded modules | The offices of the members of parliament, small buildings beside it; unsigned ones marked |
+| Kernel threads | The more they work, the more windows of the house are lit |
+| Loaded modules | A long office building with a window per module: lit when something uses it, dark when it is only loaded, orange without a valid signature. It is as long as it takes to give each its window |
 | Livepatches | Scaffolding |
-| eBPF programs that processes hold | Site offices behind the house, stacked by their number |
-| SELinux denials live | Barriers before the entrance checks, one per broken rule: closed when refused, open when only noted |
-| Audit subsystem | The Teufelsberg listening station behind the house: a white dome per type of record, the larger the more records |
+| eBPF programs that processes hold, audit log | Only in the info panel |
 
-### Harbour: the system images (now "Shipyard")
+### Shipyard: the system images
 
 **Berlin model:** the Westhafen, one ship per image.
 
 | Row | Looks like |
 | --- | --- |
-| ostree / composefs deployments, Boot entries | Ships: the running one in the water with lights on, the next one on the slipway, older ones gray in the dry dock. A line per boot entry on the board of the warehouse |
+| ostree / composefs deployments | Ships, and their labels say which is which: "Running" in the water with lights on, "After the next restart" on the ramp next to the crane, "Previous" in the dry dock. The version is in the info panel |
+| Boot entries, boot timeline | Only in the info panel |
 
-### Guest house: programs from elsewhere
+### Tacheles: programs without a building
 
-**Berlin model:** the Tacheles, a ruin that people still lived and worked in.
+**Berlin model:** the Tacheles, a ruin that people still lived and worked in, and a small hostel next to it.
 
 | Row | Looks like |
 | --- | --- |
-| Deleted executables | A ruin: the program is gone, its people are still there. The more they are, the more windows are lit |
-| (from elsewhere) | An inn with foreign flags, lit in the same way |
-| (hidden) | A house with closed shutters. Only cracks of light tell how many live there |
+| Deleted executables | The ruin: the program is gone, but it still runs. The more processes, the more windows are lit. The label says what to do: "5 programs need a restart" |
+| (from elsewhere, hidden) | One hostel for both, lit in the same way. The groups are in its info panel |
 
 ### City gates: the network
 
-**Berlin model:** the Brandenburg Gate for the interface with the default route, the Oberbaumbrücke for the others.
+**Berlin model:** the Brandenburg Gate for the interface with the default route, the Oberbaumbrücke for the others, and the East Side
+Gallery in front of them. The paintings are made up and mean nothing.
 
 | Row | Looks like |
 | --- | --- |
-| Interfaces, Interface traffic | The Brandenburg Gate for the default route; it stands there even when there is none. For each other interface a piece of the Oberbaumbrücke over the river; side by side they are one bridge. Up to five passages or arches are lit, from blue to red with the traffic. Errors turn the Quadriga or the flag orange, and an interface that is down has a gray flag |
-| Wi-Fi | An antenna on its gate with up to four signal bars |
-| Neighbors | Tents outside, in front of the gate; the router is a cart with a mast. Red: it doesn't answer |
-| TCP/UDP sockets, Listening attack surface, Exposure | A doorway each. Open, in red light: anybody can come in. Closed: green when only this computer can use it, blue when it is on one address or the firewall keeps others out |
-| Connections | A van each on the street behind the gate, with a load as high as what it carried; gray when it is closing |
-| Firewall | A toll house in front of the gate for each zone. Its bar is up when it lets in nearly everything |
-| Unix domain sockets, Wayland clients | A market behind the gate, where clients meet their server (display, message bus): the more are connected, the larger the stall |
+| Interfaces, Interface traffic | The Brandenburg Gate for the default route; it stands there even when there is none. For each other interface a piece of the Oberbaumbrücke over the river; side by side they are one bridge. Up to five passages or arches are lit, from blue to red with the traffic. Errors turn the Quadriga or the flag orange, and an interface that is down has a gray flag. The labels say "Wi-Fi", "Cable" or "VPN" |
+| Firewall, Listening attack surface, Exposure | The painted wall across the front. A gap with a red light for each program that can be reached from outside, IPv4 and IPv6 together. Closed everywhere else. Without firewalld, every program that listens to all networks is a gap |
+| Connections | A van per program with connections to other computers; all programs of a container or an app share one. It drives through the gate and back while data flows, the more the faster, and parks when none does. It always finishes its round |
+| Unix domain sockets, Wayland clients | One market hall behind the gate, where the programs of this computer meet. Its info panel lists them |
+| Wi-Fi signal, neighbors, zones of the firewall, who waits only for this computer, connections inside it | Only in the info panel |
 | Connections, Anonymous pipes (motion) | Roads from what is selected, see "Inhabitants" |
 
-### Compounds: containers and sandboxes
+### Container terminal: containers and sandboxes
 
-**Berlin model:** courtyards behind courtyards, like the Hackesche Höfe.
-
-| Row | Looks like |
-| --- | --- |
-| Podman containers | A courtyard with a wall and a gate, in blue and white glazed brick. The more processes, the more windows to the yard are lit |
-| toolbox/distrobox | The same, but its gate stands open to your home, with a lit house over it |
-| Flatpak apps and sandboxes | The same in ocher and brown |
-| Escape surface | A breach in the wall with a red light behind it, and those yards stand in front. The lantern at the gate says it too: green, red, or blue when the settings can't be read |
-| Virtual machines | A house of its own behind high walls: a whole computer in the computer |
-| Namespace groups | Huts in front of the yards, with a panel of fence for each kind of namespace that is their own: eight panels leave no gap |
-
-### Software: what is installed apart from the system
-
-**Berlin model:** Potsdamer Platz for Flatpak, and the student village of shipping containers in Plänterwald for container images
-([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale for all of them: from 1 MB to
-10 GB, each factor of ten is the same step.
+**Berlin model:** a container terminal, as in the Westhafen: one concrete yard. The containers are two and a half times as large as
+real ones, and their colors mean nothing.
 
 | Row | Looks like |
 | --- | --- |
-| Flatpak apps | A glass tower each. Floors are lit while the app runs, more with more processes |
-| (runtimes) | A brick tower with a golden crown each, lit while one of its apps runs. Dark gray when no installed app is built on it |
-| (add-ons that belong to no single app or runtime) | Lower blocks with fronts of clay. All other add-ons count as part of what they extend |
-| (Flatpak's repository) | The round forum with the tent roof: as high as what belongs to no installed app. A kiosk when there is next to nothing |
-| Image layers | A stack of containers per image, lit while a container made from it runs. Dark gray without a name. The colors mean nothing |
-| (image storage) | A crane, as high as all layers together, each counted once |
+| Podman containers | A shipping container each, with its name on the side |
+| toolbox/distrobox | The same with a wide open side, because it shares the home folder on purpose |
+| Flatpak apps (running) | A parcel on a pallet each, with the name of the app |
+| Virtual machines | A white container with cooling units and a generator of its own: a whole computer in the computer |
+| Namespace groups | One sandpit for all other sandboxes. The label says how many they are |
+| Escape surface | The doors, or the lid, stand open with a red glow: something leads out |
+| Image layers | At the back, a stack of containers per image. The higher, the more disk space, from 1 MB to 10 GB, each factor of ten the same step. Dark without a name |
+| (image storage) | The yellow crane. Its label says how much space all images take together, each layer counted once |
+
+### Apps: what is installed apart from the system
+
+**Berlin model:** Potsdamer Platz
+([ADR 0034](adr/0034-flatpak-and-images-as-summaries.md)). The height is the disk space, on one scale with the container images: from
+1 MB to 10 GB, each factor of ten is the same step.
+
+| Row | Looks like |
+| --- | --- |
+| Flatpak apps | A glass tower each, the highest in the middle. Floors are lit while the app runs, more with more processes. The four shapes mean nothing |
+| (runtimes that no app needs) | The label says how many, and how much space they take |
+| (runtimes, add-ons, Flatpak's repository) | Only in the info panel. Apps lead to their runtime, and back |
 
 ### Workshop: devices
 
-**Berlin model:** the halls of the old railway works (RAW), one machine per device.
+**Berlin model:** one brick hall of the old railway works (RAW), for all devices together.
 
 | Row | Looks like |
 | --- | --- |
-| PCI tree | Machines in the large hall, each with a cable to the bridge it is behind; bridges are low signal boxes. The halls have lost their roofs, so that you can look in. A green lamp: a driver runs it. Gray: none has taken it |
-| USB tree | Workbenches in the small hall, with a cable to their hub; the root of each bus is a reel of cable |
-| Input devices | Desks with levers and buttons |
-| Firmware updates | A parcel that waits in the yard |
-| Camera and microphone | In the yard in front of the halls, with a red light over them while a program has them open |
-| Hotplug events | A new device glows; of a removed one only its gray footprint stays for ten minutes |
+| PCI tree, USB tree, input devices, firmware updates, camera and microphone, hotplug events | Only in the info panel. What needs attention, such as an open camera, comes first |
 
 ### Storage: the disks
 
-**Berlin model:** a U-Bahn station cut open, one level per layer. Encryption is a vault door, like that of the club Tresor.
+**Berlin model:** the roundhouses of the railway, as in Pankow and Schöneweide. One roundhouse per disk; more than four share them.
 
 | Row | Looks like |
 | --- | --- |
-| Block devices, Storage devices | A cut through the ground, one level per layer: the disk is the tunnel at the bottom, its partitions the halls above it, LUKS or LVM above those. Half of the width is shared out by size, the other half evenly, so that small partitions can be seen. Lamps are on in what is used |
-| Disk traffic | The train in the tunnel: it drives to and fro with its lights on while the disk is read or written, the more the faster. Below 1 KiB per second it stands, dark |
-| LUKS | The wall in front of an encrypted partition with its vault door: open when unlocked, closed when not. The hall above it, with its lockers, is the readable side |
-| Mounts, btrfs subvolumes | A lit shaft up to an entrance with a blue U on the street, where the files are. Which subvolumes, the inspector says |
-| zram, loop devices | Cars in the yard in front of the cut, because they are no disks. A removed device is a flat trolley |
+| Block devices, Storage devices | Ten stalls of brick in a circle around a turntable, and a track that leads in. The label says how large the disk is and how full |
+| Disk usage | A steam locomotive looks out of a stall for each 10% that is full. Counted are all filesystems on the disk that are mounted, each once, also through encryption. What is not mounted is unknown, and the label says how much that is |
+| Disk traffic | The turntable: it turns while the disk is read or written, the more the faster. Below 1 KiB per second it stands |
+| Partitions, LUKS, LVM, mounts, btrfs subvolumes, zram, loop devices | Only in the info panel, from the disk to what is made from it |
 
 ### Town hall: who belongs together
 
-**Berlin model:** the Rotes Rathaus, with the World Clock and the blocks of flats of Alexanderplatz in front of it.
+**Berlin model:** the Rotes Rathaus with the World Clock in front of it, between two blocks of high-rises.
 
 | Row | Looks like |
 | --- | --- |
-| Hierarchy, Units, Unit to process mapping, User instance | Squares on squares (slices), with a block of flats per service and app: height is memory |
-| CPU (of a group) | The floors that are lit, from blue to red |
-| Unit states | Failed: a red light on the roof; starting or stopping: a blue one that blinks |
-| Units without processes | Small houses with closed shutters; a porter's booth for a socket that waits for the first program |
-| Freezer | Ice on the roof |
-| Timers, Scheduled jobs | Panels around the World Clock, in the order they run next; the next one is in front and lit |
-| Clocks and time sync | The clock in the tower of the town hall: green when synchronized, orange when not |
-| Journal, live stream | A red or yellow flag while a unit wrote errors or warnings; an advertising column (Litfaßsäule) for who has no block of its own. The messages themselves are in the inspector |
-| Core dumps, Crashes | Burnt-out houses with dark smoke rising, the larger the more often. Smoke from the building of the program itself comes with step 6 |
-| Users and groups | A house per user, as large as what they run, lit while they run something, its door open in red light when they may become root without a password; clubhouses for the groups |
-| Security exposure score | Grouping of the inhabitants (well, partly, hardly locked in) |
-| (registry) | A board with a line for each program started in the last minute, the longer the more often, green to red by how many failed |
+| cgroup hierarchy and units | Two blocks: "Your apps" and "System services". Only the ten groups of each that use the most memory have a high-rise, and those that failed. The height is the memory, and as many floors are lit as the group keeps a processor busy. The label has the name people know ("firefox"), and says when a unit failed. The info panel has the whole tree |
+| Timers and the clock | The World Clock: a panel per timer, the one that runs next in front and lit. The clock in the tower is green while the time is right, orange when it is not |
+| Users | A house for each real person: an account that can log in and is not one of the system. Lit windows when they run something, an open red door when they may become root without a password |
+| Crashes and programs ended for lack of memory | A burnt-out house each, with smoke |
+| Registry of starts, journal, units without processes, other accounts, groups of users | Only in the info panel |
 
 ## 3. Information only (Detail): the inspector
 

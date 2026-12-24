@@ -418,11 +418,19 @@ export class City {
       return building === null || isGround(place)
         ? {
             // In front of what stands on it.
-            at: new THREE.Vector3(x + width / 2, base, z + depth),
+            at:
+              label === undefined
+                ? new THREE.Vector3(x + width / 2, base, z + depth)
+                : new THREE.Vector3(label.x, label.y, label.z),
             // The names of the landmarks come first.
             width: section === null ? width * 3 : width,
             name: () =>
-              building === null ? (section?.name ?? quarter.name) : displayName(building.name, 40),
+              building === null && section === null
+                ? quarter.name
+                : displayName(
+                    building?.label ?? building?.name ?? section?.label ?? section?.name ?? '',
+                    40,
+                  ),
           }
         : {
             at:
@@ -430,7 +438,7 @@ export class City {
                 ? new THREE.Vector3(x + width / 2, base + height, z + depth / 2)
                 : new THREE.Vector3(label.x, label.y, label.z),
             width: width * 2, // a building is narrower than its name
-            name: () => displayName(building.name, 40),
+            name: () => displayName(building.label ?? building.name, 40),
           };
     });
   }

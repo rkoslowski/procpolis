@@ -104,6 +104,15 @@ export function bundled(buildings: readonly Building[], most: number): readonly 
   });
 }
 
+/** A number that a text always has, for what should look or stand the same every time (FNV-1a). */
+export function numberFor(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
 type More = Pick<Place, 'also' | 'label'>;
 export type PlaceIt = (building: Building, box: Box, more?: More) => void;
 
@@ -135,7 +144,7 @@ export function planOn<M extends LandmarkModel>(
     model: M,
     building: Building | null,
     [x, y, z]: readonly [number, number, number],
-    more: Partial<Pick<Piece, 'turn' | 'lean' | 'tint' | 'lit' | 'move'>> & {
+    more: Partial<Pick<Piece, 'turn' | 'lean' | 'tint' | 'lit' | 'windows' | 'move'>> & {
       readonly size?: number;
       readonly high?: number;
       readonly wide?: number;
@@ -185,43 +194,40 @@ export function planOn<M extends LandmarkModel>(
     places.push({ id: name, box, quarter, section, building, isModeled: true, ...more });
   };
   /** Marks the ground of a section and returns what stands on it. */
-  const open = (name: string, x: Span, z: Span, y = 0, also: readonly Box[] = []) => {
+  const open = (
+    name: string,
+    x: Span,
+    z: Span,
+    y = 0,
+    also: readonly Box[] = [],
+    label?: readonly [x: number, y: number, z: number],
+  ) => {
     const section = quarter.sections.find((one) => one.name === name);
     const buildings = section?.buildings ?? [];
     if (section !== undefined && buildings.length > 0) {
-      add(section, null, `${id}/${name}`, boxAt(x, [y, y + 0.2], z), { also });
+      add(section, null, `${id}/${name}`, boxAt(x, [y, y + 0.2], z), {
+        also,
+        ...(label && {
+          label: {
+            x: middle + label[0] * METER,
+            y: (PLINTH + label[1]) * METER,
+            z: front + label[2] * METER,
+          },
+        }),
+      });
     }
     const place: PlaceIt = (building, box, more) => {
       add(section ?? null, building, building.id, box, more);
     };
     return { buildings, place };
   };
-  /** Plain houses for `others` and for all sections that nobody opened, so nothing gets lost. */
-  const placeRest = (
-    model: M,
-    others: readonly { readonly building: Building; readonly place: PlaceIt }[],
-    x: Span,
-    z: Span,
-  ): void => {
-    const known = new Set(places.map((place) => place.section));
-    const all = [...others];
-    for (const section of quarter.sections.filter((one) => !known.has(one))) {
-      const place: PlaceIt = (building, box) => {
-        add(section, building, building.id, box);
-      };
-      all.push(...section.buildings.map((building) => ({ building, place })));
-    }
-    const spots = cells(all.length, x, z);
-    const size = room(spots, 5);
-    const [wide] = sizes[model];
-    all.forEach(({ building, place }, i) => {
-      const [atX, atZ] = spots[i] ?? [0, 0];
-      const high = 2 + 14 * building.height;
-      place(building, around(atX, atZ, size, [0, high]));
-      put(model, building, [atX, 0, atZ], { size: size / wide, high, tint: building.shade });
-    });
-  };
-
   add(null, null, id, { ...ground, base: 0, height: PLINTH * METER });
-  return { plan, middle, front, boxAt, around, put, fill, spread, open, placeRest };
+  /** What stands for the whole quarter, so that a click on it leads there. */
+  const stands = (...also: readonly Box[]): void => {
+    const [whole] = places;
+    if (whole !== undefined) {
+      places[0] = { ...whole, also };
+    }
+  };
+  return { plan, middle, front, boxAt, around, put, fill, spread, open, stands };
 }
