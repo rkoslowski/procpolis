@@ -21,7 +21,7 @@ Larger folders have streets with lamps around them, free ground is a park, and w
 grow together to houses as in a Berlin block, up to twelve files each, every one with its own door. A million files still
 run at about 60 frames per second on an integrated graphics card.
 
-In the middle, on both banks of the Spree, stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
+The Spree winds through the city. In its middle, on both banks and inside of the Ringbahn, stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
 (graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
 stronger), the Gasometer (memory), the TV Tower (temperatures, fans), a shipyard (system images), the Tacheles (programs
 from elsewhere), the Brandenburg Gate (the network), a container terminal (containers, sandboxes, container images), the old railway works (devices), a
@@ -52,7 +52,7 @@ Every file also shows its SELinux label, its ACLs and the names of its other ext
 shows what SELinux refused, and how many records of each type came.
 
 All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md),
-[ADR 0035](docs/adr/0035-a-center-on-the-spree.md)).
+[ADR 0035](docs/adr/0035-a-center-on-the-spree.md), [ADR 0037](docs/adr/0037-a-city-on-a-river.md)).
 
 The roadmap and the place of every Linux feature are in
 [docs/scope.md](docs/scope.md).

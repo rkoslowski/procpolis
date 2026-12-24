@@ -2,7 +2,8 @@
 
 - Date: 2026-12-24
 - Status: Accepted. Replaces the treemap for files of [ADR 0008](0008-frontend-and-layout.md), and "folders grow in small steps" of
-  [ADR 0035](0035-a-center-on-the-spree.md). The quarters inside of landmarks still use the treemap
+  [ADR 0035](0035-a-center-on-the-spree.md). The quarters inside of landmarks still use the treemap.
+  The path through a square is replaced by [ADR 0037](0037-a-city-on-a-river.md)
 
 ## Context
 

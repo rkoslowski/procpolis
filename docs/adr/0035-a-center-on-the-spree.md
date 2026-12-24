@@ -3,7 +3,8 @@
 - Date: 2026-12-23
 - Status: Accepted. Replaces parts of [ADR 0033](0033-berlin-from-a-kit.md): how large the landmarks are, where they stand, and "the layout
   does not change". Amends [ADR 0029](0029-compounds.md) (what a compound looks like) and
-  [ADR 0034](0034-flatpak-and-images-as-summaries.md) (runtimes have no building, images stand at the container terminal)
+  [ADR 0034](0034-flatpak-and-images-as-summaries.md) (runtimes have no building, images stand at the container terminal).
+  The strip in the middle is replaced by [ADR 0037](0037-a-city-on-a-river.md)
 
 ## Context
 

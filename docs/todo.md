@@ -174,11 +174,13 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [ ] Try the city with its [districts and merged houses](plan-districts.md) in Firefox. No result is written down so far.
 - [ ] Less stutter, and smooth on sharp screens: what is left of steps 1 and 2 of the [performance plan](plan-performance.md). Measure
       again first, because its numbers are from before the districts.
-- [ ] A natural edge: the city ends in a random, natural outline instead of a large rectangle. An experiment first.
-- [ ] The river winds through the city, with houses and bridges along it. Today two halves of the city lie on both sides of a straight,
-      green strip.
-- [ ] Spread the landmarks: still in the inner city, but not all next to each other, with files between them.
-- [ ] The Ringbahn: a circle line of the S-Bahn around the inner city.
+- [x] A natural edge: the city ends in a random, natural outline instead of a large rectangle
+      ([ADR 0037](adr/0037-a-city-on-a-river.md)).
+- [x] The river winds through the city, with houses and bridges along it.
+- [x] Spread the landmarks: still in the inner city, but not all next to each other, with files between them.
+- [x] The Ringbahn: a circle line of the S-Bahn around the inner city.
+- [ ] Decide what the trains of the Ringbahn show. Everywhere else, motion means that something flows. They could run faster or
+      more often with the load of the system, or stay a decoration.
 - [ ] A more beautiful and much calmer page around the city. Today every panel is open at once, which is overwhelming. At first one
       sees only the city, and a small, nice way to find out what one can do in it.
 - [ ] Search: type the name of a file or program, and fly there.

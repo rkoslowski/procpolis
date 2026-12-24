@@ -28,13 +28,18 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 ### The center on the Spree
 
-All landmarks stand in the middle of the city, on both banks of the Spree ([ADR 0035](adr/0035-a-center-on-the-spree.md)). Behind it lie
-the files of the system, in front of it all others. One meter of a landmark is as long as one of a house.
+The Spree winds through the city, with a promenade, a road and bridges ([ADR 0037](adr/0037-a-city-on-a-river.md)). North of it lie the files
+of the system, south of it all others. The landmarks stand in the inner city on both banks: side by side in a small city, and with whole
+districts between them in a large one. One meter of a landmark is as long as one of a house
+([ADR 0035](adr/0035-a-center-on-the-spree.md)).
 
 | Bank | From west to east |
 | --- | --- |
 | North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
-| South | Storage (Gasometer, disks); City gates, at the end of the bridge from the TV Tower; programs (Apps, Workshop, Tacheles) |
+| South | Storage (Gasometer, disks); City gates, across the river from the TV Tower; programs (Apps, Workshop, Tacheles) |
+
+Once the landmarks are spread, the **Ringbahn** runs around them on a viaduct of brick, with red and ochre trains in both directions. They show
+nothing of the system so far, and stand still for whoever prefers less motion.
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
 and its label says so.
@@ -76,7 +81,7 @@ and its label says so.
 The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower. As part of a house, a text or a file of source code has 3 floors
 from 2 KB, 5 from 8 KB, 7 from 48 KB and 10 from 1 MB. Smaller and larger ones always stand alone.
 
-**Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
+**The edge** of the city is uneven, with bays and tongues, and the same for the same files. **Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
 cost the same in a city of any size.
 
 ### Inhabitants: the processes
