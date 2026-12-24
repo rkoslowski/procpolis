@@ -1,7 +1,7 @@
 # Performance plan: a large city that stays smooth and beautiful
 
 - Date: 2026-12-23
-- Status: In progress. Items 1, 7 and 20 are built, and item 10 waits for a decision ([ADR 0038](adr/0038-models-from-a-worker.md))
+- Status: In progress. Items 1, 7, 10 and 20 are built ([ADR 0038](adr/0038-models-from-a-worker.md))
 
 The city draws one box per file, and real buildings near the camera. This plan lists what can make that faster, what each item
 gains, and what it does to the look. It belongs to step 13 of the [building plan](plan-new-center.md), "measure and clean up".
@@ -67,7 +67,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 
 ### D. Stutter
 
-10. **Build models in the background** (ready, see [ADR 0038](adr/0038-models-from-a-worker.md)). Until now, each is built when it is first seen (`batch()` in `scene/models.ts`).
+10. **Build models in the background** (built, see [ADR 0038](adr/0038-models-from-a-worker.md)). Until now, each is built when it is first seen (`batch()` in `scene/models.ts`).
     - Gain: the largest take 25 to 40 ms each. Several at once cause the frames of 150 ms.
 11. **Prepare the shaders at the start** (`compileAsync` in Three.js). Its share of the stutter isn't measured.
 12. **Find nearby models faster.** From high up the search takes 12 ms with 300,000 files and 24 ms with a million, though almost no

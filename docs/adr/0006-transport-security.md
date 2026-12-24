@@ -1,7 +1,7 @@
 # 6. Transport security for the localhost WebSocket
 
 - Date: 2026-12-15
-- Status: Accepted
+- Status: Accepted. [ADR 0038](0038-models-from-a-worker.md) allows one Trusted Types policy, for the worker that builds the houses
 
 ## Context
 

@@ -64,6 +64,8 @@ TEST_CASE("content_security_policy pins the WebSocket to our port") {
     CHECK(csp.contains("object-src 'none'"));
     CHECK(csp.contains("frame-ancestors 'none'"));
     CHECK(csp.contains("require-trusted-types-for 'script'"));
+    // Exactly one policy, which can be created once: no wildcard, no duplicates, no default.
+    CHECK(csp.ends_with("; trusted-types procpolis-worker"));
 }
 
 TEST_CASE("content_type_for") {

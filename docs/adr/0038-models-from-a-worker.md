@@ -1,8 +1,7 @@
 # 38. Models are built in a worker
 
 - Date: 2026-12-24
-- Status: Proposed. The page is ready for it. The server still forbids it, because that needs a change of the security policy of
-  [ADR 0006](0006-transport-security.md)
+- Status: Accepted. Amends the Content Security Policy of [ADR 0006](0006-transport-security.md)
 
 ## Context
 
@@ -16,7 +15,7 @@ can't be interrupted.
 sends the number and gets plain arrays back, which change hands without being copied. Until then the file stays a box, as before. At most
 eight models are on order, because the camera moves on.
 
-**The policy of the server allows this one worker.** It says `trusted-types 'none'` today, which also forbids starting a worker. It would become
+**The policy of the server allows this one worker.** It said `trusted-types 'none'`, which also forbids starting a worker. Now it says
 `trusted-types procpolis-worker`: the page may create one policy with that name, once. Ours can only give the address of our
 own worker. It can't make HTML or scripts from text, so `innerHTML` and the like still throw. `default-src 'self'` still allows only
 files from our own server.
