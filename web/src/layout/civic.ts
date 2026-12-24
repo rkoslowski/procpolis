@@ -45,6 +45,7 @@ import type { Registered } from './registry';
 import { townHall } from './town-hall';
 import type { Mount } from '../store/mounts';
 import { softwareQuarter } from './software';
+import { BLOCK } from '../store/storage';
 import { storage } from './storage';
 import { workshop } from './workshop';
 import { trafficOf } from './ringbahn';
@@ -165,6 +166,7 @@ function solarFields(desk: Desk, processes: ProcessStore): Building[] {
         .filter((part) => part !== '')
         .join(' '),
       facts: desk.take(GPUS, card),
+      links: device === null ? [] : [`${PCI}/${device}`],
       people: device === null ? [] : users,
     });
   });
@@ -539,6 +541,7 @@ function gasometer(desk: Desk): Quarter {
         ? 'Swap that isn’t on a disk: what programs haven’t used for a while is compressed and stays in memory.'
         : 'What programs haven’t used for a while is moved here, to make room in memory.',
       facts: desk.take('swap', item),
+      links: [`${BLOCK}/${item.replace('/dev/', '')}`],
     });
   });
   const PUMPS: readonly (readonly [string, string, readonly string[], string])[] = [

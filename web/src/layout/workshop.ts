@@ -1,4 +1,4 @@
-import { describePci, describeUsb, deviceName, PCI, USB } from '../store/devices';
+import { describePci, describeUsb, deviceName, moduleLinks, PCI, USB } from '../store/devices';
 import { WATCHERS, watcherHolders } from '../store/held';
 import type { ProcessStore } from '../store/processes';
 import { cameAndWent, vanished } from './hotplug';
@@ -25,6 +25,7 @@ function pciDevices(desk: Desk): Building[] {
         .join(', '),
       about: describePci(store, address),
       facts: [...desk.take(PCI, address), ...cameAndWent(desk, PCI, address)],
+      links: moduleLinks(store, PCI, address),
     });
   });
 }
@@ -47,6 +48,7 @@ function usbDevices(desk: Desk): Building[] {
         .join(', '),
       about: describeUsb(store, item),
       facts: [...desk.take(USB, item), ...cameAndWent(desk, USB, item)],
+      links: moduleLinks(store, USB, item),
     });
   });
 }

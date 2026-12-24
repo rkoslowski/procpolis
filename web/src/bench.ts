@@ -397,7 +397,7 @@ function madeUpKernel(calm: boolean): FactStore {
       ...items(22, 'card ', (i) => ({
         kind: 'Controller',
         behind: `bridge ${String(i % 5)}`,
-        ...(i % 6 === 5 ? {} : { driver: 'driver' }),
+        ...(i % 6 === 5 ? {} : { driver: 'driver', module: `module${String(i)}` }),
       })),
     }),
     facts('usb devices', {

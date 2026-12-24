@@ -75,3 +75,32 @@ it('leads from the index to a quarter, to a building, and back', () => {
   const modules = neighbors(plan, at(inside[2]?.id));
   expect(modules.map(({ name }) => name)).toEqual(['Reichstag', 'evil⟨U+202E⟩name']);
 });
+
+it('leads from a device to its driver, and back', () => {
+  const store = new FactStore();
+  store.apply([
+    facts('modules', { amdgpu: { size: 4096 }, usbhid: { size: 4096 }, xhci: { size: 4096 } }),
+    facts('pci devices', {
+      '0000:01:00.0': { model: 'Radeon', driver: 'amdgpu', module: 'amdgpu' },
+      '0000:02:00.0': { model: 'Fast disk', driver: 'nvme', module: 'nvme' }, // built into the kernel
+    }),
+    facts('usb devices', { '1-2': { model: 'Keyboard', module: 'usbhid, xhci' } }),
+    facts('gpus', { card1: { driver: 'amdgpu', device: '0000:01:00.0' } }),
+    facts('block devices', { nvme0n1: { kind: 'disk', size: 1e12, behind: '0000:02:00.0' } }),
+  ]);
+  const plan = placeQuarters(planQuarters(store));
+  const from = (id: string): string[] => {
+    const place = plan.places.find((p) => p.id === id);
+    return place === undefined ? ['no such place'] : neighbors(plan, place).map((item) => String(item.id));
+  };
+  const [radeon, disk] = ['pci devices/0000:01:00.0', 'pci devices/0000:02:00.0'];
+  expect(from(radeon)).toEqual(expect.arrayContaining(['modules/amdgpu', 'gpus/card1']));
+  expect(from('modules/amdgpu')).toContain(radeon);
+  expect(from('gpus/card1')).toContain(radeon);
+  expect(from('usb devices/1-2')).toEqual(
+    expect.arrayContaining(['modules/usbhid', 'modules/xhci']),
+  );
+  expect(from('block devices/nvme0n1')).toContain(disk);
+  expect(from(disk)).toContain('block devices/nvme0n1');
+  expect(from(disk).filter((id) => id.startsWith('modules/'))).toEqual([]);
+});
