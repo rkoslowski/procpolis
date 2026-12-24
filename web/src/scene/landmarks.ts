@@ -77,6 +77,23 @@ export class Landmarks {
       .reduce((top, { box }) => Math.max(top, box.base + box.height), 0);
   }
 
+  /** The top of the tallest model of a quarter, or null for anything else. */
+  peak(id: string): THREE.Vector3 | null {
+    const place = this.byId.get(id);
+    if (place?.section !== null) {
+      return null;
+    }
+    const top = ({ base, height }: Box): number => base + height;
+    const [first, ...others] = this.plan.pieces
+      .filter(({ quarter }) => quarter === place.quarter.name)
+      .map(({ box }) => box);
+    if (first === undefined) {
+      return null;
+    }
+    const box = others.reduce((best, one) => (top(one) > top(best) ? one : best), first);
+    return new THREE.Vector3(box.x + box.width / 2, top(box), box.z + box.depth / 2);
+  }
+
   pick(ray: Ray): { id: string; distance: number } | null {
     const hit = pickPlace(this.plan, ray);
     return hit === null ? null : { id: hit.place.id, distance: hit.distance };

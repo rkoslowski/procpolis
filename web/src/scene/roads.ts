@@ -27,12 +27,66 @@ const SILENT = -1;
 export const lightsPerSecond = (bytes: number): number =>
   bytes <= 0 ? 0 : 0.25 + 0.35 * Math.log10(1 + bytes / 100);
 
-const VERTEX = /* glsl */ `
+/** A flat band in the air from `start` to `goal`, whose fourth number is how high it rises. */
+export const BAND = /* glsl */ `
 uniform vec3 start;
 uniform float pixel;
 attribute float along;
 attribute float side;
 attribute vec4 goal;
+// Up from the start, across, and down: nothing on the way is as high.
+vec3 at(float t) {
+  float q = 2.0 * t - 1.0;
+  vec3 p = mix(start, goal.xyz, t * t * (3.0 - 2.0 * t));
+  p.y += goal.w * (1.0 - q * q * q * q);
+  return p;
+}
+// It always faces the camera, with the same width in pixels from everywhere.
+vec4 band(float wide) {
+  vec3 here = at(along);
+  vec3 ahead = at(min(1.0, along + 0.01)) - at(max(0.0, along - 0.01));
+  vec3 toEye = cameraPosition - here;
+  vec3 across = cross(ahead, toEye);
+  here += normalize(across + vec3(1e-6)) * side * wide * 0.5 * pixel * length(toEye);
+  return projectionMatrix * viewMatrix * vec4(here, 1.0);
+}
+`;
+
+/** The band as triangles, which the shader bends. */
+export function bandGeometry(): THREE.InstancedBufferGeometry {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const along: number[] = [];
+  const side: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= SEGMENTS; i++) {
+    along.push(i / SEGMENTS, i / SEGMENTS);
+    side.push(-1, 1);
+    if (i > 0) {
+      const k = 2 * i;
+      index.push(k - 2, k - 1, k, k, k - 1, k + 1);
+    }
+  }
+  geometry.setIndex(index);
+  // Three.js wants positions, though the shader makes its own.
+  geometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array(along.length * 3), 3),
+  );
+  geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
+  geometry.setAttribute('side', new THREE.Float32BufferAttribute(side, 1));
+  geometry.instanceCount = 0;
+  return geometry;
+}
+
+/** The size of a pixel at distance 1. */
+export const pixelOf = (camera: THREE.PerspectiveCamera, height: number): number =>
+  (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / Math.max(1, height);
+
+/** How high something flies that goes this far. */
+export const riseOver = (far: number): number => LEAST_RISE + RISE * far;
+
+const VERTEX = /* glsl */ `
+${BAND}
 attribute vec3 tint;
 attribute vec2 lights;
 attribute vec2 wide;
@@ -41,26 +95,13 @@ varying float vSide;
 varying vec3 vTint;
 varying vec2 vLights;
 flat varying float vStrong;
-// Up from the start, across, and down: nothing on the way is as high.
-vec3 at(float t) {
-  float q = 2.0 * t - 1.0;
-  vec3 p = mix(start, goal.xyz, t * t * (3.0 - 2.0 * t));
-  p.y += goal.w * (1.0 - q * q * q * q);
-  return p;
-}
 void main() {
   vAlong = along;
   vSide = side;
   vTint = tint;
   vLights = lights;
   vStrong = wide.y;
-  vec3 here = at(along);
-  vec3 ahead = at(min(1.0, along + 0.01)) - at(max(0.0, along - 0.01));
-  vec3 toEye = cameraPosition - here;
-  // A flat band that always faces the camera, with the same width on screen from everywhere.
-  vec3 across = cross(ahead, toEye);
-  here += normalize(across + vec3(1e-6)) * side * wide.x * 0.5 * pixel * length(toEye);
-  gl_Position = projectionMatrix * viewMatrix * vec4(here, 1.0);
+  gl_Position = band(wide.x);
 }
 `;
 
@@ -102,7 +143,7 @@ export class Roads {
   readonly group = new THREE.Group();
   private readonly start = new THREE.Vector3();
   private readonly pixel = { value: 0.001 };
-  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly geometry = bandGeometry();
   private readonly goal = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4);
   private readonly tint = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
   private readonly lights = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 2), 2);
@@ -114,30 +155,10 @@ export class Roads {
   private before = 0;
 
   constructor() {
-    const along: number[] = [];
-    const side: number[] = [];
-    const index: number[] = [];
-    for (let i = 0; i <= SEGMENTS; i++) {
-      along.push(i / SEGMENTS, i / SEGMENTS);
-      side.push(-1, 1);
-      if (i > 0) {
-        const k = 2 * i;
-        index.push(k - 2, k - 1, k, k, k - 1, k + 1);
-      }
-    }
-    this.geometry.setIndex(index);
-    // Three.js wants positions, though the shader makes its own.
-    this.geometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(new Float32Array(along.length * 3), 3),
-    );
-    this.geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
-    this.geometry.setAttribute('side', new THREE.Float32BufferAttribute(side, 1));
     this.geometry.setAttribute('goal', this.goal);
     this.geometry.setAttribute('tint', this.tint);
     this.geometry.setAttribute('lights', this.lights);
     this.geometry.setAttribute('wide', this.wide);
-    this.geometry.instanceCount = 0;
     this.mesh = new THREE.Mesh(
       this.geometry,
       new THREE.ShaderMaterial({
@@ -167,7 +188,7 @@ export class Roads {
       const x = box.x + box.width / 2;
       const z = box.z + box.depth / 2;
       const far = Math.hypot(x - from.x - from.width / 2, z - from.z - from.depth / 2);
-      this.goal.setXYZW(i, x, box.base + box.height, z, LEAST_RISE + RISE * far + from.height);
+      this.goal.setXYZW(i, x, box.base + box.height, z, riseOver(far) + from.height);
       color.setHex(ROAD_COLORS[kind]).toArray(this.tint.array, i * 3);
       const isSilent = kind === 'network' && sent + received <= 0;
       this.wide.setXY(i, isSilent ? WIDTHS.program : WIDTHS[kind], isSilent ? FAINT : 1);
@@ -203,8 +224,7 @@ export class Roads {
     if (start !== null) {
       this.start.copy(start);
     }
-    this.pixel.value =
-      (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / Math.max(1, height);
+    this.pixel.value = pixelOf(camera, height);
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.drawn.forEach(({ key, out, back }, i) => {
       const phase = this.phases.get(key);

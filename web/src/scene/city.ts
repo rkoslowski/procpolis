@@ -16,6 +16,7 @@ import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
 import { Boxes } from './boxes';
+import { CALL_SECONDS, Launches } from './calls';
 import { Daylight } from './daylight';
 import { Fence } from './fence';
 import { Glows, type Glow, type Light } from './glows';
@@ -76,6 +77,8 @@ const OPENING = { ms: 3500, from: 2.6 } as const;
 const HOME = { target: [0, 0, -20], position: [0, 210, 430] } as const;
 /** The place that the Ringbahn stands for: the load of the system. */
 const LOAD = 'load/';
+/** The landmark of the kernel. */
+const KERNEL = 'quarter/Reichstag';
 /** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
 const SKYLINE = 200;
 /** How far the river reaches, compared with the city: it ends in the haze. */
@@ -147,6 +150,7 @@ export class City {
   private readonly glows = new Glows(this.openBox);
   private readonly ring = new Ring();
   private readonly roads = new Roads();
+  private readonly launches = new Launches();
   private readonly roadStart = new THREE.Vector3();
   private readonly parks = new Parks();
   private readonly lamps = new Lamps();
@@ -257,6 +261,7 @@ export class City {
       this.glows.group,
       this.ring.mesh,
       this.roads.group,
+      this.launches.group,
     );
     this.fitCamera(); // facts can arrive before the first file
 
@@ -304,6 +309,7 @@ export class City {
     this.store = store;
     this.scene.add(drawn.boxes.group, drawn.sheets.group);
     this.glows.clear();
+    this.launches.clear();
     this.rising.clear();
     this.gone.clear();
     for (const row of this.models.rows) {
@@ -758,10 +764,22 @@ export class City {
           String(row),
           { ...box, height: box.height * this.models.eaves(row) },
           glow,
-          this.rising.has(row) ? RISE_SECONDS : 0,
+          glow === 'started' && this.launch(row, box)
+            ? CALL_SECONDS
+            : this.rising.has(row)
+              ? RISE_SECONDS
+              : 0,
         );
       }
     }
+  }
+
+  /** Sends a light from the kernel to a program that starts. Returns whether there is one. */
+  private launch(row: number, box: Box): boolean {
+    const dome = this.landmarks.peak(KERNEL);
+    return (
+      dome !== null && !isStill() && this.launches.send(row, dome, box, performance.now() / 1000)
+    );
   }
 
   private writeBox(row: number, { layout, boxes }: Drawn): void {
@@ -928,6 +946,7 @@ export class City {
       this.showGround(now);
       this.chooseModels(now);
       this.roads.animate(now, this.startOfRoads(), this.camera, this.canvas.clientHeight);
+      this.launches.animate(now, this.camera, this.canvas.clientHeight);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
