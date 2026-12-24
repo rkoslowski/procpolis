@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
-import type { CityLayout } from '../layout/treemap';
+import type { CityLayout } from '../layout/districts';
 import { GROUND } from '../store/fs-store';
 
 const MAX_LABELS = 60;
 /** Something gets a name once it is about this wide on screen, in pixels. */
 const MIN_WIDTH = 90;
 const LINE_HEIGHT = 18;
+/** The name of a folder floats over the roofs in its middle. */
+const ABOVE = 9;
 /** Rough width of one character of the label font, in pixels. Only used to avoid overlaps. */
 const CHARACTER_WIDTH = 7;
 
@@ -82,8 +84,8 @@ export class Labels {
         const above = (camera.position.y - base) / camera.position.distanceTo(this.point);
         const size = sizeAt(this.point, Math.max(w, d)) * Math.min(1, 2.5 * above);
         if (size >= MIN_WIDTH) {
-          // In the middle of its far edge.
-          const at = new THREE.Vector3(x + w / 2, base, z);
+          const heart = layout.heart(row);
+          const at = new THREE.Vector3(heart.x, base + ABOVE, heart.z);
           candidates.push({ at, name: () => nameOf(row), size });
           open.push(row);
         }

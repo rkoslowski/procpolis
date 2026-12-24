@@ -1,4 +1,4 @@
-import type { CityLayout } from '../layout/treemap';
+import type { CityLayout } from '../layout/districts';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsAttrs } from '../protocol/generated/procpolis/proto/fs-attrs.js';
 import { displayName } from '../sanitize/name';

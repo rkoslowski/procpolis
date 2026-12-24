@@ -10,7 +10,7 @@ import { LANDMARKS as GASOMETER } from './gasometer';
 import { HOUSES } from './house';
 import { KIOSKS } from './kiosk';
 import { COHOUSING, OFFICES, SLABS } from './modern';
-import { PARKS } from './park';
+import { AVENUES, PARKS } from './park';
 import type { LandmarkBuild, Model } from './parts';
 import { LANDMARKS as WESTHAFEN } from './westhafen';
 import { LANDMARKS as TACHELES } from './tacheles';
@@ -36,6 +36,7 @@ const MODELS: Partial<Record<Building, readonly Model[]>> = {
   [Building.Special]: KIOSKS,
   [Building.Unknown]: SLABS,
   [Building.Park]: PARKS,
+  [Building.Avenue]: AVENUES,
 };
 
 const LANDMARKS: Readonly<Record<LandmarkModel, LandmarkBuild>> = {

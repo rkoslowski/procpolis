@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-import type { Box, CityLayout } from '../layout/treemap';
+import type { CityLayout } from '../layout/districts';
+import type { Box } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
 
 /** Boxes per tile. Fewer make more draw calls, more send more of what is outside the picture to the graphics card. */
@@ -15,7 +16,7 @@ interface Tile {
 }
 
 /**
- * The simple box that every file and folder has. They are sorted into tiles of neighbors, one InstancedMesh each, and
+ * The simple box that every file has. They are sorted into tiles of neighbors, one InstancedMesh each, and
  * the renderer skips the tiles outside the picture. One mesh for all needs a single draw call, but with a million files
  * the graphics card then works on every box in every frame (ADR 0033).
  */
@@ -46,8 +47,11 @@ export class Boxes {
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
       for (const row of layout.children(dir)) {
-        this.placeOf(row);
-        open.push(row); // a file has no children
+        if (layout.height[row] === 0) {
+          open.push(row); // a folder is part of the ground
+        } else {
+          this.placeOf(row);
+        }
       }
     }
   }

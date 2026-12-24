@@ -2,10 +2,15 @@ import { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { Building, STAGES } from '../../layout/buildings';
+import { AVENUES, TREE_GROUPS } from '../../layout/ground';
 import { MODELS, type LandmarkModel } from '../../layout/civic-layout';
 import { build, buildLandmark, hasModel } from './index';
 
 const kinds = Object.values(Building).filter(hasModel);
+
+const TREES: readonly Building[] = [Building.Park, Building.Avenue];
+const groupsOf = (kind: Building): number =>
+  kind === Building.Park ? TREE_GROUPS : kind === Building.Avenue ? AVENUES : STAGES;
 
 describe('the kit', () => {
   it('has models for everything but folders', () => {
@@ -14,7 +19,7 @@ describe('the kit', () => {
   });
 
   it.each(kinds)('fits every stage of building %i into its box', (kind) => {
-    for (let stage = 0; stage < STAGES; stage++) {
+    for (let stage = 0; stage < groupsOf(kind); stage++) {
       for (const detailed of [false, true]) {
         const { geometry } = build(kind, stage, detailed);
         geometry.computeBoundingBox();
@@ -27,13 +32,13 @@ describe('the kit', () => {
           expect(high).toBeLessThan(1.08);
         }
         // And it is as high as the file is big, or the skyline would lie.
-        expect(bounds.max.y).toBeGreaterThan(0.93);
+        expect(bounds.max.y).toBeGreaterThan(TREES.includes(kind) ? 0.7 : 0.93);
       }
     }
   });
 
   it.each(kinds)('keeps the simple level of building %i cheap', (kind) => {
-    for (let stage = 0; stage < STAGES; stage++) {
+    for (let stage = 0; stage < groupsOf(kind); stage++) {
       const simple = build(kind, stage, false).triangles;
       const detailed = build(kind, stage, true).triangles;
       expect(simple).toBeLessThan(Math.max(200, detailed / 3)); // a kiosk has little to leave out

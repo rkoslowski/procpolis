@@ -79,9 +79,8 @@ export class Half {
   district = new Int32Array(0);
   /** Plots between the left edge of the first square and the middle of the city. */
   private left = 0;
-  /** Steps that have changed since the last call of takeDirty(). */
-  private dirtyFrom = Infinity;
-  private dirtyTo = 0;
+  /** The pieces of the path that have changed since the last call of takeDirty(). */
+  private dirty: { from: number; to: number }[] = [];
 
   constructor(readonly isNorth: boolean) {}
 
@@ -153,16 +152,19 @@ export class Half {
   }
 
   touch(from: number, to: number): void {
-    this.dirtyFrom = Math.min(this.dirtyFrom, from);
-    this.dirtyTo = Math.max(this.dirtyTo, to);
+    const last = this.dirty.at(-1);
+    if (last !== undefined && from >= last.from && from <= last.to) {
+      last.to = Math.max(last.to, to);
+    } else {
+      this.dirty.push({ from, to });
+    }
   }
 
-  /** The range of steps that have changed since the last call, or null. */
-  takeDirty(): readonly [from: number, to: number] | null {
-    const range = [this.dirtyFrom, this.dirtyTo] as const;
-    this.dirtyFrom = Infinity;
-    this.dirtyTo = 0;
-    return range[0] < range[1] ? range : null;
+  /** The pieces of the path that have changed since the last call. They can overlap. */
+  takeDirty(): readonly { readonly from: number; readonly to: number }[] {
+    const { dirty } = this;
+    this.dirty = [];
+    return dirty.map(({ from, to }) => ({ from, to: Math.min(to, this.use.length) }));
   }
 
   private reserve(capacity: number): void {
@@ -610,7 +612,7 @@ export class CityLayout {
   }
 
   /** The smallest folder that contains both. */
-  private common(a: number, b: number): number {
+  common(a: number, b: number): number {
     while (a !== b) {
       if ((this.level[a] ?? 0) >= (this.level[b] ?? 0)) {
         a = this.parentRows[a] ?? GROUND;

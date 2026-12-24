@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import type { CityLayout } from '../layout/treemap';
+import type { CityLayout } from '../layout/districts';
 import type { Light } from './glows';
 import { DAY, lamplight, litShare } from './kit/material';
 

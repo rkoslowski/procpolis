@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
 import { Building, STAGES, stageOf } from '../layout/buildings';
-import { parkOn, treesOn } from '../layout/parks';
-import type { Box, CityLayout, Vacant } from '../layout/treemap';
+import { CELL, FLOOR, type CityLayout } from '../layout/districts';
+import { plotsAround, treesOn } from '../layout/ground';
+import type { Box } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
 import { build, hasModel, type Built } from './kit';
 import { houseMaterial } from './kit/material';
@@ -20,7 +21,7 @@ const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
 
 interface Candidate extends Box {
-  /** The file, or null for a park. */
+  /** The file, or null for trees. */
   readonly row: number | null;
   readonly distance: number;
   /** Which model: building, then stage. */
@@ -209,10 +210,6 @@ export class Models {
         }
         if (isFolder) {
           open.push(row);
-          const vacant = layout.vacant.get(row);
-          if (vacant !== undefined) {
-            this.nearParks(vacant, camera, focal, found);
-          }
         } else {
           const height = layout.height[row] ?? 0;
           const model = building * STAGES + stageOf(height);
@@ -220,38 +217,39 @@ export class Models {
         }
       }
     }
+    this.nearTrees(layout, camera, focal, found);
     return found.sort((a, b) => a.distance - b.distance);
   }
 
-  /** The free cells of a folder, as far as their trees can be seen. */
-  private nearParks(
-    vacant: Vacant,
+  /** The plots with trees, as far as they can be seen. */
+  private nearTrees(
+    layout: CityLayout,
     camera: THREE.PerspectiveCamera,
     focal: number,
     found: Candidate[],
   ): void {
-    const { x, z, base, cellWidth, cellDepth, columns, from, to } = vacant;
-    const park = parkOn(vacant);
-    const height = Math.min(cellWidth, cellDepth) * PARK_HEIGHT;
-    for (let cell = from; cell < to; cell++) {
-      const box = {
-        x: x + (cell % columns) * cellWidth,
-        z: z + Math.floor(cell / columns) * cellDepth,
-        base,
-        width: cellWidth,
-        depth: cellDepth,
-        height,
-      };
-      this.box.min.set(box.x, base, box.z);
-      this.box.max.set(box.x + cellWidth, base + height, box.z + cellDepth);
-      const distance = this.box.distanceToPoint(camera.position);
-      const size = (height * focal) / Math.max(distance, 0.1);
-      if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
-        const group = treesOn(vacant, park, cell);
-        if (group !== null) {
-          found.push({ row: null, ...box, distance, size, model: Building.Park * STAGES + group });
+    const height = CELL * PARK_HEIGHT;
+    const { x: atX, y: atY, z: atZ } = camera.position;
+    const far = (height * focal) / SIMPLE_FROM;
+    const reach = Math.sqrt(Math.max(0, far ** 2 - Math.max(0, atY - height) ** 2));
+    for (const half of reach === 0 ? [] : [layout.north, layout.south]) {
+      plotsAround(half, atX, atZ, reach, (step, x, z) => {
+        const trees = treesOn(half, step);
+        if (trees === null) {
+          return;
         }
-      }
+        this.box.min.set(x, FLOOR, z);
+        this.box.max.set(x + CELL, FLOOR + height, z + CELL);
+        const distance = this.box.distanceToPoint(camera.position);
+        const size = (height * focal) / Math.max(distance, 0.1);
+        if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
+          const kind = trees.isAvenue ? Building.Avenue : Building.Park;
+          found.push({
+            ...{ row: null, x, z, base: FLOOR, width: CELL, depth: CELL, height },
+            ...{ distance, size, model: kind * STAGES + trees.group },
+          });
+        }
+      });
     }
   }
 

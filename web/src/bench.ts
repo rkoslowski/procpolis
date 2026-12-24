@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ContentKind } from './protocol/generated/procpolis/proto/content-kind.js';
 import { FactUnit } from './protocol/generated/procpolis/proto/fact-unit.js';
 import { Building, buildingOf, stageOf } from './layout/buildings';
-import { CityLayout } from './layout/treemap';
+import { CityLayout, Use } from './layout/districts';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
 import { METER } from './layout/landmark';
@@ -795,30 +795,31 @@ if (landmark !== undefined) {
   }
 } else if (view === 'kinds') {
   const s = layout.side;
-  const z = layout.halves.own.z + layout.halves.own.depth / 2;
+  const z = layout.south.ground.z + layout.south.ground.depth / 2;
   city.lookFrom(
     new THREE.Vector3(0, s * 0.42, z + s * 0.78),
     new THREE.Vector3(0, 0, z - s * 0.06),
   );
 } else if (view === 'park') {
   // The folder with the most free ground.
-  const [largest] = [...layout.vacant.values()].sort(
-    (a, b) =>
-      (b.to - b.from) * b.cellWidth * b.cellDepth - (a.to - a.from) * a.cellWidth * a.cellDepth,
-  );
-  if (largest !== undefined) {
-    const { x, z, cellWidth, cellDepth, columns, from, to } = largest;
-    const middle = new THREE.Vector3(
-      x + (columns / 2) * cellWidth,
-      0,
-      z + ((from + to) / 2 / columns) * cellDepth,
-    );
-    const up = Math.max(40, columns * cellWidth * 0.16);
-    city.lookFrom(new THREE.Vector3(middle.x, up, middle.z + up * 1.3), middle);
+  const { south } = layout;
+  const free = new Map<number, number[]>();
+  for (let step = 0; step < south.used; step++) {
+    if (south.use[step] === Use.Park) {
+      const folder = south.folder[step] ?? GROUND;
+      free.set(folder, [...(free.get(folder) ?? []).slice(-400), step]);
+    }
+  }
+  const [largest] = [...free.values()].sort((a, b) => b.length - a.length);
+  const step = largest?.[Math.floor(largest.length / 2)];
+  if (step !== undefined) {
+    const x = south.xOf(south.path.columnOf(step));
+    const z = south.zOf(south.path.lineOf(step));
+    city.lookFrom(new THREE.Vector3(x, 60, z + 90), new THREE.Vector3(x, 0, z));
   }
 } else if (view === 'edge') {
   // From a corner of the city to the land around it.
-  const { own } = layout.halves;
+  const own = layout.south.ground;
   const x = own.x + own.width;
   const z = own.z + own.depth;
   city.lookFrom(new THREE.Vector3(x - 260, 150, z - 200), new THREE.Vector3(x + 40, 0, z + 60));
@@ -877,6 +878,9 @@ if (landmark !== undefined) {
   const z = (layout.z[best] ?? 0) + (layout.depth[best] ?? 0) / 2;
   const base = layout.base[best] ?? 0;
   city.lookFrom(new THREE.Vector3(x - 70, base + 85, z + 150), new THREE.Vector3(x, base, z));
+  if (query.has('select')) {
+    city.select(best);
+  }
 }
 
 let frames = 0;
