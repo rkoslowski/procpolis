@@ -225,6 +225,9 @@ struct FirewallZone {
     bool masquerade = false;
     /// The zone of every interface that is in no other zone.
     bool is_default = false;
+    /// firewalld didn't tell its rules: the server editions of Fedora show them only to an
+    /// administrator (polkit), the desktops to everyone.
+    bool is_hidden = false;
 };
 
 /// A service of firewalld, such as ssh, as the ports it stands for.
@@ -239,7 +242,8 @@ struct Firewall {
 };
 
 /// The facts about each zone, with its name as the item. "lets in" has the ports of its services
-/// and its own ports, as "22/tcp, 1025-65535/udp".
+/// and its own ports, as "22/tcp, 1025-65535/udp". "rules" is "hidden" if firewalld keeps them to
+/// itself.
 void firewall_facts(const Firewall& firewall, FactList& facts);
 
 /// A device with a firmware that fwupd knows, and the version that waits for it.

@@ -293,6 +293,11 @@ TEST_CASE("Block devices: disk, partition, encryption and btrfs, each on the one
                                               "nvme/nvme0/nvme0n1/nvme0n1p2");
     system.write("run/udev/data/b253:0", "E:ID_FS_TYPE=btrfs\n");
     system.write("sys/devices/virtual/block/loop0/size", "0\n");
+    // A CD drive without a disc: the kernel makes up a size, only udev knows.
+    system.write("sys/devices/virtual/block/sr0/size", "2097151\n");
+    system.write("sys/devices/virtual/block/sr0/dev", "11:0\n");
+    system.write("run/udev/data/b11:0", "E:ID_CDROM=1\nE:ID_CDROM_DVD=1\n");
+    system.link("sys/class/block/sr0", "../../devices/virtual/block/sr0");
     system.write("proc/1/mountinfo",
                  "60 1 0:36 /root / rw - btrfs /dev/mapper/luks-0123 rw,subvol=/root\n"
                  "61 60 0:36 /home /home rw - btrfs /dev/mapper/luks-0123 rw,subvol=/home\n");
@@ -315,11 +320,16 @@ TEST_CASE("Block devices: disk, partition, encryption and btrfs, each on the one
 TEST_CASE("Disk traffic is read for whole devices that were used") {
     const FakeSystem system;
     const std::string disk = "sys/devices/pci0000:00/nvme/nvme0/nvme0n1";
+    system.write(disk + "/size", "2000\n");
     system.write(disk + "/stat", "5 0 100 1 5 0 200 1 0 1 1\n");
     system.write(disk + "/nvme0n1p1/stat", "5 0 100 1 5 0 200 1 0 1 1\n");
     system.link("sys/block/nvme0n1", "../devices/pci0000:00/nvme/nvme0/nvme0n1");
     system.write("sys/devices/virtual/block/loop0/stat", "0 0 0 0 0 0 0 0 0 0 0\n");
     system.link("sys/block/loop0", "../devices/virtual/block/loop0");
+    // It was used and let go: the kernel still knows its traffic, but there is nothing behind it.
+    system.write("sys/devices/virtual/block/loop1/size", "0\n");
+    system.write("sys/devices/virtual/block/loop1/stat", "11 0 28 1 0 0 0 0 0 1 1\n");
+    system.link("sys/block/loop1", "../devices/virtual/block/loop1");
     CHECK(system.read("disk traffic") == Lines{"nvme0n1|read|51200", "nvme0n1|written|102400"});
 }
 

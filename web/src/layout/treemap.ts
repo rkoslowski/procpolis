@@ -5,7 +5,7 @@ import { METER } from './landmark';
 
 // The city plan (ADR 0008): an ordered treemap. A directory is a rectangle that contains the
 // rectangles of its subdirectories and a grid with its files. Children keep their name order and
-// weights are rounded up to powers of two, so a single new file doesn't rearrange the city. Two of them
+// weights are rounded up in steps, so a single new file rarely rearranges the city. Two of them
 // make the whole city: the folders of the system behind the center, all others in front (ADR 0035).
 // Pure TypeScript, no DOM and no Three.js, so it can move into a Web Worker.
 
@@ -18,6 +18,11 @@ const WIDEST = 1.5;
 /** Thickness of a directory's slab. Subdirectories stand on it, so depth shows as height. */
 const SLAB = 0.5;
 
+/** How wide the streets between large blocks are: two lanes. The paving at the edge of each folder is their sidewalk. */
+export const STREET = 5;
+/** A block has to be this wide and deep for a street next to it. */
+const BLOCK = 60;
+
 /** No parent: a row that isn't in the city, and the ground itself. */
 const NONE = -1;
 const NO_ROWS: readonly number[] = [];
@@ -27,8 +32,13 @@ export function buildingHeight(size: number): number {
   return 1 + 2 * Math.log2(1 + Math.max(0, size) / 1024);
 }
 
-function roundUpToPowerOfTwo(n: number): number {
-  return 2 ** Math.ceil(Math.log2(Math.max(1, n)));
+/**
+ * How many things there is room for: in steps of an eighth to a quarter, so that one more rarely moves the others,
+ * and at most a fifth stays free. Steps of two would move them less, but leave up to half of the ground empty.
+ */
+export function roomFor(count: number): number {
+  const step = Math.max(count > 4 ? 2 : 1, 2 ** (Math.floor(Math.log2(Math.max(1, count))) - 2));
+  return Math.ceil(Math.max(1, count) / step) * step;
 }
 
 export interface Rect {
@@ -36,6 +46,11 @@ export interface Rect {
   readonly z: number;
   readonly width: number;
   readonly depth: number;
+}
+
+/** A street between two blocks of a folder. It lies on the ground of the folder and runs along its longer side. */
+export interface Street extends Rect {
+  readonly base: number;
 }
 
 /**
@@ -54,6 +69,12 @@ export interface Vacant {
   readonly to: number;
 }
 
+/** Whether two flat objects have the same numbers in them. */
+const isSame = (a: object, b: object = {}): boolean => {
+  const [left, right] = [Object.values(a), Object.values(b)];
+  return left.length === right.length && left.every((value, i) => value === right[i]);
+};
+
 const NOWHERE: Rect = { x: 0, z: 0, width: 0, depth: 0 };
 
 /** A box, given by its corner with the smallest coordinates and its size. */
@@ -68,6 +89,8 @@ export interface Box extends Rect {
  *
  * Why not the better-known squarified treemap: it sorts by size, so one growing file could move
  * every neighbor.
+ *
+ * With `streets`, a cut between two large halves leaves room for a street, which is added there.
  */
 export function split(
   weights: readonly number[],
@@ -75,6 +98,7 @@ export function split(
   to: number,
   rect: Rect,
   place: (item: number, rect: Rect) => void,
+  streets?: Rect[],
 ): void {
   if (to - from === 1) {
     place(from, rect);
@@ -96,12 +120,23 @@ export function split(
   }
   const share = left / total;
   const { x, z, width, depth } = rect;
+  const [along, across] = [Math.max(width, depth), Math.min(width, depth)];
+  const smaller = Math.min(across, along * share, along * (1 - share));
+  const gap = streets !== undefined && smaller >= BLOCK ? STREET : 0;
+  const first = along * share - gap / 2;
+  const second = along * (1 - share) - gap / 2;
   if (width >= depth) {
-    split(weights, from, cut, { x, z, width: width * share, depth }, place);
-    split(weights, cut, to, { x: x + width * share, z, width: width * (1 - share), depth }, place);
+    if (gap > 0) {
+      streets?.push({ x: x + first, z, width: gap, depth });
+    }
+    split(weights, from, cut, { x, z, width: first, depth }, place, streets);
+    split(weights, cut, to, { x: x + first + gap, z, width: second, depth }, place, streets);
   } else {
-    split(weights, from, cut, { x, z, width, depth: depth * share }, place);
-    split(weights, cut, to, { x, z: z + depth * share, width, depth: depth * (1 - share) }, place);
+    if (gap > 0) {
+      streets?.push({ x, z: z + first, width, depth: gap });
+    }
+    split(weights, from, cut, { x, z, width, depth: first }, place, streets);
+    split(weights, cut, to, { x, z: z + first + gap, width, depth: second }, place, streets);
   }
 }
 
@@ -126,6 +161,10 @@ export class CityLayout {
   entries = new Uint32Array(0);
   /** Free ground, by folder. */
   readonly vacant = new Map<number, Vacant>();
+  /** The streets between the parts of a folder, by folder. */
+  readonly streets = new Map<number, readonly Street[]>();
+  /** Counts how often free ground or streets have changed, so that whoever draws them knows when to do it again. */
+  groundChanges = 0;
   /** How wide the city is. Without the strip of the center, it is about as deep. */
   side = 0;
   /** How far the files reach behind the center and in front of it. */
@@ -239,7 +278,8 @@ export class CityLayout {
     for (const dir of regrouped) {
       if (dir !== GROUND && this.isDir[dir] !== 1) {
         this.childLists.delete(dir);
-        this.vacant.delete(dir);
+        this.free(dir, null);
+        this.pave(dir, []);
         this.stale.delete(dir);
         continue;
       }
@@ -283,8 +323,7 @@ export class CityLayout {
     for (const child of this.children(dir)) {
       entries += 1 + (this.entries[child] ?? 0);
     }
-    const weight = roundUpToPowerOfTwo(entries);
-    const sameWeight = weight === roundUpToPowerOfTwo(this.entries[dir] ?? 0);
+    const sameWeight = roomFor(entries) === roomFor(this.entries[dir] ?? 0);
     this.entries[dir] = entries;
     if (dir !== GROUND) {
       if (!sameWeight) {
@@ -292,12 +331,13 @@ export class CityLayout {
       }
       return;
     }
-    this.side = CELL * Math.sqrt(weight);
+    // Only the depth grows in small steps. If the width did too, everything would move every time.
+    this.side = CELL * Math.sqrt(2 ** Math.ceil(Math.log2(Math.max(1, entries))));
     // Both halves touch the center and grow away from it, so one that grows doesn't move the other.
     const depthOf = (isSystem: boolean): number => {
       const rows = this.roots(isSystem);
       const inside = rows.reduce((sum, row) => sum + 1 + (this.entries[row] ?? 0), 0);
-      return rows.length === 0 ? 0 : (CELL * CELL * roundUpToPowerOfTwo(inside)) / this.side;
+      return rows.length === 0 ? 0 : (CELL * CELL * roomFor(inside)) / this.side;
     };
     const wide = { x: -this.side / 2, width: this.side };
     const [behind, before] = [depthOf(true), depthOf(false)];
@@ -319,11 +359,14 @@ export class CityLayout {
     return this.children(GROUND).filter((row) => isOfSystem(this.names[row] ?? '') === ofSystem);
   }
 
-  /** Divides the rectangle of `dir` among its children. Adds directories that moved to `moved`. */
+  /** Divides the ground of `dir` among its children. Adds directories that moved to `moved`. */
   private placeChildren(store: FsStore, dir: number, moved: Set<number>): void {
     if (dir === GROUND) {
-      this.divide(store, dir, this.roots(true), this.halves.system, 0, moved);
-      this.divide(store, dir, this.roots(false), this.halves.own, 0, moved);
+      const { system, own } = this.halves;
+      this.pave(dir, [
+        ...this.divide(store, dir, this.roots(true), system, 0, moved),
+        ...this.divide(store, dir, this.roots(false), own, 0, moved),
+      ]);
       return;
     }
     const width = this.width[dir] ?? 0;
@@ -336,9 +379,50 @@ export class CityLayout {
       depth: depth - 2 * border,
     };
     const floor = (this.base[dir] ?? 0) + SLAB;
-    this.divide(store, dir, this.children(dir), inner, floor, moved);
+    const streets = this.divide(store, dir, this.children(dir), inner, floor, moved);
+    // Those that reach the paving at the edge of the folder cross it.
+    const reach = (from: number, size: number, start: number, all: number): [number, number] => {
+      const before = Math.abs(from - start) < 0.01 ? border : 0;
+      const after = Math.abs(from + size - start - all) < 0.01 ? border : 0;
+      return [from - before, size + before + after];
+    };
+    this.pave(
+      dir,
+      streets.map((street) => {
+        if (street.width > street.depth) {
+          const [x, width] = reach(street.x, street.width, inner.x, inner.width);
+          return { ...street, x, width };
+        }
+        const [z, depth] = reach(street.z, street.depth, inner.z, inner.depth);
+        return { ...street, z, depth };
+      }),
+    );
   }
 
+  private pave(dir: number, streets: readonly Street[]): void {
+    const old = this.streets.get(dir) ?? [];
+    if (streets.length !== old.length || streets.some((street, i) => !isSame(street, old[i]))) {
+      this.groundChanges += 1;
+    }
+    if (streets.length > 0) {
+      this.streets.set(dir, streets);
+    } else {
+      this.streets.delete(dir);
+    }
+  }
+
+  private free(dir: number, vacant: Vacant | null): void {
+    if (!isSame(vacant ?? {}, this.vacant.get(dir) ?? {})) {
+      this.groundChanges += 1;
+    }
+    if (vacant === null) {
+      this.vacant.delete(dir);
+    } else {
+      this.vacant.set(dir, vacant);
+    }
+  }
+
+  /** Divides `inner` among `rows`, and returns the streets between them. */
   private divide(
     store: FsStore,
     dir: number,
@@ -346,24 +430,25 @@ export class CityLayout {
     inner: Rect,
     floor: number,
     moved: Set<number>,
-  ): void {
+  ): Street[] {
     let fileCount = 0;
     while (fileCount < rows.length && this.isDir[rows[fileCount] ?? 0] !== 1) {
       fileCount += 1;
     }
     // Item 0 is the block of files, if there are any; then one item per subdirectory.
-    const weights = fileCount > 0 ? [roundUpToPowerOfTwo(fileCount)] : [];
+    const weights = fileCount > 0 ? [roomFor(fileCount)] : [];
     for (let i = fileCount; i < rows.length; i++) {
-      weights.push(roundUpToPowerOfTwo(this.entries[rows[i] ?? 0] ?? 0));
+      weights.push(roomFor(this.entries[rows[i] ?? 0] ?? 0));
     }
     if (fileCount === 0) {
-      this.vacant.delete(dir);
+      this.free(dir, null);
     }
     if (weights.length === 0) {
-      return;
+      return [];
     }
+    const streets: Rect[] = [];
     const firstDirItem = fileCount > 0 ? 1 : 0;
-    split(weights, 0, weights.length, inner, (item, rect) => {
+    const place = (item: number, rect: Rect): void => {
       if (item >= firstDirItem) {
         const row = rows[fileCount + item - firstDirItem] ?? 0;
         if (this.place(row, rect.x, rect.z, rect.width, rect.depth, floor, SLAB)) {
@@ -371,12 +456,16 @@ export class CityLayout {
         }
         return;
       }
-      // The grid has room for the rounded-up count, so it changes only when that doubles.
+      // The grid has room for the rounded-up count, so it changes only when that does.
       const capacity = weights[0] ?? 1;
-      const columns = Math.max(1, Math.ceil(Math.sqrt((capacity * rect.width) / rect.depth)));
+      const square = Math.sqrt((capacity * rect.width) / rect.depth);
+      // Rounded up or down, whichever leaves fewer cells empty in the last row.
+      const [up, down] = [Math.ceil(square), Math.max(1, Math.floor(square))];
+      const columns =
+        up * Math.ceil(capacity / up) <= down * Math.ceil(capacity / down) ? up : down;
       const cellWidth = rect.width / columns;
       const cellDepth = rect.depth / Math.ceil(capacity / columns);
-      this.vacant.set(dir, {
+      this.free(dir, {
         x: rect.x,
         z: rect.z,
         base: floor,
@@ -401,7 +490,9 @@ export class CityLayout {
         );
         this.top[row] = (this.base[row] ?? 0) + (this.height[row] ?? 0);
       }
-    });
+    };
+    split(weights, 0, weights.length, inner, place, streets);
+    return streets.map((street) => ({ ...street, base: floor }));
   }
 
   /** Sets a row's box. Returns false if that is where it was already. */

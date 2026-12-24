@@ -4,7 +4,7 @@ import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js
 import { FsStore, GROUND } from '../store/fs-store';
 import { columns, dir, file, type Item } from '../store/testing';
 import { CENTER } from './center';
-import { buildingHeight, CityLayout, pickRow, type Boxes } from './treemap';
+import { buildingHeight, CityLayout, pickRow, roomFor, STREET, type Boxes } from './treemap';
 
 /** Lays out a store from scratch. */
 function fresh(store: FsStore): CityLayout {
@@ -62,6 +62,7 @@ function plan(store: FsStore, layout: CityLayout) {
     if (store.kinds[row] !== EntityKind.Unknown) {
       result.set(store.ids[row] ?? 0, {
         vacant: layout.vacant.get(row),
+        streets: layout.streets.get(row),
         ...box(layout, row),
         base: layout.base[row],
         height: layout.height[row],
@@ -205,24 +206,76 @@ describe('CityLayout', () => {
   });
 
   it('moves nothing outside a directory that gains one file', () => {
-    // 5 files become 6: both round up to 8, so no weight changes.
-    const files = [10, 11, 12, 13, 14].map((id) => file(id, 2));
+    // 9 files become 10: there is room for 10, so no weight changes.
+    const files = [10, 11, 12, 13, 14, 15, 16, 17, 18].map((id) => file(id, 2));
     const store = storeWith([dir(1, 0, '/r'), dir(2, 1), dir(3, 1), file(20, 3), ...files]);
     const layout = new CityLayout();
     layout.update(store, store.takeTouched());
-    store.applyCreates(columns([file(15, 2)]));
-    expect(layout.update(store, store.takeTouched())).toEqual([store.indexOf(15)]);
+    const ground = layout.groundChanges;
+    store.applyCreates(columns([{ ...file(10, 2), size: 9999 }]));
+    layout.update(store, store.takeTouched());
+    expect(layout.groundChanges).toBe(ground); // taller, but where it was
+    store.applyCreates(columns([file(19, 2)]));
+    expect(layout.update(store, store.takeTouched())).toEqual([store.indexOf(19)]);
+    expect(layout.groundChanges).toBe(ground + 1);
   });
 
   it('knows the free ground of a directory', () => {
-    const three = storeWith([dir(1, 0), file(2, 1), file(3, 1), file(4, 1)]);
-    const { from, to } = fresh(three).vacant.get(1) ?? {};
-    expect([from, to]).toEqual([3, 4]); // room for the next power of two
-    const layout = fresh(three);
-    three.takeTouched();
-    three.applyDeletes(Uint32Array.of(2, 3, 4));
-    layout.update(three, three.takeTouched());
+    const nine = storeWith([dir(1, 0), ...Array.from({ length: 9 }, (_, i) => file(2 + i, 1))]);
+    const layout = fresh(nine);
+    const { from, to, columns: wide = 1 } = layout.vacant.get(1) ?? {};
+    expect(from).toBe(9);
+    expect(to).toBeGreaterThanOrEqual(10); // room for one more, and full rows
+    expect((to ?? 0) % wide).toBe(0);
+    nine.takeTouched();
+    nine.applyDeletes(Uint32Array.from({ length: 9 }, (_, i) => 2 + i));
+    layout.update(nine, nine.takeTouched());
     expect(layout.vacant.size).toBe(0); // no files, no grid
+  });
+
+  it('leaves at most a fifth free', () => {
+    let before = 0;
+    for (let count = 1; count < 5000; count++) {
+      const room = roomFor(count);
+      expect(room).toBeGreaterThanOrEqual(Math.max(count, before));
+      expect((room - count) / room).toBeLessThanOrEqual(0.2);
+      before = room;
+    }
+  });
+
+  it('puts streets between large parts of a folder, and nothing on them', () => {
+    const files = (from: number, count: number, parent: number) =>
+      Array.from({ length: count }, (_, i) => file(from + i, parent, 1));
+    const items = [
+      dir(1, 0, '/home/me'),
+      ...[2, 3, 4, 5].flatMap((id) => [dir(id, 1), ...files(id * 1000, 200, id)]),
+      dir(6, 1),
+      ...files(9000, 3, 6),
+    ];
+    const store = storeWith(items);
+    const layout = fresh(store);
+    const streets = layout.streets.get(1) ?? [];
+    expect(streets.length).toBeGreaterThanOrEqual(3);
+    expect(layout.streets.get(6)).toBeUndefined(); // too small
+    const whole = box(layout, 1);
+    const slack = 0.01;
+    for (const { x, z, width, depth, base } of streets) {
+      expect(Math.min(width, depth)).toBe(STREET);
+      expect(base).toBeGreaterThan(at(layout.base, 1));
+      expect(x).toBeGreaterThanOrEqual(whole.x - slack);
+      expect(x + width).toBeLessThanOrEqual(whole.right + slack);
+      expect(z).toBeGreaterThanOrEqual(whole.z - slack);
+      expect(z + depth).toBeLessThanOrEqual(whole.front + slack);
+      for (const { id } of items.slice(1)) {
+        const other = box(layout, store.indexOf(id) ?? 0);
+        const apart =
+          other.right <= x + slack ||
+          other.x >= x + width - slack ||
+          other.front <= z + slack ||
+          other.z >= z + depth - slack;
+        expect(apart).toBe(true);
+      }
+    }
   });
 
   it('counts everything inside a directory', () => {

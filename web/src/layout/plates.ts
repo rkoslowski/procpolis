@@ -1,5 +1,5 @@
 import type { Building } from './quarter';
-import { split, type Box, type Rect } from './treemap';
+import { roomFor, split, type Box, type Rect } from './treemap';
 
 // Buildings in a grid, and plates with others on them next to it, as control groups lie in each other. Pure TypeScript,
 // no DOM and no Three.js.
@@ -17,16 +17,6 @@ export const shrink = ({ x, z, width, depth }: Rect, by: number): Rect => ({
   width: Math.max(0, width - 2 * by),
   depth: Math.max(0, depth - 2 * by),
 });
-
-/**
- * How many buildings a section has room for: up to a quarter more than it has, so that one building
- * more rarely moves the others. The treemap rounds up to powers of two, but that leaves up to half
- * of the ground empty, which shows when a section stands alone.
- */
-export function roomFor(count: number): number {
-  const step = 2 ** Math.max(0, Math.floor(Math.log2(count)) - 2);
-  return Math.ceil(count / step) * step;
-}
 
 /** How much ground a building needs compared with others. Plates need that of what is on them. */
 function groundFor(buildings: readonly Building[]): number {

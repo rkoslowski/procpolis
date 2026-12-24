@@ -37,7 +37,7 @@ export function placeWesthafen(quarter: Quarter, ground: Rect): CivicPlan {
   put('crane', null, [30, 0, (SLIPWAY[0] + SLIPWAY[1]) / 2], { turn: -Math.PI / 2 });
 
   // --- ships: in the water, on the slipway or in the dock ---
-  const images = open('Images', [-46, 22], [DOCK[0], BASIN[1]]);
+  const images = open('Systems', [-46, 22], [DOCK[0], BASIN[1]]);
   const [long, tall, wide] = MODELS.ship;
   const berth = (
     ships: readonly Building[],

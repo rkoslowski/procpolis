@@ -69,3 +69,15 @@ On 2026-12-23, with an integrated Radeon 780M, 1600 × 857 pixels, made-up citie
 60 is the most the browser draws. A real system with 405,000 files and folders ran at 59. The models cost the same in every city, so
 the rest at a million files probably comes from the boxes: all of them go to the graphics card, also those outside the picture.
 Sorting them into tiles should help, and waits until somebody has such a city.
+
+**Update, later on 2026-12-23:** with streets, parks and woods, a million files fell to between 7 and 42 frames per second. The boxes are now
+sorted into tiles of 4,096 neighbors (`web/src/scene/boxes.ts`), and tiles outside the picture are skipped. Same machine, made-up cities:
+
+| Files | View | Frames per second |
+| --- | --- | --- |
+| 400,000 | start, over a district | 60 |
+| 1,000,000 | start | 55 to 60 |
+| 1,000,000 | over a district | 60 |
+| 1,000,000 | from high above | 60 |
+
+Other programs share this graphics card. While they were busy, the start view with a million files fell to 25 to 38.

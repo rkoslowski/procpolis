@@ -35,7 +35,7 @@ extended attributes, SELinux denials and the audit log.
 | R1 | Security without a new interface (done 2026-12-20) | 0 |
 | R2 | Compounds (done 2026-12-20) | 0 |
 | R3 | systemd and D-Bus: units, the timetable, sandboxing, firewalld, the journal (done 2026-12-20) | 0 |
-| R4 | The workshop and the storage stack: devices, GPU, disks | 0 |
+| R4 | The workshop and the storage: devices, GPU, disks | 0 |
 | R5 | Memory and scheduling: maps, libraries, caches, run queues | 0 |
 | R6 | eBPF, small: file I/O, signals, OOM kills | 0 |
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 0 |
@@ -63,9 +63,9 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Sparse files | M1 ride | Detail | yes | Allocated blocks vs size in the inspector; no lens (ADR 0028) |
 | Mount tree | M1 | Place | yes | Live, but a root is not scanned again when something is mounted in it |
 | Filesystem types | M1 | Look | yes | The lens "Filesystem", tmpfs included |
-| Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. How full the ground of a mount is, with R4 |
+| Disk usage | M1 ride | Look | yes | `statvfs` every 10 s; not for network and FUSE filesystems, which can hang. The roundhouse in the center shows how full a disk is |
 | Block devices | R4 | Place | yes | The quarter Storage: a roundhouse for each disk, with a locomotive for each 10% that is full; its partitions, and what is mapped from them (LUKS, LVM, RAID), zram and loop devices are details (ADR 0035). From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which turns its turntable |
-| btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the device in the storage stack: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
+| btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the disk, in Storage: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
 | Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
@@ -196,10 +196,10 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | sudo and polkit rules | R1 | Detail | yes | Town hall, users and groups: who may become root with sudo, through which rule, and whether a password is asked (weak if not). From the simple lines of `/etc/sudoers` and what it includes, read with `CAP_DAC_READ_SEARCH`; polkit rules are JavaScript and stay out (ADR 0028) |
 | Process credentials | M3 ride | Detail | yes | See Credentials |
 | Process capabilities | M3 ride | Detail | yes | All five sets in the inspector; the safety check judges them |
-| SELinux mode and policy | M2 ride | Look | yes | Mode on the wall; the name of the policy and the booleans that differ from their default as details in R1 |
+| SELinux mode and policy | M2 ride | Look | yes | The flag on the roof (AppArmor's, where that does the job); the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
 | SELinux file labels | T1 | Detail | yes | Every file in the inspector. The lens went on 2026-12-23: few could read it |
-| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). The attack-chain video comes in M6 |
+| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). Also those of AppArmor, on systems that have it instead. The attack-chain video comes in M6 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
 | Active LSMs | M2 ride | Detail | yes | Reichstag, the info panel of the visitor pavilion, in the order in which they are asked |
 | Yama ptrace scope | M2 ride | Look | yes | Reichstag, a bollard |
@@ -305,7 +305,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Input devices | R4 | Detail | yes | In the info panel of the workshop (ADR 0035): one entry per device, with its name and kind (moved from the inspector-only list); who reads them stays in Security |
 | Camera and microphone | R4 | Detail | yes | First in the info panel of the workshop while a process has it open (ADR 0035), at most a few seconds late; the inspector names who (often PipeWire). From the links in `/proc/PID/fd` |
 | Sound cards | Out |  |  | They appear in the workshop as devices anyway |
-| Storage devices | R4 | Place | yes | Detail on the disk in the storage stack: model, size, flash or spinning, how it is connected, and its controller in the workshop; no SMART (needs raw rights) |
+| Storage devices | R4 | Place | yes | Detail on the disk, in Storage: model, size, flash or spinning, how it is connected, and its controller in the workshop; no SMART (needs raw rights) |
 | DMI / SMBIOS | Out |  |  | Machine identity, no visual |
 | ACPI | Out |  |  | Root, abstract |
 | IOMMU groups | R4 | Detail | yes | On each PCI device: its IOMMU group, and the other devices in it, which could reach each other's memory; "kept apart" when it is alone |
@@ -353,9 +353,10 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 1 | The style and how it is built (ADR 0033) | Done |
 | 2 | Files as Berlin houses, measured up to a million | Done |
 | 3 | A building for every kind of file | Done |
-| 4 | The landmarks, one quarter at a time | Done: Reichstag, power station with cinema, Gasometer, TV Tower, Carillon, Westhafen, Tacheles, the U-Bahn station, the railway works, the courtyards, the city gates and the Rotes Rathaus |
+| 4 | The landmarks, one quarter at a time | Done, and built anew after the review of 2026-12-23 (ADR 0035): one center on the Spree, true to scale, with fewer and simpler things |
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Apps, and the back of the Container terminal |
-| 6 | Life: lit windows, glows, people, trains, traffic, night and the time of day | Begun: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, bells, pumps, trains) |
+| 6 | Life: lit windows, glows, traffic, night and the time of day | Done: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, pumps, turntables, vans). No figures and no trains (2026-12-23) |
+| 7 | The files: streets with lamps, parks, woods around the city, a million files at about 60 frames per second | Done |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

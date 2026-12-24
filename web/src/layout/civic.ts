@@ -706,8 +706,16 @@ function reichstag(
   const { store } = desk;
   const valueOf = (group: string, item: string, key: string): number | string =>
     store.number(group, item, key) ?? store.text(group, item, key) ?? '';
+  // Where AppArmor does the job of SELinux, it gets its flag: "SELinux: off" would look like a hole.
+  const hasAppArmor = store.items('security modules').includes('apparmor');
   const bollards = store.items('security').map((item) => {
     const value = valueOf('security', item, 'value');
+    if (item === 'SELinux' && value === 'off' && hasAppArmor) {
+      const flag = protection('security', item, checkSetting('AppArmor', 'on'), 'on', [
+        ...desk.take('security', item),
+      ]);
+      return { ...flag, name: 'AppArmor' };
+    }
     return protection('security', item, checkSetting(item, value), String(value), [
       ...desk.take('security', item),
       // The firmware is who checks the first signature.
@@ -874,7 +882,7 @@ function reichstag(
       {
         name: 'Protections',
         about:
-          'One bollard for each protection. Up, with a green ring: it holds. Half up and orange: it could be stronger. Sunk into the ground: it is off, or there is nothing to judge. SELinux has the large flag on the roof.',
+          'One bollard for each protection. Up, with a green ring: it holds. Half up and orange: it could be stronger. Sunk into the ground: it is off, or there is nothing to judge. SELinux, or AppArmor in its place, has the large flag on the roof.',
         buildings: bollards,
       },
       doors(desk),
@@ -940,6 +948,7 @@ function shipyard(desk: Desk): Quarter {
       ],
     });
   });
+  const hasImages = images.length > 0;
   // Without images (not an image-based system), this boot stands on its own.
   const boot = desk.take('boot', BOOT);
   if (boot.length > 0) {
@@ -981,10 +990,12 @@ function shipyard(desk: Desk): Quarter {
   return {
     name: 'Shipyard',
     about:
-      'The images of the system, and what the boot menu offers. An update puts a new image next to the running one; it runs after the next restart. Packages that rpm-ostree added or removed are part of each image.',
-    summary: (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
+      'The images of the system, and what the boot menu offers. An update puts a new image next to the running one; it runs after the next restart. Packages that rpm-ostree added or removed are part of each image. A system without images changes its packages in place, so only the running system lies here.',
+    summary: !hasImages
+      ? 'no images, only packages'
+      : (images.length === 1 ? '1 image' : `${String(images.length)} images`) + updated,
     sections: [
-      { name: 'Images', buildings: images },
+      { name: 'Systems', buildings: images },
       { name: 'Boot menu', buildings: entries },
     ],
   };

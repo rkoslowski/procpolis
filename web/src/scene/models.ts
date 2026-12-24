@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 
 import { Building, STAGES, stageOf } from '../layout/buildings';
+import { parkOn, treesOn } from '../layout/parks';
 import type { Box, CityLayout, Vacant } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
 import { build, hasModel, type Built } from './kit';
 import { houseMaterial } from './kit/material';
+import { PARK_HEIGHT } from './kit/park';
 
 /** A building gets a model once it is about this large on screen, in pixels, … */
 const SIMPLE_FROM = 16;
@@ -16,8 +18,6 @@ const DETAILED_BUDGET = 1_500_000;
 /** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
 const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
-/** Of a tree, compared with its ground. */
-const TREE_HEIGHT = 0.6;
 
 interface Candidate extends Box {
   /** The file, or null for a park. */
@@ -67,6 +67,18 @@ export class Models {
   private readonly wide = new THREE.PerspectiveCamera();
   /** Triangles in the last choice. */
   triangles = 0;
+  /** How far away the last choice ended for want of triangles. */
+  reach = Infinity;
+
+  /** Up to which distance something gets a model, per unit of its height. */
+  static perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
+    return Models.focal(camera, screenHeight) / SIMPLE_FROM;
+  }
+
+  /** Pixels per unit at distance 1. */
+  private static focal(camera: THREE.PerspectiveCamera, screenHeight: number): number {
+    return screenHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  }
 
   has(row: number): boolean {
     return this.shown.has(row);
@@ -94,6 +106,7 @@ export class Models {
     let simpleLeft = SIMPLE_BUDGET;
     let detailedLeft = DETAILED_BUDGET;
     const now = new Map<number, number>();
+    this.reach = Infinity;
     for (const candidate of candidates) {
       const { row, model, size } = candidate;
       const simple = this.batch(model, false);
@@ -105,6 +118,7 @@ export class Models {
       } else if (simple.built.triangles <= simpleLeft) {
         simpleLeft -= simple.built.triangles;
       } else {
+        this.reach = candidate.distance;
         break;
       }
       if (row !== null) {
@@ -168,8 +182,7 @@ export class Models {
     this.frustum.setFromProjectionMatrix(
       this.matrix.multiplyMatrices(this.wide.projectionMatrix, this.wide.matrixWorldInverse),
     );
-    // Pixels per world unit at distance 1.
-    const focal = screenHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const focal = Models.focal(camera, screenHeight);
     const found: Candidate[] = [];
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
@@ -212,12 +225,14 @@ export class Models {
 
   /** The free cells of a folder, as far as their trees can be seen. */
   private nearParks(
-    { x, z, base, cellWidth, cellDepth, columns, from, to }: Vacant,
+    vacant: Vacant,
     camera: THREE.PerspectiveCamera,
     focal: number,
     found: Candidate[],
   ): void {
-    const height = Math.min(cellWidth, cellDepth) * TREE_HEIGHT;
+    const { x, z, base, cellWidth, cellDepth, columns, from, to } = vacant;
+    const park = parkOn(vacant);
+    const height = Math.min(cellWidth, cellDepth) * PARK_HEIGHT;
     for (let cell = from; cell < to; cell++) {
       const box = {
         x: x + (cell % columns) * cellWidth,
@@ -232,9 +247,10 @@ export class Models {
       const distance = this.box.distanceToPoint(camera.position);
       const size = (height * focal) / Math.max(distance, 0.1);
       if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
-        // Any choice will do, if it stays the same.
-        const stage = Math.floor(Math.abs(Math.sin(box.x * 12.9 + box.z * 78.2)) * 4373) % STAGES;
-        found.push({ row: null, ...box, distance, size, model: Building.Park * STAGES + stage });
+        const group = treesOn(vacant, park, cell);
+        if (group !== null) {
+          found.push({ row: null, ...box, distance, size, model: Building.Park * STAGES + group });
+        }
       }
     }
   }

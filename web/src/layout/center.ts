@@ -144,6 +144,7 @@ export const MODELS = {
   spreeBridge: [20, 9, 2 * SHORE + 16],
   linden: [10, 13, 10],
   pocketPark: [42, 13, 42],
+  copse: [36, 13, 36],
 } as const satisfies Record<string, Size>;
 
 const NAME = 'Center';
@@ -153,7 +154,7 @@ export function groundOf(width: number): Piece[] {
   const pieces: Piece[] = [];
   const put = (model: keyof typeof MODELS, x: number, z: number, more: Partial<Piece> = {}) => {
     const [wide, height, depth] = MODELS[model];
-    const y = model === 'linden' ? PLINTH : 0;
+    const y = model === 'linden' ? PLINTH : model === 'copse' ? PLINTH - 0.5 : 0;
     pieces.push({
       quarter: NAME,
       model,
@@ -195,7 +196,43 @@ export function groundOf(width: number): Piece[] {
       }
     }
   }
+  for (const { x, z, chance } of copses()) {
+    put('copse', x, z, { turn: chance * 6.28 });
+  }
   return pieces;
+}
+
+/** How far apart groups of trees stand at least, and how far they reach beyond the landmarks. */
+const COPSE_STEP = 44;
+const COPSE_REACH = 700;
+
+/** Groups of trees on the meadows along the river, in meters: not on plots and streets, nor right in front of a landmark. */
+function copses(): { readonly x: number; readonly z: number; readonly chance: number }[] {
+  const half = MODELS.copse[0] / 2;
+  const found: { x: number; z: number; chance: number }[] = [];
+  const add = (row: Row, back: number, front: number, clear: number): void => {
+    for (let z = back + half; z <= front - half; z += COPSE_STEP) {
+      for (let x = WEST - COPSE_REACH; x <= EAST + COPSE_REACH; x += COPSE_STEP) {
+        const chance = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+        const isFree =
+          row.avenues.every((avenue) => Math.abs(avenue - x) > half + 9) &&
+          row.plots.every(
+            ([, plot]) =>
+              x + half < plot.x ||
+              x - half > plot.x + plot.width ||
+              z + half < plot.z ||
+              z - half > plot.z + plot.depth + clear,
+          );
+        if (isFree && chance < 0.45) {
+          found.push({ x, z, chance: chance / 0.45 });
+        }
+      }
+    }
+  };
+  // Between the street along the files and the one along the river, each with its sidewalks.
+  add(north, NORTH_EDGE + STREETS.fromEdge + 9, -SHORE - QUAY, 0);
+  add(south, SHORE + QUAY, SOUTH_EDGE - STREETS.fromEdge - 9, 12);
+  return found;
 }
 
 /** What stands on the plot of a landmark that has nothing to show on this machine. */

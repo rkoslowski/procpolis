@@ -5,7 +5,7 @@ import type { FactStore } from './facts';
 import { inputsOf, isDesktop } from './held';
 import type { Activity, Process } from './processes';
 import type { Display } from './sockets';
-import { domainOf, isBounded, isConfined, strongRights, type Rights } from './rights';
+import { domainOf, hasProfile, isBounded, isConfined, strongRights, type Rights } from './rights';
 import { describeLock, lockLevel, lockOf } from './units';
 
 // What each process could do to the system, and what keeps it from doing so. Like in security.ts,
@@ -36,6 +36,7 @@ function limits(rights: Rights, selinux: boolean): string[] {
   return [
     rights.seccomp === SeccompMode.None ? '' : 'a filter for system calls',
     selinux && isConfined(rights) ? 'its rules in SELinux' : '',
+    hasProfile(rights) ? 'its profile in AppArmor' : '',
     isBounded(rights) ? 'rights that it gave up for good' : '',
   ].filter((limit) => limit !== '');
 }

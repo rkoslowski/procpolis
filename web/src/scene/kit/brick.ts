@@ -15,7 +15,9 @@ import { ledge, P, row, stack, storeys, wallsOf, type Block, type Grid, type Mod
 
 const red = paint(Surface.Brick, '#96543f');
 const yellow = paint(Surface.Brick, '#c2a271');
-const ochreBrick = paint(Surface.Brick, '#b48f5c');
+/** The yellow clinkers of the warehouses. Lighter than any program, or the two would look alike from far away. */
+const clinker = paint(Surface.Brick, '#cfae70');
+const paleClinker = paint(Surface.Brick, '#dcc592');
 const darkBrick = paint(Surface.Brick, '#6f4a3c');
 const wood = paint(Surface.Wood, '#5b4a36');
 
@@ -397,7 +399,7 @@ function warehouse(
   b.box([-width / 2, width / 2], [0, 0.06], [-depth, 0], P.path);
   const half = width / 2 - 0.5;
   const block: Block = { x: [-half, half], z: [-depth + 0.8, -2], y: 0, floors, floor: 3.4 };
-  storeys(b, block, STORE, ochreBrick);
+  storeys(b, block, STORE, clinker);
   const top = floors * 3.4;
   for (const [f, w] of wallsOf(block, 0)) {
     b.block(f, [0, w], [0, 0.7], [0, 0.12], P.socle);
@@ -414,7 +416,7 @@ function warehouse(
       [block.z[0] - 0.5, top],
     ],
     [P.tileDark],
-    ochreBrick,
+    clinker,
   );
   for (const x of doors) {
     hatches(b, frame(0, 0, block.z[1]), x, floors, 3.4, top);
@@ -450,16 +452,16 @@ function granary(b: Builder): void {
     fill: 'plain',
     frame: P.steel,
     depth: 0.35,
-    pier: { width: 1, out: 0.6, paint: ochreBrick },
+    pier: { width: 1, out: 0.6, paint: paleClinker },
   };
   let y = 6.5;
   for (const [block, floors] of [
     [{ x: [-11.3, 11.3], z: [-23.3, -1.7] }, 14],
     [{ x: [-7.5, 7.5], z: [-19.5, -5.5] }, 4],
   ] as const) {
-    storeys(b, { ...block, y, floors, floor: 4.6 }, slits, darkBrick);
+    storeys(b, { ...block, y, floors, floor: 4.6 }, slits, clinker);
     y += floors * 4.6;
-    ledge(b, block, y, 1.2, 0.8, ochreBrick, P.roofing);
+    ledge(b, block, y, 1.2, 0.8, paleClinker, P.roofing);
     y += 1.2;
   }
   b.sweep(
@@ -470,7 +472,7 @@ function granary(b: Builder): void {
       [-20.1, y],
     ],
     [P.copper],
-    ochreBrick,
+    paleClinker,
   );
 }
 

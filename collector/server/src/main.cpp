@@ -122,6 +122,14 @@ int run(std::span<const std::string_view> args) {
         return 1;
     }
 
+    // Before the token file is there and the address is known, so that both always end tidily.
+    boost::asio::signal_set signals{ioc, SIGINT, SIGTERM};
+    signals.async_wait([&](const boost::system::error_code&, int) {
+        common::log_info("shutting down");
+        server.stop();
+        ioc.stop();
+    });
+
     const auto token_file = token_path();
     if (token_file) {
         if (auto written = common::write_private_file(*token_file, *token); !written) {
@@ -145,13 +153,6 @@ int run(std::span<const std::string_view> args) {
     }
     std::println("Open http://127.0.0.1:{}/#t={}", *port, *token);
     std::fflush(stdout);
-
-    boost::asio::signal_set signals{ioc, SIGINT, SIGTERM};
-    signals.async_wait([&](const boost::system::error_code&, int) {
-        common::log_info("shutting down");
-        server.stop();
-        ioc.stop();
-    });
 
     // An exception on another thread would end the process without a word. Instead it stops the
     // main loop and is thrown again from here.

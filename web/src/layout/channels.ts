@@ -14,7 +14,7 @@ import {
   type Socket,
   type SocketStore,
 } from '../store/sockets';
-import { zonesLettingIn } from '../store/firewall';
+import { whyUnknown, zonesLettingIn } from '../store/firewall';
 import { describeActivation, UNITS, unitOfPath, unitOfPort } from '../store/units';
 import {
   building,
@@ -101,18 +101,19 @@ const REACH: Readonly<Record<ReturnType<typeof reachOf>, readonly [Shade, string
 
 /**
  * How far a door reaches: open to every network is red only if the firewall lets others in, or
- * if no firewall is known.
+ * if its rules aren't known (and why).
  */
 function judged(
   reach: Reach,
   zones: string[] | null,
+  unknown: string | null,
 ): { shade: Shade; reach: string; firewall: string } {
   const [shade, text] = REACH[reach];
   if (reach !== 'everywhere' || zones === null) {
     return {
       shade,
       reach: text,
-      firewall: reach === 'everywhere' ? 'not known: firewalld doesn’t run' : '',
+      firewall: reach === 'everywhere' && unknown !== null ? `not known: ${unknown}` : '',
     };
   }
   return zones.length === 0
@@ -273,6 +274,7 @@ export function channelSections({ sockets, processes, now = 0 }: Channels, desk?
       const { shade, reach, firewall } = judged(
         reachOf(socket),
         desk === undefined ? null : zonesLettingIn(desk.store, tcp, socket.localPort),
+        desk === undefined ? null : whyUnknown(desk.store),
       );
       const owner = desk === undefined ? null : unitOfPort(desk.store, tcp, socket.localPort);
       const unit = { ...made(owner), name: owner };

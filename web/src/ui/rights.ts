@@ -8,6 +8,7 @@ import type { Process, ProcessStore } from '../store/processes';
 import type { Display } from '../store/sockets';
 import { ownNamespaces, systemNamespaces } from '../store/groups';
 import { formatMap, groupName, idInside, NAMESPACES, userName, type Rights } from '../store/rights';
+import { isSelinuxLabel } from '../store/xattrs';
 import { formatCount } from './format';
 
 // What a process may do, in words. Everything returned here is safe to display.
@@ -116,7 +117,10 @@ export function inspectRights(
     ['System calls', formatSeccomp(rights)],
   );
   if (rights.label !== '') {
-    result.push(['SELinux', displayName(rights.label, 200)]);
+    result.push([
+      isSelinuxLabel(rights.label) ? 'SELinux' : 'AppArmor',
+      displayName(rights.label, 200),
+    ]);
   }
   result.push(['Has its own', formatNamespaces(process, processes)]);
   if (rights.uidMap.length > 0) {

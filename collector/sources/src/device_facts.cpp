@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,11 @@ std::string pci_device_above(const SystemRoot& root, std::string path) {
         }
     }
     return {};
+}
+
+/// What udev knows about a block device in sysfs.
+std::string block_udev(const SystemRoot& root, const std::string& path) {
+    return root.read(std::format("run/udev/data/b{}", root.read_word(path + "/dev"))).value_or("");
 }
 
 } // namespace
@@ -138,15 +144,28 @@ void read_usb_devices(const SystemRoot& root, FactList& facts) {
     }
 }
 
+std::optional<double> filled_sectors(const SystemRoot& root, const std::string& path) {
+    const auto sectors = parse_real(root.read_word(path + "/size"));
+    if (!sectors || *sectors <= 0) {
+        return std::nullopt; // an unused loop device
+    }
+    // The kernel makes up a size of 1 GiB for a CD drive without a disc. Only udev asks the drive.
+    if (const auto udev = block_udev(root, path);
+        udev_property(udev, "ID_CDROM") == "1" && udev_property(udev, "ID_CDROM_MEDIA").empty()) {
+        return std::nullopt;
+    }
+    return sectors;
+}
+
 void read_block_devices(const SystemRoot& root, FactList& facts) {
     const std::string base = "sys/class/block";
     // PID 1's table, because the sensor's own can be a sandbox's view.
     const auto subvolumes = mount_subvolumes(root.read("proc/1/mountinfo").value_or(""));
     for (const auto& name : root.list(base)) {
         const auto path = std::format("{}/{}", base, name);
-        const auto sectors = parse_real(root.read_word(path + "/size"));
-        if (!sectors || *sectors <= 0) {
-            continue; // an unused loop device, or a drive without a disc
+        const auto sectors = filled_sectors(root, path);
+        if (!sectors) {
+            continue;
         }
         const bool partition = root.read(path + "/partition").has_value();
         const auto mapper = root.read_word(path + "/dm/name");
@@ -164,8 +183,7 @@ void read_block_devices(const SystemRoot& root, FactList& facts) {
         if (!mapper.empty()) {
             facts.text(name, "device file", device_file);
         }
-        const auto udev =
-            root.read(std::format("run/udev/data/b{}", root.read_word(path + "/dev"))).value_or("");
+        const auto udev = block_udev(root, path);
         facts.text(name, "filesystem", udev_property(udev, "ID_FS_TYPE"));
         std::vector<std::string> mounted;
         for (const auto& subvolume : subvolumes) {

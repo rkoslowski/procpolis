@@ -113,7 +113,7 @@ Details that need care:
 
 ## Part 4: the city of files
 
-### Step 12: buildings, parks and ground
+### ✓ Step 12: buildings, parks and ground
 
 - **Buildings:** libraries of yellow brick, archives of light concrete, towers from about 10 MB.
 - **Parks:** folders grow in steps of a quarter instead of doubling, so that at most about a fifth is free. Groups of trees from
@@ -122,7 +122,7 @@ Details that need care:
 - **Around the city:** meadows and woods that fade out in the haze.
 - **Risk:** trees and lamps must not cost more the more files there are. They get a fixed budget, like the detailed models today.
 
-### Step 13: measure and clean up
+### ✓ Step 13: measure and clean up
 
 - Measure 400,000 and 1,000,000 files, and repair what became slow.
 - Look at every landmark once by day and once at night, and once in Firefox.
@@ -130,17 +130,18 @@ Details that need care:
 
 ## Part 5: other machines
 
-### Step 14: the user's own folder
+### ✓ Step 14: the user's own folder
 
 - A setting for `just run` and `just sensor-up`, with the home folder as the default. Today it is the folder that this repository
   is in.
 - First a test with a very large home. ADR 0033 measured 43 frames per second over a district with a million files. If that is
   too slow, only the part of the city in the picture is sent to the graphics card.
 
-### Step 15: two virtual machines
+### ✓ Step 15: two virtual machines
 
 - The whole city in normal Fedora and in Ubuntu, with and without `just sensor-up`. Fix what breaks, and list what is missing there.
 - Whether the programs built on Fedora start on Ubuntu at all is open. If not, the way to install them needs a decision, and an ADR.
+- Done 2026-12-23. They start on Ubuntu 26.04, not on 24.04. What is missing where: [Other systems](dev-setup.md#other-systems).
 
 ## When it is pushed
 

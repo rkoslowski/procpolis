@@ -4,8 +4,8 @@ import type { CityLayout } from '../layout/treemap';
 import type { Light } from './glows';
 import { DAY, lamplight, litShare } from './kit/material';
 
-/** Above the slab of the folder and its lawns, or they would flicker. */
-const RAISED = 0.09;
+/** Above the slab of the folder with its lawns and streets, or they would flicker. */
+const RAISED = 0.17;
 /** How far the light reaches beyond the walls, in sides of the building. */
 const REACH = 0.9;
 /** At least this far on screen, compared with the distance: a few pixels. Or a large city would look asleep. */

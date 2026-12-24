@@ -1,11 +1,11 @@
 import { frame, paint, Surface, type Builder } from './builder';
 import { ledge, P, storeys, type Block, type Grid, type Model } from './parts';
 
-// Archives and packages: a grain silo. Closed round tubes of brick, filled to the top, and nobody looks in
-// without unpacking. The round tubes tell it apart from the warehouse of the libraries.
+// Archives and packages: a grain silo. Closed round tubes of light concrete, filled to the top, and nobody looks in
+// without unpacking. Shape and color tell it apart from the brick of programs and libraries.
 
-const clinker = paint(Surface.Brick, '#7d4a3a');
-const band = paint(Surface.Brick, '#b48f5c');
+const concrete = paint(Surface.Stone, '#bfbcb2');
+const band = paint(Surface.Stone, '#9b978d');
 
 const HATCH: Grid = {
   bay: 3,
@@ -39,7 +39,7 @@ function silo(b: Builder, columns: number, rows: number, radius: number, height:
   b.box([x0 - 0.8, -x0 + 0.8], [0, 0.08], [z1 - depth - 0.6, 0], P.path);
   const tubes = { x: [x0, x0 + width - lift], z: [z1 - depth, z1] } as const;
   const foot = Math.min(3.6, height * 0.4);
-  storeys(b, { ...tubes, y: 0, floors: 1, floor: foot }, HATCH, clinker);
+  storeys(b, { ...tubes, y: 0, floors: 1, floor: foot }, HATCH, concrete);
   ledge(b, tubes, foot, 0.25, 0.15, band);
 
   const gallery = Math.min(3, height * 0.16);
@@ -58,7 +58,7 @@ function silo(b: Builder, columns: number, rows: number, radius: number, height:
           [0, top + 0.05],
         ],
         20,
-        clinker,
+        concrete,
       );
       for (let y = foot + 5; b.detailed && y < top - 2; y += 5) {
         b.lathe(
@@ -80,7 +80,7 @@ function silo(b: Builder, columns: number, rows: number, radius: number, height:
     floors: 1,
     floor: gallery,
   };
-  storeys(b, above, { ...SLIT, share: 0.55, sill: 0.3 * gallery, head: 0.25 * gallery }, clinker);
+  storeys(b, above, { ...SLIT, share: 0.55, sill: 0.3 * gallery, head: 0.25 * gallery }, concrete);
   ledge(b, above, top + gallery, 0.25, 0.3, band, P.copper);
 
   // The tower: slits for the stairs, a copper roof.
@@ -95,7 +95,7 @@ function silo(b: Builder, columns: number, rows: number, radius: number, height:
     floors,
     floor: eaves / floors,
   };
-  storeys(b, tower, SLIT, clinker);
+  storeys(b, tower, SLIT, concrete);
   ledge(b, tower, eaves, 0.3, 0.25, band);
   b.sweep(
     [tower.x[0] - 0.3, tower.x[1] + 0.3],
@@ -105,7 +105,7 @@ function silo(b: Builder, columns: number, rows: number, radius: number, height:
       [middle - side - 0.35, eaves + 0.3],
     ],
     [P.copper],
-    clinker,
+    concrete,
   );
   // The pipe that fills the wagons.
   b.block(frame(x0 + radius - 0.25, foot, z1), [0, 0.5], [0, 0.5], [0, 1.2], P.steel);

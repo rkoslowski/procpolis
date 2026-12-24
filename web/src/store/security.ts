@@ -63,6 +63,11 @@ const SETTINGS = table<Rule>({
       'Rules for what each program may do, on top of the file permissions. They bind the programs of root as well. Permissive only notes what it would have stopped. Some distributions use AppArmor instead.',
     judge: goodIf('enforcing'),
   },
+  AppArmor: {
+    about:
+      'Profiles that say which files and rights a program may use, on top of the file permissions. They bind the programs of root as well. Only programs with a profile are limited. Other distributions use SELinux instead, which has rules for everything.',
+    judge: goodIf('on'),
+  },
   'module signatures': {
     about:
       'Whether the kernel refuses modules without a valid signature. A module has all the power of the kernel. Lockdown requires signatures as well.',

@@ -1,4 +1,4 @@
-import { describeZone, FIREWALL, isWide, portsLetIn } from '../store/firewall';
+import { describeZone, FIREWALL, isWide, portsLetIn, whyUnknown } from '../store/firewall';
 import { formatSize } from '../ui/format';
 import { channelSections, OPENINGS, type Channels } from './channels';
 import {
@@ -242,6 +242,7 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
       facts: desk.take(FIREWALL, zone),
     }),
   );
+  const unknown = whyUnknown(store);
   const sections = channels === undefined ? [] : channelSections(channels, desk);
   const openings = sections.find(({ name }) => name === OPENINGS)?.buildings ?? [];
   const reachable = `${openings.length === 1 ? '1 program' : `${String(openings.length)} programs`} can be reached from outside`;
@@ -262,8 +263,8 @@ export function cityGates(desk: Desk, channels?: Channels): Quarter {
         name: OPENINGS,
         label: openings.length === 0 ? 'Nobody gets in from outside' : reachable,
         about:
-          zones.length === 0
-            ? 'A painted wall like the East Side Gallery. Each gap with a red light is a program that waits for others on every network. No firewall is known here, because firewalld doesn’t run.'
+          unknown !== null
+            ? `A painted wall like the East Side Gallery. Each gap with a red light is a program that waits for others on every network. Whether a firewall keeps them out isn’t known, because ${unknown}.`
             : 'A painted wall like the East Side Gallery. It is closed where the firewall (firewalld) keeps others out. Each gap with a red light is a program that can be reached from outside. The zones say for each network what is let in.',
         buildings: [...openings, ...zones],
       },

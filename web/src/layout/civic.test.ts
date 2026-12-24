@@ -5,9 +5,10 @@ import { FactStore, type FactGroup } from '../store/facts';
 import { ProcessStore } from '../store/processes';
 import { activity, facts, mount, process } from '../store/testing';
 import { CENTER } from './center';
+import { placeWesthafen } from './westhafen';
 import { planQuarters } from './civic';
 import { isGround, pickPlace, placeQuarters, type Place } from './civic-layout';
-import { thing } from './landmark-testing';
+import { modelsIn, plotOf, thing } from './landmark-testing';
 import { BLOCKS, type Crowd, type Home } from './people';
 import type { Building, Quarter } from './quarter';
 import type { Box } from './treemap';
@@ -381,6 +382,27 @@ describe('planQuarters', () => {
   it('says when the system was updated last', () => {
     const shipyard = planQuarters(storeWith(...SYSTEM)).find(({ name }) => name === 'Shipyard');
     expect(shipyard?.summary).toBe('1 image, updated 2023-11-14');
+  });
+
+  it('claims no image where packages change the system', () => {
+    const store = storeWith(facts('boot', { 'this boot': { 'in all': 25, kernel: 2.9 } }));
+    const shipyard = planQuarters(store).find(({ name }) => name === 'Shipyard');
+    expect(shipyard?.summary).toBe('no images, only packages');
+    if (shipyard === undefined) {
+      throw new Error('no Shipyard');
+    }
+    // It still has its ship: the system that runs.
+    const plan = placeWesthafen(shipyard, plotOf('Shipyard'));
+    expect(modelsIn(plan, 'ship').map(({ place }) => place)).toEqual(['boot/this boot']);
+  });
+
+  it('gives AppArmor the flag where it does the job of SELinux', () => {
+    const off = facts('security', { SELinux: { value: 'off' } });
+    const flag = (store: FactStore) => find(store, 'security/SELinux');
+    expect(flag(storeWith(off))).toMatchObject({ name: 'SELinux', shade: 'weak' });
+    expect(
+      flag(storeWith(off, facts('security modules', { apparmor: { position: 5 } }))),
+    ).toMatchObject({ name: 'AppArmor', shade: 'good' });
   });
 
   it('tells on the running image how long this boot took', () => {

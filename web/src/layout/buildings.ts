@@ -25,7 +25,7 @@ export type Building = (typeof Building)[keyof typeof Building];
 /** From a shed to a tower. */
 export const STAGES = 5;
 /** Files from this size on are in the next stage, in bytes. */
-const STAGE_SIZES = [2 * 1024, 8 * 1024, 48 * 1024, 1024 * 1024];
+const STAGE_SIZES = [2 * 1024, 8 * 1024, 48 * 1024, 10 * 1024 * 1024];
 const STAGE_HEIGHTS = STAGE_SIZES.map(buildingHeight);
 
 /** The stage of a building of this height, 0 to STAGES - 1. */

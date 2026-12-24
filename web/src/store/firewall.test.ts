@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FactStore } from './facts';
-import { describeZone, isWide, openingsOf, zonesLettingIn } from './firewall';
+import { describeZone, isWide, openingsOf, whyUnknown, zonesLettingIn } from './firewall';
 import { facts } from './testing';
 
 describe('the firewall', () => {
@@ -32,6 +32,16 @@ describe('the firewall', () => {
     expect(zonesLettingIn(store, false, 22)).toEqual(['trusted']); // 22 is open for TCP only
     expect(zonesLettingIn(store, true, 443)).toEqual(['trusted', 'narrow']);
     expect(zonesLettingIn(new FactStore(), true, 22)).toBeNull();
+  });
+
+  it('knows nothing if firewalld doesn’t run, or doesn’t tell, and says which', () => {
+    expect(whyUnknown(store)).toBeNull();
+    expect(whyUnknown(new FactStore())).toBe('firewalld doesn’t run');
+    const server = new FactStore();
+    server.apply([facts('firewall', { public: { default: 'yes', rules: 'hidden' } })]);
+    expect(whyUnknown(server)).toContain('only to an administrator');
+    expect(zonesLettingIn(server, true, 22)).toBeNull();
+    expect(describeZone(server, 'public')).toContain('only to an administrator');
   });
 
   it('calls a zone wide that lets in everything or more than a thousand ports', () => {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { CENTER, NORTH_EDGE, PLOTS, SHORE, SOUTH_EDGE, isOfSystem } from './center';
+import { CENTER, groundOf, NORTH_EDGE, PLOTS, SHORE, SOUTH_EDGE, isOfSystem } from './center';
 import { METER } from './landmark';
 import type { Rect } from './treemap';
 
@@ -15,6 +15,17 @@ it('gives every landmark its own plot, between the files and off the river', () 
     expect(plot.z + plot.depth).toBeLessThan(SOUTH_EDGE * METER);
     const river = { x: CENTER.x, width: CENTER.width, z: -SHORE * METER, depth: 2 * SHORE * METER };
     expect(overlap(river, plot)).toBe(false);
+  }
+});
+
+it('plants trees on the meadows, not on plots or in the river', () => {
+  const trees = groundOf(2000).filter(({ model }) => model === 'copse');
+  expect(trees.length).toBeGreaterThan(40);
+  for (const { box } of trees) {
+    expect(Object.values(PLOTS).some((plot) => overlap(box, plot))).toBe(false);
+    expect(Math.abs(box.z + box.depth / 2)).toBeGreaterThan((SHORE + 20) * METER);
+    expect(box.z).toBeGreaterThan(CENTER.z);
+    expect(box.z + box.depth).toBeLessThan(CENTER.z + CENTER.depth);
   }
 });
 

@@ -24,6 +24,8 @@ describe('a process with the rights of root', () => {
   it.each([
     ['without any limit', {}, Standing.Weak],
     ['with rules in SELinux', confined, Standing.Powerful],
+    ['with a profile in AppArmor', { label: 'rsyslogd (enforce)' }, Standing.Powerful],
+    ['with a profile that only complains', { label: 'x (complain)' }, Standing.Weak],
     ['with a filter', filtered, Standing.Powerful],
     ['with fewer rights for good', bounded, Standing.Powerful],
     ['that only can’t gain more', { noNewPrivs: true }, Standing.Weak],

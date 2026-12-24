@@ -12,8 +12,10 @@ system_unit := "/run/systemd/system/procpolis-sensor.service"
 system_socket := "/run/procpolis/sensor.sock"
 sensor_user := "procpolis-sensor"
 vite_origin := "http://127.0.0.1:5173"
-# What the city shows: the system image, the folder this repository is in, and shared memory.
-roots := "--root /usr --root '" + parent_directory(justfile_directory()) + "' --root /dev/shm --root /run --root /tmp"
+# Your own folder in the city. For another one: PROCPOLIS_FOLDER=~/projects just run
+folder := canonicalize(env("PROCPOLIS_FOLDER", home_directory()))
+# What the city shows: the system image, your own folder, and shared memory.
+roots := "--root /usr --root '" + folder + "' --root /dev/shm --root /run --root /tmp"
 
 # List the recipes
 default:
@@ -108,7 +110,7 @@ sensor-up extra="": _on-host (build "release" "procpolis-sensor")
 # Stop the sensor of the system and remove it and its user (host only, sudo)
 sensor-down: _on-host
     sudo systemctl stop procpolis-sensor || true # after a restart of the system, there is none
-    sudo /usr/bin/rm -rf {{ installed_sensor }} {{ system_unit }} {{ system_unit }}.d
+    sudo /usr/bin/rm -rf {{ parent_directory(installed_sensor) }} {{ system_unit }} {{ system_unit }}.d
     sudo systemctl daemon-reload
     if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
 

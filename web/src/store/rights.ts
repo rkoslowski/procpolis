@@ -71,6 +71,9 @@ export const domainOf = ({ label }: Rights): string | null => label.split(':')[2
 
 const UNCONFINED = new Set(['container_runtime_t', 'init_t', 'kernel_t', 'spc_t']);
 
+/** Whether an AppArmor profile limits it: "rsyslogd (enforce)". Others only complain, or it has none. */
+export const hasProfile = ({ label }: Rights): boolean => label.endsWith(' (enforce)');
+
 /** Whether SELinux has rules that keep it from something. */
 export function isConfined(rights: Rights): boolean {
   const domain = domainOf(rights);

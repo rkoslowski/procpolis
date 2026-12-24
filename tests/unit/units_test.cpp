@@ -758,3 +758,22 @@ TEST_CASE("A firewall zone says which ports it lets in, those of its services fi
     CHECK(text_of(entries, "sources") == "(none)");
     CHECK(text_of(entries, "masquerade") == "(none)");
 }
+
+TEST_CASE("A firewall zone that firewalld doesn't describe says so", "[units]") {
+    procpolis::sources::Firewall firewall;
+    firewall.zones.push_back({.name = "public",
+                              .target = {},
+                              .interfaces = {},
+                              .sources = {},
+                              .services = {},
+                              .ports = {},
+                              .masquerade = false,
+                              .is_default = true,
+                              .is_hidden = true});
+    FactList facts;
+    procpolis::sources::firewall_facts(firewall, facts);
+    const auto entries = std::move(facts).take();
+    CHECK(text_of(entries, "default") == "yes");
+    CHECK(text_of(entries, "rules") == "hidden");
+    CHECK(text_of(entries, "lets in") == "(none)"); // not "nothing", which would look closed
+}

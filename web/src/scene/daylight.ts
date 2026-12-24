@@ -37,10 +37,6 @@ export class Daylight {
   private readonly generator: THREE.PMREMGenerator;
   private mirror: THREE.WebGLRenderTarget | null = null;
   private hour = NaN;
-  private readonly land = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: '#7d8568' }),
-  );
   /** What the shadow map covers at the moment. */
   private covered = '';
 
@@ -56,8 +52,7 @@ export class Daylight {
     renderer.shadowMap.autoUpdate = false;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
-    this.land.position.y = -1.5; // well below the lowest folders, or they would flicker from far away
-    this.group.add(this.sun, this.sun.target, this.fill, this.sky, this.land);
+    this.group.add(this.sun, this.sun.target, this.fill, this.sky);
 
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(100, 32).rotateX(-Math.PI / 2),
@@ -140,7 +135,6 @@ export class Daylight {
   /** Adapts to the size of the city. */
   resize(extent: number): void {
     this.fog.density = 0.3 / extent;
-    this.land.scale.setScalar(extent * 12);
   }
 
   /**

@@ -27,8 +27,10 @@ just web-install
   box; on the host they enter the box themselves.
 - `just run` builds everything (release) and the web app, starts the sensor and the server on the host
   and prints a URL with an access token. Open it in your browser. Ctrl+C stops both.
-  It shows `/usr`, the folder this repository is in, `/run`, `/tmp` and `/dev/shm`. For
-  other trees, start the two programs yourself (`--help` explains the options):
+  It shows `/usr`, your home folder, `/run`, `/tmp` and `/dev/shm`. For another folder of your own, set
+  `PROCPOLIS_FOLDER`, once (`PROCPOLIS_FOLDER=~/projects just run`) or for good in the profile of your shell. `just sensor-up`
+  takes the same setting. Once that sensor runs, `just run` shows the folder that `sensor-up` was started with. A home with a million
+  files takes about 15 to 30 seconds to read, and the city grows meanwhile. For completely other trees, start the two programs yourself (`--help` explains the options):
 
   ```sh
   build/release/collector/sensor/procpolis-sensor --root DIR --socket /run/user/$UID/sensor.sock &
@@ -88,3 +90,23 @@ root may read. `just sensor-up` (sudo) installs the sensor as a service that may
 
 While it runs, every program of yours can connect to it and see what it sees
 ([ADR 0019](adr/0019-the-view-of-pid-1.md)).
+
+## Other systems
+
+The city was run on 2026-12-23 in two fresh virtual machines, Fedora Cloud 44 and Ubuntu Server 26.04, each with and
+without `just sensor-up`. The programs were built as described above and copied there. All of it worked on both: files,
+processes, services, network, containers, and as a service also program starts, signals, file accesses, system calls and
+the audit log.
+
+**How new a system must be**: the server needs glibc 2.38; the sensor needs glibc 2.43, libsystemd 257 and libbpf 1, which
+Fedora 44 and Ubuntu 26.04 have. On Ubuntu 24.04 the server starts, but the sensor doesn't. The C++ library is linked in, so it
+doesn't matter.
+
+| What | Fedora without images | Ubuntu |
+| --- | --- | --- |
+| Shipyard | One ship, the system that runs. No versions to go back to | The same, and no boot menu: only entries as systemd's boot loader specification describes them are read |
+| Flag on the Reichstag | SELinux | AppArmor. Its refusals are seen, but not which profile a file belongs to, and there is no view by label |
+| Firewall | Server editions tell the rules only to an administrator, so the city says that it doesn't know them | `ufw` is not read. Only firewalld is, if it is installed |
+| Snaps | – | Their disks are in Storage and their mounts in the list. They have no place of their own |
+
+Not tried there: a desktop (sound, camera, battery, Wayland), Secure Boot, and building on Ubuntu itself.

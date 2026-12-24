@@ -28,6 +28,11 @@ scene, so it never moves, however the files grow.
 
 **A landmark without data is a park**, and each landmark has a limit for how much it shows. The label says so when there is more.
 
+**Folders grow in small steps.** A folder has room for up to a quarter more than it holds, not for the next power of two as in ADR 0033.
+So about a tenth of the ground is free instead of up to half, and the city looks built, not empty. The price: a new file in a small folder moves
+its neighbors more often. Only the width of the whole city still doubles, because everything would move with it. Between large parts
+of a folder the layout leaves room for a street.
+
 **Light instead of figures.** Lit windows say that somebody is there, and their color how hard they work.
 
 ## Alternatives considered
