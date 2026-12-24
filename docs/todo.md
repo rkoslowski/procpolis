@@ -211,7 +211,9 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 
 - [x] A systemd unit for the server with a filter for system calls: `just server-up` ([ADR 0042](adr/0042-the-server-as-a-user-service.md)).
 - [x] A test in CI that opens the city in a real browser: `just browser-test`.
-- [ ] Open pull requests: #21 (nightly fuzzing) and #19 (dependencies).
+- [x] A folder could lose what is in it, if one above it was renamed while it was read for the first time. A test had failed because of
+      it now and then.
+- [ ] The open pull request #19 (TypeScript 7) waits until typescript-eslint supports it.
 
 ## After version 1
 

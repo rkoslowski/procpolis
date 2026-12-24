@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <random>
 #include <stdexcept>
@@ -322,10 +323,13 @@ namespace {
 /// The filesystem source and a model on one thread, following a directory.
 class Live {
 public:
-    explicit Live(const fs::path& path)
-        : source_{roots(path), [this](model::Batch batch) {
+    /// `on_batch` runs whenever the source has reported something, also in the middle of a scan.
+    explicit Live(
+        const fs::path& path, std::function<void()> on_batch = [] {})
+        : source_{roots(path), [this, on_batch = std::move(on_batch)](model::Batch batch) {
                       world_.apply(std::move(batch));
                       procpolis::test::apply(client_, world_.take_delta());
+                      on_batch();
                   }} {
         source_.scan({});
         boost::asio::co_spawn(ioc_, source_.follow(), boost::asio::detached);
@@ -474,6 +478,27 @@ TEST_CASE("follow finds everything in a tree that appears at once") {
     write(outside / "tree/x/y/unseen");
     write(dir / "seen");
     REQUIRE(live.wait_until([&] { return live.state().size() == 2; }));
+}
+
+TEST_CASE("a folder that is renamed while its tree is listed keeps all it contains") {
+    const procpolis::test::TempDir dir;
+    fs::create_directories(dir / "old/inner/deep");
+    write(dir / "old/inner/deep/file");
+    // So many entries that the scan reports them before it goes into "inner".
+    for (int i = 0; i < 2500; ++i) {
+        write(dir / "old" / std::to_string(i));
+    }
+    bool renamed = false;
+    Live live{dir.path(), [&] {
+                  if (!std::exchange(renamed, true)) {
+                      fs::rename(dir / "old", dir / "new");
+                  }
+              }};
+    REQUIRE(catch_up(live, dir.path()) == kInSync);
+    CHECK(live.state().contains((dir / "new/inner/deep/file").string()));
+    // And it is followed, too.
+    write(dir / "new/inner/deep/later");
+    CHECK(catch_up(live, dir.path()) == kInSync);
 }
 
 TEST_CASE("follow recovers when the kernel drops events") {

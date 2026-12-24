@@ -175,7 +175,13 @@ void FsSource::visit_one(const Pending& dir, Depth depth, model::Batch& batch, S
     const FsRoot& root = roots_[dir.root];
     model::Listing listing;
     listing.dir = dir.key;
-    auto fd = open_directory(dir.base, dir.path);
+    // From the open directory it is in, if that is watched. By the whole path, a rename anywhere
+    // above would hide it at this moment, and for good: the event would only name the directory
+    // above, which is known. So only its own name can have changed, and the watch on its parent
+    // reports that.
+    const auto parent = watched_.find(dir.parent);
+    auto fd = parent != watched_.end() ? open_directory(parent->second.fd.get(), dir.name)
+                                       : open_directory(dir.base, dir.path);
     if (!fd) {
         if (is_permission_error(fd.error())) {
             ++stats.unreadable;
