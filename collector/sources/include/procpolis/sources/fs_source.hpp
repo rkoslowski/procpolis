@@ -85,7 +85,8 @@ private:
         boost::unordered_flat_map<std::string, model::FileKey> subdirectories;
     };
 
-    /// A directory to read: `path` below the open directory `base`.
+    /// A directory to read: `name` in `parent` or, if that isn't watched, `path` below the open
+    /// directory `base`.
     struct Pending {
         int base{-1};
         std::string path;
