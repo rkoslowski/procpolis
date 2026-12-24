@@ -126,6 +126,11 @@ export function inspect(
       ['Size', formatSize(store.sizes[row] ?? 0)],
       ['On disk', formatSize(store.allocated[row] ?? 0)],
     );
+    const others = layout.houseOf(row).length - 1;
+    if (others > 0) {
+      const files = others === 1 ? 'another file' : `${String(others)} other files`;
+      facts.push(['House', `shared with ${files} of this kind and size`]);
+    }
   }
   facts.push(
     ['Permissions', `${permissions(mode)} (${(mode & 0o7777).toString(8).padStart(4, '0')})`],
