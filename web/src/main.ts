@@ -126,11 +126,30 @@ function describe(store: FsStore, layout: CityLayout, row: number): string {
   return `${name}  ${detail}\n${displayName(store.pathOf(row), 200)}`;
 }
 
+/** The city, or null if the browser can't draw in 3D. */
+function openCity(canvas: HTMLCanvasElement): City | null {
+  try {
+    return new City(canvas, element('labels', HTMLDivElement));
+  } catch (error) {
+    if (canvas.getContext('webgl2') !== null) {
+      throw error; // the reason is another one
+    }
+    return null;
+  }
+}
+
 function run(token: string, status: StatusLine): void {
   const canvas = element('city', HTMLCanvasElement);
+  const city = openCity(canvas);
+  if (city === null) {
+    status.set(
+      'error',
+      'This browser can’t draw in 3D. Turn on graphics acceleration in its settings, or open the link in another browser.',
+    );
+    return;
+  }
   const tooltip = new Tooltip(element('tooltip', HTMLDivElement));
   const store = new FsStore();
-  const city = new City(canvas, element('labels', HTMLDivElement));
   const clock = new Clock(
     element('hour', HTMLInputElement),
     element('hour-text', HTMLOutputElement),
@@ -146,6 +165,8 @@ function run(token: string, status: StatusLine): void {
   let coverage: Coverage = { scanning: true, unwatched: 0 };
   let inKeyframe = true; // nothing to show before the first one is complete
   let connected = false;
+  /** Whether the graphics card has dropped the city, for example because its driver was restarted. */
+  let isDropped = false;
   let panelsDue = 0;
   let placesDue = 0;
   /** The land on which the landmarks stand. */
@@ -639,7 +660,9 @@ function run(token: string, status: StatusLine): void {
   };
 
   const updatePanels = (): void => {
-    status.set(coverage.scanning ? 'info' : 'ok', `${formatCount(store.size)} files so far…`);
+    if (!isDropped) {
+      status.set(coverage.scanning ? 'info' : 'ok', `${formatCount(store.size)} files so far…`);
+    }
     const ui = element('ui', HTMLElement);
     if (ui.hidden) {
       ui.hidden = false;
@@ -710,6 +733,14 @@ function run(token: string, status: StatusLine): void {
       const spot = city.pick(event.clientX, event.clientY);
       select(typeof spot === 'number' ? (store.ids[spot] ?? null) : spot);
     }
+  });
+
+  canvas.addEventListener('webglcontextlost', () => {
+    isDropped = true;
+    status.set('error', 'The graphics card stopped drawing the city. Waiting for it…');
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    window.location.reload(); // everything on the card is gone, so start over
   });
 
   const source = new WebSocketSource(webSocketUrl(window.location), token);
