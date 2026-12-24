@@ -35,7 +35,7 @@ import {
 } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
-// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2.
+// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2. &load= sets the load of the system.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
 // processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
@@ -331,7 +331,11 @@ function madeUpKernel(calm: boolean): FactStore {
       each((i) => ({ core: Math.floor(i / 2), package: 0 })),
     ),
     facts('load', {
-      '': { 'load 1 min': bad(21, 0.4), 'load 5 min': bad(9, 0.5), 'load 15 min': bad(4, 0.3) },
+      '': {
+        'load 1 min': Number(query.get('load') ?? bad(21, 0.4)),
+        'load 5 min': bad(9, 0.5),
+        'load 15 min': bad(4, 0.3),
+      },
     }),
     facts('pressure', {
       cpu: { 'some avg10': bad(62, 0) },

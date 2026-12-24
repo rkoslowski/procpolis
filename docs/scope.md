@@ -315,7 +315,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
-| Uptime and load average | M2 ride | Detail | yes | Info panel of the power station |
+| Uptime and load average | M2 ride | Look | yes | The trains of the Ringbahn: the more load, the more of them (ADR 0037, decided 2026-12-24). The numbers and the uptime are in the info panel of the power station |
 | Pressure stall info | M2 ride | Detail | yes | Info panel of the power station |
 | Clocks and time sync | R3 | Look | yes | A clock in the timetable, green when synchronized; offset, estimated and maximum error and the clock source in the inspector (`adjtimex`, which only asks; the unit drops `ProtectClock=`, which blocks asking too) |
 | Journal | R3 | Look | yes | sd-journal with `CAP_DAC_READ_SEARCH`, the system journal only (ADR 0031): a unit says in its info panel how many errors and warnings it wrote in the last hour, with its last message; what has no unit (programs without a unit, stopped units) gets the section "Journal". Priorities warning and above; at most 200 places |

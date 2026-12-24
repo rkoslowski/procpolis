@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { MOST_TRAINS, startOf, trainsFor } from '../layout/ringbahn';
 import type { Point, Terrain } from '../layout/terrain';
 import { DAY } from './kit/material';
 
 // The Ringbahn (ADR 0037): the circle line around the inner city, on a viaduct of brick like that of the Stadtbahn. Trains
-// run on it in both directions. In units of the city: one is two meters.
+// run on it in both directions, more of them the higher the load of the system. In units of the city: one is two meters.
 
 /** The height of the tracks, half of the width of the viaduct, and where the middle of a track is. */
 const TRACK = 4;
@@ -13,11 +14,13 @@ const HALF = 3.1;
 const LANE = 1.35;
 /** How deep its piers reach: down to the river bed. */
 const FOOT = -1.6;
-const TRAINS = 10;
-const CARS = 4;
+/** A full train, about 150 m long. */
+export const CARS = 8;
 const CAR = { length: 9, gap: 0.5, width: 1.5, height: 1.9 } as const;
 /** In units per second: about 60 km/h. */
 const PACE = 8;
+/** How long a train takes to appear or to leave. */
+const APPEAR_MS = 1500;
 
 const painted = (geometry: THREE.BufferGeometry, hex: string, shine = 0): THREE.BufferGeometry => {
   const plain = geometry.index === null ? geometry : geometry.toNonIndexed();
@@ -121,6 +124,9 @@ export class Ringbahn {
   /** How long the line is, and how far the trains have come on it. */
   private whole = 0;
   private way = 0;
+  /** How many trains should run, and how much of each is there already, from 0 to 1. */
+  private count = 0;
+  private readonly there = new Float32Array(MOST_TRAINS);
   private before = 0;
 
   constructor() {
@@ -137,10 +143,30 @@ export class Ringbahn {
           '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.84, 0.55) * vShine * (1.0 - day);',
         );
     };
-    this.trains = new THREE.InstancedMesh(carModel(), this.material, TRAINS * CARS);
+    this.trains = new THREE.InstancedMesh(carModel(), this.material, MOST_TRAINS * CARS);
     this.trains.frustumCulled = false;
     this.group.add(this.trains);
     this.group.visible = false;
+  }
+
+  /** Lets more or fewer trains run. `traffic` goes from 0 to 1. */
+  run(traffic: number): void {
+    this.count = trainsFor(traffic, this.count);
+  }
+
+  /** How far a ray goes until it hits the line or a train, or null. */
+  pick(raycaster: THREE.Raycaster): number | null {
+    return this.line.length === 0
+      ? null
+      : (raycaster.intersectObject(this.group, true)[0]?.distance ?? null);
+  }
+
+  /** Where its name goes: over its ends in the north and in the south. */
+  get labels(): THREE.Vector3[] {
+    const inOrder = this.line.toSorted((a, b) => a.z - b.z);
+    return [inOrder.at(0), inOrder.at(-1)].flatMap((end) =>
+      end === undefined ? [] : [new THREE.Vector3(end.x, TRACK + CAR.height + 1, end.z)],
+    );
   }
 
   show({ ring }: Terrain): void {
@@ -172,38 +198,56 @@ export class Ringbahn {
     });
     this.viaduct = viaduct;
     this.group.add(viaduct);
+    // The trains move, but never away from the line.
+    const far = Math.max(...ring.map(({ x, z }) => Math.hypot(x, z)));
+    this.trains.boundingSphere = new THREE.Sphere(new THREE.Vector3(), far + 2 * CAR.length);
     this.place();
   }
 
   animate(now: number): void {
     const elapsed = Math.min(100, now - this.before);
     this.before = now;
-    if (this.line.length === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (this.line.length === 0) {
       return;
     }
-    this.way += (elapsed / 1000) * PACE;
+    // Without motion the trains stand still, but there are still as many as the load says.
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.way += still ? 0 : (elapsed / 1000) * PACE;
+    const step = still ? 1 : elapsed / APPEAR_MS;
+    this.there.forEach((share, train) => {
+      this.there[train] = Math.min(1, Math.max(0, share + (train < this.count ? step : -step)));
+    });
     this.place();
   }
 
   /** Puts all cars where they are now. Every other train runs the other way, on the other track. */
   private place(): void {
     const matrix = new THREE.Matrix4();
-    for (let train = 0; train < TRAINS; train++) {
-      const way = train % 2 === 0 ? 1 : -1;
-      const start = (train / TRAINS) * this.whole + way * this.way;
+    const size = new THREE.Matrix4();
+    let cars = 0;
+    for (let train = 0; train < MOST_TRAINS; train++) {
+      const share = this.there[train] ?? 0;
+      if (share === 0) {
+        continue;
+      }
+      const [way, from] = startOf(train);
+      const start = from * this.whole + way * this.way;
+      size.makeScale(share, share, share);
       for (let car = 0; car < CARS; car++) {
         const at = start - way * car * (CAR.length + CAR.gap);
         const [x, z, angle] = this.pointAt(at);
         matrix
           .makeRotationY(-angle)
+          .multiply(size)
           .setPosition(
             x - way * LANE * Math.sin(angle),
             TRACK + 0.08,
             z + way * LANE * Math.cos(angle),
           );
-        this.trains.setMatrixAt(train * CARS + car, matrix);
+        this.trains.setMatrixAt(cars++, matrix);
       }
     }
+    this.trains.count = cars;
     this.trains.instanceMatrix.needsUpdate = true;
   }
 

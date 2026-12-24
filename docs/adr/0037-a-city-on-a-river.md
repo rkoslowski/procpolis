@@ -29,7 +29,10 @@ they move apart, until whole districts lie between them. They keep their order f
 **The river has a fixed course.** It bends between the landmarks and further outside. The system stays on its north bank, everything else on the
 south bank. A promenade and a road follow both banks, and bridges cross it wherever there are houses on both sides.
 
-**The Ringbahn runs around the landmarks** on a viaduct of brick, as soon as they are spread. No house stands below it.
+**The Ringbahn runs around the landmarks** on a viaduct of brick, as soon as they are spread. No house stands below it. Its trains
+show the load of the system, the average of the last minute: one for each tenth of what the processors can take on. With ten trains, every processor has
+work. Up to twenty run when programs have to wait, and none without any load. Their number says it, not their speed, so it can be read at a
+glance and without motion too. A click on the line opens the load in the info panel.
 
 ## Alternatives considered
 
@@ -47,4 +50,4 @@ south bank. A promenade and a road follow both banks, and bridges cross it where
   1,151), and 231 of 901 in Firefox (before: 222 of 909). So Firefox has the same old problem, and not a new one.
 - A corner of the river, a notch in the edge or a landmark can lie between two parts of a folder. Its piece of the path goes on behind it.
 - When a city grows so much that it gets a new outline, the landmarks can move a little.
-- The trains are the only motion that doesn't show anything of the system. Whether they should is on the [to-do list](../todo.md).
+- A small city has no Ringbahn. There, the load is only in the info panel of the power station, as before.

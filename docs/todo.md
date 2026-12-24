@@ -179,8 +179,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] The river winds through the city, with houses and bridges along it.
 - [x] Spread the landmarks: still in the inner city, but not all next to each other, with files between them.
 - [x] The Ringbahn: a circle line of the S-Bahn around the inner city.
-- [ ] Decide what the trains of the Ringbahn show. Everywhere else, motion means that something flows. They could run faster or
-      more often with the load of the system, or stay a decoration.
+- [x] The trains of the Ringbahn show the load of the system: the higher it is, the more of them run.
 - [ ] A more beautiful and much calmer page around the city. Today every panel is open at once, which is overwhelming. At first one
       sees only the city, and a small, nice way to find out what one can do in it.
 - [ ] Search: type the name of a file or program, and fly there.

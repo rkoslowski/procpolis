@@ -55,6 +55,8 @@ const LENS_OTHER = new THREE.Color(0x8d8f94);
 const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
+/** The place that the Ringbahn stands for: the load of the system. */
+const LOAD = 'load/';
 /** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
 const SKYLINE = 200;
 /** How far the river reaches, compared with the city: it ends in the haze. */
@@ -366,6 +368,7 @@ export class City {
   /** Shows the quarters next to the files. */
   showPlaces(plan: CivicPlan, plots: Readonly<Record<string, Rect>>): void {
     this.landmarks.show(plan, plots);
+    this.ringbahn.run(this.landmarks.find(LOAD)?.building?.pace ?? 0);
     this.placeMarker();
   }
 
@@ -508,35 +511,43 @@ export class City {
       return [{ at: new THREE.Vector3(0, BANK, 0), width: Infinity, name: () => 'Center' }];
     }
     const places = this.landmarks.places.filter(({ isDetail }) => isDetail !== true);
-    return places.map((place): Nameable => {
-      const { quarter, section, building, label } = place;
-      const { x, z, width, depth, base, height } = place.box;
-      return building === null || isGround(place)
-        ? {
-            // In front of what stands on it.
-            at:
-              label === undefined
-                ? new THREE.Vector3(x + width / 2, base, z + depth)
-                : new THREE.Vector3(label.x, label.y, label.z),
-            // The names of the landmarks come first.
-            width: section === null ? width * 3 : width,
-            name: () =>
-              building === null && section === null
-                ? quarter.name
-                : displayName(
-                    building?.label ?? building?.name ?? section?.label ?? section?.name ?? '',
-                    40,
-                  ),
-          }
-        : {
-            at:
-              label === undefined
-                ? new THREE.Vector3(x + width / 2, base + height, z + depth / 2)
-                : new THREE.Vector3(label.x, label.y, label.z),
-            width: width * 2, // a building is narrower than its name
-            name: () => displayName(building.label ?? building.name, 40),
-          };
-    });
+    const load = this.landmarks.find(LOAD)?.building;
+    const names = this.ringbahn.labels.map((at): Nameable => ({
+      at,
+      width: 350, // like a large landmark, because it goes around all of them
+      name: () => (load == null ? 'Ringbahn' : `Ringbahn: load ${displayName(load.summary, 20)}`),
+    }));
+    return names.concat(
+      places.map((place): Nameable => {
+        const { quarter, section, building, label } = place;
+        const { x, z, width, depth, base, height } = place.box;
+        return building === null || isGround(place)
+          ? {
+              // In front of what stands on it.
+              at:
+                label === undefined
+                  ? new THREE.Vector3(x + width / 2, base, z + depth)
+                  : new THREE.Vector3(label.x, label.y, label.z),
+              // The names of the landmarks come first.
+              width: section === null ? width * 3 : width,
+              name: () =>
+                building === null && section === null
+                  ? quarter.name
+                  : displayName(
+                      building?.label ?? building?.name ?? section?.label ?? section?.name ?? '',
+                      40,
+                    ),
+            }
+          : {
+              at:
+                label === undefined
+                  ? new THREE.Vector3(x + width / 2, base + height, z + depth / 2)
+                  : new THREE.Vector3(label.x, label.y, label.z),
+              width: width * 2, // a building is narrower than its name
+              name: () => displayName(building.label ?? building.name, 40),
+            };
+      }),
+    );
   }
 
   /** Lights up buildings to which something just happened. */
@@ -659,6 +670,10 @@ export class City {
     const file = pickRow(this.drawn.layout, ray);
     const place = this.landmarks.pick(ray);
     const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
+    const line = this.ringbahn.pick(this.raycaster);
+    if (line !== null && line < nearest && this.landmarks.find(LOAD) !== undefined) {
+      return LOAD;
+    }
     return place?.distance === nearest ? place.id : (file?.row ?? null);
   }
 

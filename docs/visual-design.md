@@ -38,8 +38,9 @@ districts between them in a large one. One meter of a landmark is as long as one
 | North | Power (Power station, Fire station); government (Reichstag, TV Tower, Town hall); harbor (Shipyard, Container terminal) |
 | South | Storage (Gasometer, disks); City gates, across the river from the TV Tower; programs (Apps, Workshop, Tacheles) |
 
-Once the landmarks are spread, the **Ringbahn** runs around them on a viaduct of brick, with red and ochre trains in both directions. They show
-nothing of the system so far, and stand still for whoever prefers less motion.
+Once the landmarks are spread, the **Ringbahn** runs around them on a viaduct of brick, with red and ochre trains in both directions. They
+show the load of the last minute: a train for each tenth of what the processors can take on. With ten, every processor has work; with up to
+twenty, programs wait. The label says the number, and a click opens it in the info panel.
 
 A landmark that has nothing to show on this machine is a small park. When there are more things than fit, one stands for several,
 and its label says so.
@@ -117,7 +118,8 @@ minute), Security (runs with extra rights; anyone may change it; extra rights fo
 | Energy use | In front of the plant a substation with gray transformers, and the power lines behind it. Both shine from blue to red with the watts |
 | Power and battery | Ten white containers with a strip of light each: one per 10% of charge, orange when nearly empty. One post beside them, green when plugged in |
 | GPU | A field of twenty solar panels: the busier the graphics card, the more of them shine. "Load unknown" when the driver doesn't say. A card without a GPU of its own (DisplayLink) is only in the info panel |
-| Run queue per CPU, load average, pressure (PSI), memory of the graphics card | Only in the info panel |
+| Load average | The trains of the Ringbahn, see "The center on the Spree". A small city has none, so there it is only in the info panel |
+| Run queue per CPU, pressure (PSI), memory of the graphics card | Only in the info panel |
 
 ### Fire station: interrupts
 

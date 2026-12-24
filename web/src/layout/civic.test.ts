@@ -153,6 +153,11 @@ const SYSTEM: readonly FactGroup[] = [
   facts('a new group', { thing: { key: 'value', other: 1 } }),
 ];
 
+it('says how many trains the load needs', () => {
+  // A load of 3 on two processors, of the 4 at which all trains run.
+  expect(find(storeWith(...SYSTEM), 'load/').pace).toBe(0.75);
+});
+
 describe('planQuarters', () => {
   it('shows every fact in exactly one building, except those of the inspector', () => {
     const shown = buildingsOf(planQuarters(storeWith(...SYSTEM))).flatMap((building) =>
