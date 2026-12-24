@@ -37,6 +37,7 @@ import { Landmarks } from './landmarks';
 import { Parks } from './parks';
 import { Ring } from './ring';
 import { Ringbahn } from './ringbahn';
+import { isSamePlace, RISE_SECONDS, riseTo, setRiseTime, type Rise } from './rise';
 import { River } from './river';
 import { Roads } from './roads';
 import { Shine } from './shine';
@@ -83,6 +84,9 @@ const RIVER_REACHES = 3;
 const LAND_REACHES = 12;
 /** From this far away, the center has one name instead of one for each landmark. */
 const ONE_NAME_FROM = 1500;
+
+/** With more changes at once, nobody could follow them anyway. */
+const MOST_RISING = 2000;
 
 /** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
 export type Spot = number | string;
@@ -161,6 +165,13 @@ export class City {
   private groundDrawn: { readonly layout: CityLayout; readonly changes: number } | null = null;
   /** Where the camera was when the models were chosen, and whether anything else changed since. */
   private readonly chosenFrom = new THREE.Matrix4();
+  /** Where the houses were that are about to change. */
+  private readonly before = new Map<number, Box>();
+  /** Houses that come out of the ground, and those that are gone since the models were chosen. */
+  private readonly rising = new Map<number, Rise>();
+  private readonly gone = new Set<number>();
+  /** When the last one of them is done. */
+  private risingUntil = 0;
   private shadowsStale = true;
   private shadowsDue = 0;
   private modelsStale = true;
@@ -293,6 +304,8 @@ export class City {
     this.store = store;
     this.scene.add(drawn.boxes.group, drawn.sheets.group);
     this.glows.clear();
+    this.rising.clear();
+    this.gone.clear();
     for (const row of this.models.rows) {
       this.writeBox(row, drawn);
     }
@@ -311,6 +324,42 @@ export class City {
     this.labelsDue = 0;
   }
 
+  /** Comes before the plan changes: remembers where these rows are, so that they can move. */
+  remember(rows: readonly number[]): void {
+    this.before.clear();
+    if (this.drawn !== null && rows.length <= MOST_RISING && !isStill()) {
+      for (const row of rows) {
+        this.before.set(row, boxOf(this.drawn.layout, row));
+      }
+    }
+  }
+
+  /** Lets new houses rise and old ones sink. */
+  private raise({ layout, boxes }: Drawn): void {
+    const now = performance.now() / 1000;
+    for (const [row, [when]] of this.rising) {
+      if (now - when > RISE_SECONDS) {
+        this.rising.delete(row);
+      }
+    }
+    for (const [row, before] of this.before) {
+      const after = boxOf(layout, row);
+      if (!isSamePlace(before, after)) {
+        this.gone.add(row);
+      }
+      const rise = layout.buildings[row] === Building.Folder ? null : riseTo(before, after, now);
+      if (rise !== null) {
+        this.rising.set(row, rise);
+        boxes.setRise(row, rise);
+      }
+    }
+    if (this.before.size > 0) {
+      // A little longer, so that the last shadow is that of the finished house.
+      this.risingUntil = (now + RISE_SECONDS) * 1000 + 2 * SHADOW_INTERVAL_MS;
+    }
+    this.before.clear();
+  }
+
   /**
    * Shows what is different in the city since the last time. `changed` are the rows with other boxes, `touched` those
    * with any change.
@@ -327,6 +376,7 @@ export class City {
     for (const row of changed) {
       this.writeBox(row, drawn);
     }
+    this.raise(drawn);
     this.recolor(touched);
     this.recolor(changed);
     this.placeMarker();
@@ -708,6 +758,7 @@ export class City {
           String(row),
           { ...box, height: box.height * this.models.eaves(row) },
           glow,
+          this.rising.has(row) ? RISE_SECONDS : 0,
         );
       }
     }
@@ -801,7 +852,16 @@ export class City {
     if (now >= this.modelsDue && (moved || this.modelsStale || this.models.hasNews)) {
       this.chosenFrom.copy(this.camera.matrixWorld);
       const height = this.canvas.clientHeight;
-      const swapped = this.models.choose(layout, this.camera, height, this.paintOf, this.litOf);
+      const moves = { now: now / 1000, gone: this.gone, rising: this.rising };
+      const swapped = this.models.choose(
+        layout,
+        this.camera,
+        height,
+        this.paintOf,
+        this.litOf,
+        moves,
+      );
+      this.gone.clear();
       for (const row of swapped) {
         this.writeBox(row, drawn);
       }
@@ -814,6 +874,8 @@ export class City {
     }
     this.landmarks.look(this.camera);
     this.shadowsStale = this.river.look(this.camera) || this.shadowsStale;
+    // Shadows grow with their houses.
+    this.shadowsStale ||= now < this.risingUntil;
     if ((this.shadowsStale || this.landmarks.shadowsStale) && now >= this.shadowsDue) {
       this.shadowsStale = false;
       this.landmarks.shadowsStale = false;
@@ -856,6 +918,7 @@ export class City {
       }
       this.drawnAt = now;
       this.glows.animate(now);
+      setRiseTime(now);
       this.landmarks.animate(now);
       this.ringbahn.animate(now);
       this.fitRange();

@@ -149,9 +149,12 @@ export class Glows {
     this.group.add(mesh);
   }
 
-  /** Lights up what stands in `box`, whose roof is its lid. `id` names it, so that it never has two lights. Red isn't replaced by others. */
-  light(id: string, { x, z, width, depth, base, height }: Box, glow: Glow): void {
-    const now = this.time.value;
+  /**
+   * Lights up what stands in `box`, whose roof is its lid. `id` names it, so that it never has two lights. Red isn't replaced
+   * by others. It waits for `delay` seconds, for example until a new house stands.
+   */
+  light(id: string, { x, z, width, depth, base, height }: Box, glow: Glow, delay = 0): void {
+    const now = this.time.value + delay;
     const old = this.slots.get(id);
     if (old?.glow === 'failed' && glow !== 'failed' && old.until > now) {
       return;

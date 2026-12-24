@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import { addRise } from '../rise';
 import { Surface } from './builder';
 
 // How surfaces look (ADR 0033): computed in the shader, not painted. Bricks, tiles and plaster are
@@ -246,6 +247,7 @@ Look lookOf(int surface, vec3 base, vec2 p, float pixel) {
 export function houseMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
+    addRise(shader);
     shader.uniforms.day = DAY;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${HOUSE_VERTEX}`)
@@ -337,6 +339,7 @@ const FAR_ROOFS: readonly THREE.ColorRepresentation[] = [
 export function boxMaterial(): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
+    addRise(shader);
     shader.uniforms.day = DAY;
     shader.uniforms.roofs = { value: FAR_ROOFS.map((color) => new THREE.Color(color)) };
     shader.vertexShader = shader.vertexShader

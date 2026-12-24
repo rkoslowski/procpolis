@@ -24,6 +24,10 @@ class Stub {
     this.calls.push('new');
   }
 
+  remember(): void {
+    this.calls.push('remembered');
+  }
+
   update(): void {
     this.calls.push('changed');
   }
@@ -54,7 +58,7 @@ describe('Updater', () => {
     expect(updater.layout.side).toBeGreaterThan(0);
     store.applyCreates(columns([file(12, 2)]));
     expect(updater.step(1e12)).toEqual({ rows: [store.indexOf(12)], isFirst: false });
-    expect(city.calls).toEqual(['new', 'changed']);
+    expect(city.calls).toEqual(['new', 'remembered', 'changed']);
     expect(updater.step(1e13)).toBeNull();
   });
 
@@ -69,7 +73,7 @@ describe('Updater', () => {
     expect(wait()).toBeLessThan(Infinity);
     expect(updater.layout).not.toBe(old);
     expect(updater.step(1e12)?.rows).toEqual([store.indexOf(12)]);
-    expect(city.calls).toEqual(['new', 'new', 'changed']);
+    expect(city.calls).toEqual(['new', 'new', 'remembered', 'changed']);
   });
 
   it('drops an unfinished city when the store starts over', () => {
