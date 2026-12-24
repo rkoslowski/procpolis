@@ -9,6 +9,7 @@ import { placeQuarters, type CivicPlan } from './layout/civic-layout';
 import type { CityLayout } from './layout/districts';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { roadsFrom, type Road } from './layout/roads';
+import { trainsFor } from './layout/ringbahn';
 import { programOf, type Registered } from './layout/registry';
 import type { Terrain } from './layout/terrain';
 import { takeToken } from './net/token';
@@ -41,13 +42,18 @@ import {
   type ProgramKey,
   type Pulses,
 } from './store/programs';
+import { addChoices } from './ui/choices';
 import { Clock } from './ui/clock';
 import { EntityList, type ListItem } from './ui/entity-list';
-import { formatCount, formatSize, formatTime } from './ui/format';
+import { find } from './ui/find';
+import { formatCount, formatPeople, formatSize, formatTime } from './ui/format';
 import { inspect, Inspector } from './ui/inspector';
 import { Legend } from './ui/lens-panel';
+import { MapWindow } from './ui/map-window';
 import { showMounts } from './ui/mount-panel';
-import { describePlace, inspectPlace, neighbors, programFile, quarterList } from './ui/places';
+import { planNetwork, rideFrom, type Network } from './ui/network';
+import { NetworkMap, Ride } from './ui/network-map';
+import { describePlace, inspectPlace, neighbors, programFile } from './ui/places';
 import {
   busiest,
   inspectProcess,
@@ -60,6 +66,20 @@ import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
 import { Updater } from './updater';
+
+/** The look without a lens. */
+const NORMAL = 'Normal';
+/** The places of the load and of the disks. */
+const LOAD = 'load/';
+const STORAGE = 'quarter/Storage';
+
+function svg(id: string): Element {
+  const found = document.getElementById(id);
+  if (found === null) {
+    throw new Error(`index.html lacks #${id}`);
+  }
+  return found;
+}
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -77,15 +97,19 @@ const PANEL_INTERVAL_MS = 500;
 const LENS_INTERVAL_MS = 60_000;
 const MAX_CHANGES = 12;
 const MAX_MATCHES = 100;
-const MAX_BUSY = 8;
+const MAX_BUSY = 24;
 /** As many buildings as the registry has room for. */
 const MAX_PROGRAMS = 60;
 /** A press that moves further than this is a drag, not a click. */
 const CLICK_TOLERANCE_PX = 5;
+/** Set once somebody found out how to use the city. */
+const KNOWS_KEY = 'procpolis.knows';
+/** From when to when the signs are light, in hours. */
+const DAY = { from: 6, to: 20 };
 
 function describeCoverage({ scanning, unwatched }: Coverage): string {
   if (scanning) {
-    return 'scanning…';
+    return 'still reading more';
   }
   return unwatched === 0
     ? 'live'
@@ -113,6 +137,7 @@ function run(token: string, status: StatusLine): void {
     element('hour-now', HTMLInputElement),
     (hour) => {
       city.setHour(hour);
+      document.body.classList.toggle('night', hour < DAY.from || hour > DAY.to);
     },
   );
   const log = new ChangeLog(MAX_CHANGES);
@@ -148,11 +173,15 @@ function run(token: string, status: StatusLine): void {
   // A file by its ID, not by its row: that belongs to another file once this one is deleted.
   let selected: Spot | null = null;
   const rowOf = (id: number): number | null => store.indexOf(id) ?? null;
-  const inspector = new Inspector(
-    element('inspector', HTMLElement),
-    element('inspector-title', HTMLElement),
-    element('inspector-facts', HTMLElement),
-  );
+  const inspector = new Inspector(element('inspector', HTMLElement), {
+    title: element('inspector-title', HTMLElement),
+    now: element('inspector-now', HTMLElement),
+    about: element('inspector-about', HTMLElement),
+    few: element('inspector-facts', HTMLElement),
+    more: element('inspector-more', HTMLDetailsElement),
+    moreTitle: element('inspector-more-title', HTMLElement),
+    others: element('inspector-others', HTMLElement),
+  });
   const seconds = (): number => performance.now() / 1000;
   /** What the inspector says about something, or null if it is gone. */
   const study = (
@@ -236,7 +265,24 @@ function run(token: string, status: StatusLine): void {
         : ((typeof home === 'string' ? findPlace(home)?.building?.people : crowd.get(home)) ?? []);
     return roadsFrom({ home, people }, processes, store, sockets, seconds());
   };
+  /** The station of what is selected: the landmark it is, or stands in. */
+  const stationOfSelected = (): string | null => {
+    const spot = whereIs(selected);
+    const place = typeof spot === 'string' ? findPlace(spot) : undefined;
+    return place === undefined ? null : `quarter/${place.quarter.name}`;
+  };
+  const showStations = (): void => {
+    const at = stationOfSelected();
+    networkMap.show(network, at);
+    ride.show(network, at);
+    // On the card of the landmark itself, say why its station is red.
+    const station = at === null || at !== selected ? null : rideFrom(network, at)?.at;
+    element('inspector-care', HTMLElement).textContent = station?.needsCare ? station.value : '';
+    element('mounts-panel', HTMLDetailsElement).hidden =
+      selected !== STORAGE || mounts.length === 0;
+  };
   const showSelected = (): void => {
+    showStations();
     const found = study(selected);
     if (found === null) {
       selected = null;
@@ -254,21 +300,112 @@ function run(token: string, status: StatusLine): void {
       nearby.show(found.nearby());
     }
   };
+  /** The hint goes for good once it isn't needed. */
+  const learned = (): void => {
+    element('hint', HTMLElement).hidden = true;
+    window.localStorage.setItem(KNOWS_KEY, 'yes');
+  };
   const select = (id: Spot | null): void => {
+    if (id !== null) {
+      learned();
+    }
     selected = id;
     showSelected();
   };
+  const goButton = element('inspector-go', HTMLButtonElement);
+  for (const move of ['pointerdown', 'wheel'] as const) {
+    canvas.addEventListener(
+      move,
+      () => {
+        goButton.hidden = false;
+      },
+      { passive: true },
+    );
+  }
   const goTo = (id: Spot): void => {
     const spot = whereIs(id);
     if (spot !== null) {
+      if (mapWindow.isOpen) {
+        mapWindow.close(); // or it would hide what one wants to see
+      }
       select(id);
       city.flyTo(spot);
+      goButton.hidden = true; // until somebody looks elsewhere
     }
   };
+  let network: Network = { north: [], south: [] };
+  let trains = 0;
+  const networkMap = new NetworkMap(
+    { north: element('north', HTMLElement), south: element('south', HTMLElement) },
+    svg('mini-stations'),
+    [...document.querySelectorAll('.train')],
+    goTo,
+  );
+  const ride = new Ride(element('ride', HTMLElement), goTo);
+  element('load', HTMLButtonElement).addEventListener('click', () => {
+    goTo(LOAD);
+  });
+  const results = new EntityList<Spot>(element('results', HTMLElement), goTo);
+  const search = (): readonly ListItem<Spot>[] => find(mapWindow.text, plan, processes, store);
+  const mapWindow = new MapWindow(
+    {
+      map: element('map', HTMLElement),
+      opener: element('map-open', HTMLButtonElement),
+      closer: element('map-close', HTMLButtonElement),
+      search: element('search', HTMLInputElement),
+      tabs: [...document.querySelectorAll<HTMLButtonElement>('#views button')],
+      viewOf: (view) => element(`view-${view}`, HTMLElement),
+    },
+    () => {
+      learned();
+      showMap();
+      if (mapWindow.view === 'results') {
+        const found = search();
+        results.show(found);
+        element('no-results', HTMLElement).textContent =
+          found.length === 0
+            ? `Nothing here has “${displayName(mapWindow.text, 60)}” in its name.`
+            : '';
+      }
+    },
+    () => {
+      const best = search()[0]?.id ?? null;
+      if (best !== null) {
+        goTo(best);
+      }
+    },
+  );
+  const settings = element('settings', HTMLElement);
+  const settingsOpener = element('settings-open', HTMLButtonElement);
+  const showSettings = (isOpen: boolean): void => {
+    settings.hidden = !isOpen;
+    settingsOpener.setAttribute('aria-expanded', String(isOpen));
+  };
+  settingsOpener.addEventListener('click', () => {
+    showSettings(settings.hidden !== false);
+  });
+  element('settings-close', HTMLButtonElement).addEventListener('click', () => {
+    showSettings(false);
+    settingsOpener.focus();
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault(); // some browsers empty the search themselves
+      if (mapWindow.isOpen) {
+        mapWindow.back();
+      } else if (!settings.hidden) {
+        showSettings(false);
+      } else {
+        select(null);
+      }
+    } else if (event.key === '/' && !mapWindow.isOpen && connected) {
+      event.preventDefault(); // or the slash would be the first thing to search for
+      mapWindow.open();
+    }
+  });
   const nearby = new EntityList<Spot>(element('inspector-places', HTMLElement), goTo);
   const peopleList = new EntityList<string>(element('people', HTMLElement), goTo);
-  const quarters = new EntityList<string>(element('quarters', HTMLElement), goTo);
-  element('inspector-go', HTMLButtonElement).addEventListener('click', () => {
+  goButton.addEventListener('click', () => {
     if (selected !== null) {
       goTo(selected);
     }
@@ -279,7 +416,7 @@ function run(token: string, status: StatusLine): void {
 
   const changeList = new EntityList(element('changes', HTMLElement), goTo);
   const matchList = new EntityList(element('matches', HTMLElement), goTo);
-  const lensChoice = element('lens', HTMLSelectElement);
+  let lensName = NORMAL;
   const lenses = [runningLens(processes), ...LENSES];
   /** When time alone may have put files into another category. */
   let lensDue = 0;
@@ -300,21 +437,22 @@ function run(token: string, status: StatusLine): void {
   };
   /** Applies the chosen lens to the store as it is now. */
   const openLens = (): void => {
-    const { value } = lensChoice;
     const chosen =
-      MOUNT_LENSES.find(({ label }) => label === value)?.create(store, mounts) ??
-      lenses.find(({ label }) => label === value);
+      MOUNT_LENSES.find(({ label }) => label === lensName)?.create(store, mounts) ??
+      lenses.find(({ label }) => label === lensName);
     lens = chosen === undefined ? null : new LensView(chosen, store);
     lensDue = performance.now() + LENS_INTERVAL_MS;
     city.setLens(lens);
     legend.open(lens);
     showMatches();
   };
-  lensChoice.add(new Option('Normal'));
-  for (const { label } of [...lenses, ...MOUNT_LENSES]) {
-    lensChoice.add(new Option(label));
-  }
-  lensChoice.addEventListener('change', openLens);
+  const lensNames = [NORMAL, ...[...lenses, ...MOUNT_LENSES].map(({ label }) => label)];
+  addChoices(element('lens', HTMLElement), lensNames, (name) => {
+    lensName = name;
+    // Whoever closes the card should still know why the city is so colorful.
+    settingsOpener.textContent = name === NORMAL ? 'Light and color' : `Color: ${name}`;
+    openLens();
+  });
 
   // The same for people.
   const peopleChoice = element('people-lens', HTMLSelectElement);
@@ -454,32 +592,42 @@ function run(token: string, status: StatusLine): void {
     if (lens !== null) {
       city.recolor(lens.update(programs));
     }
-    if (!quarters.busy) {
-      quarters.show(quarterList(plan));
-    }
+    const { terrain: land } = updater.layout;
+    network = planNetwork(plan, (x) => land.riverAt(x));
+    trains = trainsFor(findPlace(LOAD)?.building?.pace ?? 0, trains);
+    networkMap.showTrains(trains);
     const end = performance.now();
     placesDue = end + (end - start) / UPDATE_SHARE;
   };
 
-  const updatePanels = (): void => {
-    status.set(
-      'ok',
-      `${formatCount(store.size)} files and folders · ${describeCoverage(coverage)}`,
-    );
-    showSelected();
-    element('people-title', HTMLElement).textContent =
-      `Inhabitants (${formatCount(processes.byId.size)})`;
-    element('starts', HTMLParagraphElement).textContent = describeStarts(
-      programs,
-      facts.number('lives', '', 'watched'),
-    );
-    if (!peopleList.busy) {
-      showInhabitants();
+  /** Fills the open view of the map. Nobody sees the others. */
+  const showMap = (): void => {
+    if (!mapWindow.isOpen) {
+      return;
     }
-    if (lens !== null && !matchList.busy) {
-      showMatches();
+    const [busy] = busiest(processes.byId.keys(), processes, 1);
+    element('busiest-program', HTMLElement).textContent = busy?.name ?? 'None running';
+    const latest = log.recent[0]?.path;
+    element('latest-change', HTMLElement).textContent =
+      latest === undefined
+        ? 'None yet'
+        : displayName(latest.slice(latest.lastIndexOf('/') + 1), 60);
+    element('coverage', HTMLElement).textContent =
+      `${formatCount(store.size)} files and folders, ${formatPeople(processes.byId.size)}, ${describeCoverage(coverage)}`;
+    const load = findPlace(LOAD)?.building;
+    element('load', HTMLButtonElement).hidden = !load;
+    element('load-text', HTMLElement).textContent =
+      `Load ${load?.summary ?? ''}, ${trains === 1 ? '1 train' : `${String(trains)} trains`}`;
+    if (mapWindow.view === 'programs') {
+      element('starts', HTMLParagraphElement).textContent = describeStarts(
+        programs,
+        facts.number('lives', '', 'watched'),
+      );
+      if (!peopleList.busy) {
+        showInhabitants();
+      }
     }
-    if (!changeList.busy) {
+    if (mapWindow.view === 'changes' && !changeList.busy) {
       changeList.show(
         log.recent.map(({ id, kind, path, at }) => ({
           id: kind === 'deleted' ? null : id,
@@ -487,6 +635,20 @@ function run(token: string, status: StatusLine): void {
           detail: `${formatTime(at).slice(-8)}  ${displayName(path, 200)}`,
         })),
       );
+    }
+  };
+
+  const updatePanels = (): void => {
+    status.set(coverage.scanning ? 'info' : 'ok', `${formatCount(store.size)} files so far…`);
+    const ui = element('ui', HTMLElement);
+    if (ui.hidden) {
+      ui.hidden = false;
+      element('hint', HTMLElement).hidden = window.localStorage.getItem(KNOWS_KEY) !== null;
+    }
+    showSelected();
+    showMap();
+    if (lens !== null && !settings.hidden && !matchList.busy) {
+      showMatches();
     }
   };
 
@@ -628,7 +790,7 @@ function run(token: string, status: StatusLine): void {
           const moved = !samePlaces(mounts, message.mounts);
           mounts = message.mounts;
           showMounts(element('mounts-title', HTMLElement), element('mounts', HTMLElement), mounts);
-          if (moved && !inKeyframe && MOUNT_LENSES.some((l) => l.label === lensChoice.value)) {
+          if (moved && !inKeyframe && MOUNT_LENSES.some((l) => l.label === lensName)) {
             openLens();
           }
         }

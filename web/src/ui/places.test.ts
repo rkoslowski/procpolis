@@ -6,7 +6,7 @@ import { FactUnit } from '../protocol/generated/procpolis/proto/fact-unit.js';
 import { FactStore, type Fact } from '../store/facts';
 import { facts } from '../store/testing';
 import { formatDuration, formatFact } from './format';
-import { inspectPlace, neighbors, quarterList } from './places';
+import { inspectPlace, neighbors } from './places';
 
 const fact = (value: number | string, unit: FactUnit, counter = false): Fact => ({
   item: '',
@@ -48,8 +48,8 @@ it('leads from the index to a quarter, to a building, and back', () => {
     facts('modules', { 'evil‮name': { size: 4096 } }),
   ]);
   const plan = placeQuarters(planQuarters(store));
-  const index = quarterList(plan);
-  expect(index.map(({ name }) => name)).toEqual(['Reichstag']);
+  const index = plan.places.filter(({ section }) => section === null);
+  expect(index.map(({ quarter }) => quarter.name)).toEqual(['Reichstag']);
 
   const at = (id: string | null | undefined) => {
     const place = plan.places.find((p) => p.id === id);

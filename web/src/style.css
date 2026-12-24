@@ -1,12 +1,53 @@
+/* The page is a network map of the S-Bahn: white signs, thick lines, and stations as rings (ADR 0039). */
+@font-face {
+  font-family: Cantarell;
+  font-weight: 100 800;
+  src: url('./fonts/Cantarell-VF.otf') format('opentype');
+}
+
+:root {
+  --paper: #fff;
+  --field: #edf0f1;
+  --rule: #cfd5d8;
+  --ink: #14181a;
+  --quiet: #59656b;
+  --north: #3d8b3a;
+  --south: #d39a00;
+  --ring: #9a3a22;
+  --river: #a9d2ec;
+  --train: #ffd23f;
+  --care: #e0342b;
+  --edge: 24px;
+}
+
+/* At night, white signs would be the brightest thing in the city. */
+.night {
+  --paper: #e3e8ea;
+  --field: #d3dadd;
+  --rule: #b4bec3;
+  --quiet: #4c575c;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b1020;
-  color: #dfe7ff;
+  background: #aebfc9;
+  color: var(--ink);
   font:
-    14px/1.4 system-ui,
+    16px/1.35 Cantarell,
+    system-ui,
     sans-serif;
 }
 
@@ -14,8 +55,11 @@ body {
   display: block;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   touch-action: none;
 }
+
+/* Names in the city */
 
 #labels {
   position: fixed;
@@ -28,125 +72,136 @@ body {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgb(10 16 32 / 65%);
-  font-size: 12px;
-  line-height: 16px;
+  padding: 1px 7px 0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-shadow:
+    0 0 3px rgb(0 0 0 / 90%),
+    0 1px 6px rgb(0 0 0 / 80%);
   white-space: pre;
 }
 
-#labels div[hidden] {
-  display: none;
+#labels .sign {
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  text-shadow: none;
 }
 
-/* Two columns of panels over the city. The gaps between them let clicks through. */
-.column {
-  position: fixed;
-  top: 12px;
-  bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  width: min(340px, 45vw);
-  pointer-events: none;
-}
+/* Parts that are used in more than one place */
 
-#left {
-  left: 12px;
-}
-
-#right {
-  right: 12px;
-  align-items: stretch;
-}
-
-.panel {
-  box-sizing: border-box;
-  max-width: 100%;
-  min-height: 0;
-  padding: 6px 10px;
-  overflow: auto;
-  border-radius: 6px;
-  background: rgb(10 16 32 / 85%);
-  pointer-events: auto;
-}
-
-.panel[hidden] {
-  display: none;
-}
-
-/* The status line and the lens stay readable; the long lists give way. */
-#lens-panel,
-#status {
-  flex: none;
-}
-
-details.panel[open] {
-  width: 100%;
-}
-
-#system-panel,
-#people-panel,
-#changes-panel {
-  flex: none;
-  max-height: 45vh;
-}
-
-#changes:empty::after {
-  color: #93a0c8;
-  content: 'Nothing yet';
-}
-
-summary {
-  cursor: pointer;
+.card {
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 30%);
 }
 
 button,
+input,
 select {
-  border: 1px solid #3b4670;
-  border-radius: 4px;
-  background: #17203c;
   color: inherit;
   font: inherit;
 }
 
 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
   cursor: pointer;
 }
 
-button:hover:enabled {
-  background: #24305a;
+button:disabled {
+  cursor: default;
 }
 
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+h2,
+p,
+dl,
+dd,
 ol,
 ul {
-  margin: 4px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 small {
   display: block;
-  color: #93a0c8;
-  font-size: 12px;
+  color: var(--quiet);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+select {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--field);
+}
+
+summary {
+  padding: 4px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.close {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  right: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 26px;
+  line-height: 1;
+  text-align: center;
+}
+
+.close:hover,
+.entities button:hover:enabled,
+.legend button:hover {
+  background: var(--field);
+}
+
+.link {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.note {
+  color: var(--quiet);
+}
+
+.note:empty,
+.legend:empty {
+  display: none;
+}
+
+.body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .entities button {
   display: block;
-  box-sizing: border-box;
   width: 100%;
-  padding: 2px 4px;
-  overflow: hidden;
-  border: 0;
-  background: none;
-  text-align: left;
+  padding: 5px 8px;
+  border-radius: 8px;
 }
 
 .entities button:disabled {
-  opacity: 0.6;
-  cursor: default;
+  color: var(--quiet);
 }
 
 .entities span,
@@ -157,123 +212,915 @@ small {
   white-space: nowrap;
 }
 
-#matches {
-  max-height: 30vh;
-  overflow: auto;
+.entities span {
+  font-weight: 700;
+}
+
+.entities.wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 2px 12px;
+}
+
+/* A station, a lit window, a house. */
+.entities button:not([data-kind='']) {
+  position: relative;
+  padding-left: 36px;
+}
+
+.entities button:not([data-kind=''])::before {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  width: 15px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--quiet);
+  content: '';
+}
+
+.entities button[data-kind='place']::before {
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.entities button[data-kind='program']::before {
+  border: 2px solid var(--ink);
+  background: var(--train);
 }
 
 .legend {
   display: grid;
-  gap: 2px;
-  margin-top: 6px;
+  gap: 1px;
 }
 
-.legend:empty {
-  display: none;
-}
-
-#light-panel {
-  flex: none;
-}
-
-#light-panel label {
-  display: block;
-}
-
-#hour {
-  display: block;
-  width: 100%;
-}
-
-.note {
-  margin: 6px 0 0;
-  opacity: 0.7;
-}
-
-.note:empty {
-  display: none;
-}
-
-.legend div {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
+.legend div,
 .legend button {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  padding: 1px 6px;
-  border-color: transparent;
-  background: none;
-  text-align: left;
+  padding: 3px 8px;
+  border-radius: 8px;
 }
 
 .legend button[aria-pressed='true'] {
-  border-color: #6b7ab5;
+  background: var(--field);
+  font-weight: 700;
 }
 
 .legend i {
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgb(0 0 0 / 25%);
   border-radius: 3px;
 }
 
 .legend b {
   margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
-#inspector header {
+/* Only there while something is not as it should be */
+
+#status {
+  position: fixed;
+  z-index: 3;
+  top: var(--edge);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--edge));
+  padding: 12px 22px;
+  translate: -50% 0;
+}
+
+#status:empty,
+#status[data-level='ok'] {
+  display: none;
+}
+
+#status[data-level='error'] {
+  border-left: 9px solid var(--care);
+  font-weight: 700;
+}
+
+/* The card of a place, a file or a program */
+
+#inspector {
+  position: fixed;
+  top: var(--edge);
+  left: var(--edge);
   display: flex;
-  gap: 6px;
-  align-items: start;
+  flex-direction: column;
+  width: 390px;
+  max-width: calc(100vw - 2 * var(--edge));
+  max-height: calc(100dvh - 2 * var(--edge));
+}
+
+#inspector .body {
+  display: grid;
+  gap: 14px;
+  padding: 22px 26px 20px;
+}
+
+#inspector .body > * {
+  min-width: 0;
 }
 
 #inspector h2 {
-  flex: 1;
-  margin: 0;
+  padding-right: 32px;
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+#inspector-care {
+  color: #a81c14;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+#inspector-care:not(:empty) + #inspector-now {
+  margin-top: -10px;
+}
+
+#inspector-now {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+#inspector-about {
+  margin-top: -10px;
+  overflow-wrap: anywhere;
+}
+
+#inspector p:empty,
+#inspector dl:empty,
+#inspector ol:empty {
+  display: none;
+}
+
+#inspector-go {
+  justify-self: start;
 }
 
 #inspector dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  margin: 6px 0 0;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 4px 18px;
 }
 
 #inspector dt {
-  color: #93a0c8;
-}
-
-#inspector dd {
-  margin: 0;
+  max-width: 130px;
   overflow-wrap: anywhere;
+  color: var(--quiet);
 }
 
+#inspector dd,
 #mounts li {
   overflow-wrap: anywhere;
 }
 
-#status[data-level='ok'] {
-  color: #9affc8;
+#mounts li {
+  padding: 4px 0;
 }
 
-#status[data-level='error'] {
-  color: #ff9a9a;
+#inspector .entities small {
+  white-space: normal;
+}
+
+#inspector .entities,
+#inspector .legend {
+  margin: 0 -8px;
+}
+
+/* The piece of the line at its foot */
+
+.ride {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0 14px 16px;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+}
+
+.ride::before {
+  position: absolute;
+  top: 21px;
+  right: 0;
+  left: 0;
+  height: 8px;
+  background: var(--south);
+  content: '';
+}
+
+.ride[data-line='north']::before {
+  background: var(--north);
+}
+
+.ride[data-end='west']::before {
+  left: 50%;
+}
+
+.ride[data-end='east']::before {
+  right: 50%;
+}
+
+.ride button {
+  position: relative;
+  padding: 42px 4px 0;
+  text-align: center;
+}
+
+.ride b {
+  font-weight: 400;
+}
+
+.ride button:nth-child(2) b {
+  font-weight: 700;
+}
+
+.ride small,
+.ride .none {
+  visibility: hidden;
+}
+
+.ride small {
+  display: none;
+}
+
+/* A station is a ring on its line, red if something there needs attention. */
+.ride button::before,
+.line button::before {
+  position: absolute;
+  left: calc(50% - 13px);
+  width: 26px;
+  height: 26px;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+
+.ride button::before {
+  top: 12px;
+}
+
+.ride .care::before,
+.line .care::before {
+  background: var(--care);
+}
+
+.ride button:nth-child(2)::before,
+.line .at::before {
+  box-shadow: 0 0 0 5px var(--train);
+}
+
+.ride button:hover b,
+.line button:hover b,
+#load:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The corner: the small map, and the light */
+
+#corner {
+  position: fixed;
+  right: var(--edge);
+  bottom: var(--edge);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+
+#map:not([hidden]) ~ #corner,
+#map:not([hidden]) ~ #settings {
+  display: none;
+}
+
+#settings-open {
+  padding: 9px 22px 8px;
+  border-radius: 22px;
+}
+
+#map-open {
+  width: 184px;
+  height: 184px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 32%);
+}
+
+#map-open svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: scale 0.2s;
+}
+
+#map-open:hover svg {
+  scale: 1.06;
+}
+
+svg {
+  fill: none;
+}
+
+.river,
+#river path {
+  stroke: var(--river);
+  stroke-width: 10;
+}
+
+.north {
+  stroke: var(--north);
+  stroke-width: 5;
+}
+
+.south {
+  stroke: var(--south);
+  stroke-width: 5;
+}
+
+.track {
+  stroke: var(--ring);
+  stroke-width: 5;
+}
+
+.train {
+  stroke: var(--train);
+  stroke-width: 5;
+}
+
+.train.edge {
+  stroke: var(--ink);
+  stroke-width: 9;
+}
+
+#mini-stations circle {
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+#mini-stations .at {
+  fill: var(--train);
+}
+
+#mini-stations .care {
+  fill: var(--care);
+}
+
+#hint {
+  position: absolute;
+  right: calc(100% + 14px);
+  bottom: 58px;
+  width: 290px;
+  padding: 12px 20px;
+  text-align: right;
+}
+
+#hint b {
+  display: block;
+}
+
+/* Light and color */
+
+#settings {
+  position: fixed;
+  right: var(--edge);
+  bottom: calc(var(--edge) + 254px);
+  display: flex;
+  width: 340px;
+  max-width: calc(100vw - 2 * var(--edge));
+  max-height: calc(100dvh - 2 * var(--edge) - 254px);
+}
+
+#settings .body {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  padding: 20px 22px;
+}
+
+#settings .body > * {
+  min-width: 0;
+}
+
+.time output {
+  margin-left: 6px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#hour {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+}
+
+input {
+  accent-color: var(--ink);
+}
+
+#lens {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+#lens legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 700;
+}
+
+#settings .legend,
+#settings .entities {
+  margin: 0 -8px;
+}
+
+#matches {
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+/* The large map */
+
+#map {
+  position: fixed;
+  z-index: 2;
+  right: var(--edge);
+  bottom: var(--edge);
+  display: flex;
+  flex-direction: column;
+  width: 1120px;
+  max-width: calc(100vw - 2 * var(--edge));
+  max-height: calc(100dvh - 2 * var(--edge));
+  overflow: hidden;
+  transform-origin: calc(100% - 92px) calc(100% - 92px);
+  animation: unfold 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes unfold {
+  from {
+    border-radius: 200px;
+    opacity: 0;
+    scale: 0.25;
+  }
+}
+
+/* It covers the city, so nothing else should. */
+#ui:has(#map:not([hidden])) #inspector {
+  display: none;
+}
+
+#map header {
+  display: flex;
+  flex: none;
+  gap: 24px;
+  align-items: center;
+  padding: 22px 64px 0 28px;
+}
+
+#search {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--field);
+  font-size: 18px;
+  appearance: none;
+}
+
+#search::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(0);
+}
+
+#search::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+#views {
+  display: flex;
+  gap: 4px;
+}
+
+#views button {
+  max-width: 150px;
+  padding: 5px 12px;
+  border-bottom: 4px solid transparent;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+#views small {
+  overflow: hidden;
+  min-height: 1.2em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#views button:hover {
+  border-color: var(--rule);
+}
+
+#views button[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+.view {
+  height: 430px;
+  flex: 0 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.view:not(#view-lines) {
+  padding: 18px 28px;
+}
+
+#view-lines {
+  position: relative;
+  min-height: 420px;
+  overflow: hidden;
+}
+
+#river,
+#ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The lines end below the ring. */
+#ring {
+  z-index: 1;
+  pointer-events: none;
+}
+
+#river {
+  top: calc(50% - 30px);
+  height: 60px;
+}
+
+#river path {
+  stroke-width: 26;
+  vector-effect: non-scaling-stroke;
+}
+
+#ring rect {
+  x: 28px;
+  y: 24px;
+  width: calc(100% - 56px);
+  height: calc(100% - 44px);
+  rx: 110px;
+  stroke-width: 9;
+}
+
+#ring .train {
+  stroke-width: 11;
+}
+
+#ring .edge {
+  stroke-width: 17;
+}
+
+.line {
+  position: absolute;
+  right: 32px;
+  left: 32px;
+  display: flex;
+  justify-content: center;
+  padding: 0 26px;
+}
+
+#north {
+  bottom: calc(50% + 48px);
+  align-items: end;
+  border-bottom: 9px solid var(--north);
+}
+
+#south {
+  top: calc(50% + 48px);
+  align-items: start;
+  border-top: 9px solid var(--south);
+}
+
+.line li {
+  flex: 0 1 150px;
+  min-width: 0;
+}
+
+.line button {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0 4px 18px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+#south button {
+  padding: 18px 4px 0;
+}
+
+.line button::before {
+  bottom: -18px;
+}
+
+#south button::before {
+  top: -18px;
+}
+
+.line b,
+#load b {
+  display: block;
+}
+
+.line small {
+  padding-bottom: 2px; /* or the lower parts of the letters are cut off */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.line .care small {
+  color: #a81c14;
+  font-weight: 700;
+}
+
+#load {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  text-align: center;
+  translate: -50% 0;
+}
+
+#view-programs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#people-legend {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+
+#changes:empty::after {
+  color: var(--quiet);
+  content: 'Nothing has changed since you opened the city.';
+}
+
+#view-key {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 18px 48px;
+  align-items: start;
+}
+
+#view-key dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 20px;
+}
+
+#view-key dt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#view-key i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  vertical-align: -2px;
+}
+
+#view-key .care {
+  border-radius: 50%;
+  background: var(--care);
+}
+
+#view-key .window {
+  background: #ffc04d;
+}
+
+#view-key .started {
+  background: #5aa9ff;
+}
+
+#view-key .changed {
+  background: #fff;
+}
+
+#view-key .failed {
+  background: #ff4a3d;
+}
+
+#view-key .rail {
+  background: var(--train);
+}
+
+#coverage {
+  flex: none;
+  padding: 10px 28px 14px;
+  color: var(--quiet);
+  font-size: 14px;
+  text-align: center;
 }
 
 #tooltip {
   position: fixed;
+  z-index: 1;
   top: 0;
   left: 0;
-  padding: 4px 8px;
-  border-radius: 4px;
-  background: rgb(0 0 0 / 75%);
-  font-family: ui-monospace, monospace;
+  max-width: 420px;
+  padding: 6px 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  font-size: 14px;
+  text-overflow: ellipsis;
   white-space: pre;
   pointer-events: none;
+}
+
+#tooltip::first-line {
+  font-weight: 700;
+}
+
+/* Narrow windows: the search gets a line of its own. */
+@media (max-width: 1080px) {
+  #map header {
+    flex-wrap: wrap;
+    gap: 10px 24px;
+  }
+
+  #search {
+    flex-basis: 100%;
+  }
+
+  .line {
+    padding: 0 8px;
+  }
+}
+
+/* Phones: the lines run from top to bottom, with the names beside them. */
+@media (max-width: 800px) {
+  :root {
+    --edge: 12px;
+  }
+
+  #map {
+    height: calc(100dvh - 2 * var(--edge));
+  }
+
+  #map header {
+    padding: 14px 60px 0 16px;
+  }
+
+  #views {
+    overflow-x: auto;
+    margin-right: -44px;
+  }
+
+  #views button {
+    flex: none;
+    padding: 5px 8px;
+  }
+
+  #views small {
+    display: none;
+  }
+
+  .view,
+  #view-lines {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .view:not(#view-lines) {
+    padding: 14px 16px;
+  }
+
+  #view-lines {
+    display: grid;
+    align-content: start;
+    gap: 20px;
+    padding: 18px 16px 18px 34px;
+  }
+
+  #river,
+  #ring {
+    display: none;
+  }
+
+  .line,
+  #load {
+    position: relative;
+    inset: auto;
+    display: block;
+    padding: 0;
+    text-align: left;
+    translate: none;
+  }
+
+  #north,
+  #south {
+    inset: auto;
+    border: 0;
+    border-left: 9px solid var(--north);
+  }
+
+  #south {
+    border-color: var(--south);
+  }
+
+  .line button,
+  #south button {
+    padding: 7px 0 7px 26px;
+    text-align: left;
+  }
+
+  .line button::before,
+  #south button::before {
+    top: 8px;
+    bottom: auto;
+    left: -18px;
+  }
+
+  #load {
+    padding-left: 26px;
+    border-left: 9px solid var(--ring);
+  }
+
+  #view-key {
+    grid-template-columns: 1fr;
+  }
+
+  #view-key dt {
+    white-space: normal;
+  }
+
+  #inspector {
+    right: var(--edge);
+    width: auto;
+    max-height: 50dvh;
+  }
+
+  #inspector .body {
+    padding: 16px 18px;
+  }
+
+  #inspector h2 {
+    font-size: 24px;
+  }
+
+  #map-open {
+    width: 116px;
+    height: 116px;
+  }
+
+  #settings {
+    bottom: calc(var(--edge) + 186px);
+    max-height: calc(100dvh - 2 * var(--edge) - 186px);
+  }
+
+  #hint {
+    bottom: 26px;
+    width: 200px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map {
+    animation: none;
+  }
+
+  #map-open svg {
+    transition: none;
+  }
 }

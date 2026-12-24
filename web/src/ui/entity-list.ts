@@ -5,6 +5,8 @@ export interface ListItem<Id = number> {
   readonly name: string;
   /** A second, smaller line. */
   readonly detail: string;
+  /** What it is, for the mark in front of it. Without one, there is no mark. */
+  readonly kind?: 'place' | 'program' | 'file';
 }
 
 /** A list to click on: files and folders by their number, places by their text. */
@@ -40,6 +42,7 @@ export class EntityList<Id = number> {
       row.button.disabled = row.id === null;
       row.name.textContent = item?.name ?? '';
       row.detail.textContent = item?.detail ?? '';
+      row.button.dataset.kind = item?.kind ?? '';
     });
   }
 

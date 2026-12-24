@@ -51,6 +51,10 @@ drives through the gate while data flows. The Unix sockets of the desktop (the d
 Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
 shows what SELinux refused, and how many records of each type came.
 
+The page around the city is a network map of the S-Bahn: each landmark is a station with its most important value, and a red one needs
+attention. The map also finds files, programs and places by name, and explains what one sees
+([ADR 0039](docs/adr/0039-the-page-is-a-network-map.md)).
+
 All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md),
 [ADR 0035](docs/adr/0035-a-center-on-the-spree.md), [ADR 0037](docs/adr/0037-a-city-on-a-river.md)).
 
@@ -118,4 +122,5 @@ instead of your home.
 ## License
 
 [Apache-2.0](LICENSE). The eBPF programs are dual-licensed BSD/GPL, as the kernel
-requires for GPL-only helpers.
+requires for GPL-only helpers. The font Cantarell in `web/src/fonts/` is under the
+[SIL Open Font License](web/src/fonts/OFL.txt).

@@ -512,13 +512,16 @@ export class City {
   /** The names for quarters, their sections and their buildings. */
   private nameables(): Nameable[] {
     if (this.camera.position.length() > ONE_NAME_FROM * (1 + this.spread)) {
-      return [{ at: new THREE.Vector3(0, BANK, 0), width: Infinity, name: () => 'Center' }];
+      return [
+        { at: new THREE.Vector3(0, BANK, 0), width: Infinity, name: () => 'Center', isSign: true },
+      ];
     }
     const places = this.landmarks.places.filter(({ isDetail }) => isDetail !== true);
     const load = this.landmarks.find(LOAD)?.building;
     const names = this.ringbahn.labels.map((at): Nameable => ({
       at,
       width: 350, // like a large landmark, because it goes around all of them
+      isSign: true,
       name: () => (load == null ? 'Ringbahn' : `Ringbahn: load ${displayName(load.summary, 20)}`),
     }));
     return names.concat(
@@ -534,6 +537,7 @@ export class City {
                   : new THREE.Vector3(label.x, label.y, label.z),
               // The names of the landmarks come first.
               width: section === null ? width * 3 : width,
+              isSign: section === null,
               name: () =>
                 building === null && section === null
                   ? quarter.name

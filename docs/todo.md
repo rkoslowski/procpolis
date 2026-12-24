@@ -182,10 +182,10 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] Spread the landmarks: still in the inner city, but not all next to each other, with files between them.
 - [x] The Ringbahn: a circle line of the S-Bahn around the inner city.
 - [x] The trains of the Ringbahn show the load of the system: the higher it is, the more of them run.
-- [ ] A more beautiful and much calmer page around the city. Today every panel is open at once, which is overwhelming. At first one
-      sees only the city, and a small, nice way to find out what one can do in it.
-- [ ] Search: type the name of a file or program, and fly there.
-- [ ] Help for newcomers: what they see, and how to move.
+- [x] A more beautiful and much calmer page around the city: a network map of the S-Bahn, with the landmarks as stations
+      ([ADR 0039](adr/0039-the-page-is-a-network-map.md)).
+- [x] Search: type the name of a file or program, and fly there.
+- [x] Help for newcomers: what they see, and how to move. It is in the map, under "What you see".
 - [ ] Connect again by itself when the server was restarted. Today the page stays on "Disconnected".
 - [ ] A clear message when the browser can't draw in 3D.
 - [ ] Links between facts in the info panel, for example from a device to its driver.

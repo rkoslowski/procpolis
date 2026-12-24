@@ -24,6 +24,13 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 | Ring | What is selected | A white ring around the building of the selected process |
 | Sky and weather | The vitals of the whole machine | Heat haze with temperature, fog with memory pressure |
 
+**Names**: only landmarks and the Ringbahn have a white sign. All other names are plain text, and folders get one only when they are
+large on screen.
+
+**The page around the city** is a network map of the S-Bahn: the landmarks are stations on two lines, and a red station needs attention
+([ADR 0039](adr/0039-the-page-is-a-network-map.md)). The "info panel" and the "inspector" in this document are the card of what is
+selected.
+
 ## 2. Quarter by quarter (Place and Look rows)
 
 ### The center on the Spree

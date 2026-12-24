@@ -113,7 +113,3 @@ export function neighbors({ places }: CivicPlan, place: Place): ListItem<string>
       : inside.filter((p) => !isWeak(p))),
   ].map(listItem);
 }
-
-/** All quarters: the index of the city. */
-export const quarterList = ({ places }: CivicPlan): ListItem<string>[] =>
-  places.filter(({ section }) => section === null).map(listItem);

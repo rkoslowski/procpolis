@@ -195,14 +195,69 @@ export function inspect(
   return facts;
 }
 
-/** The panel with everything known about the selected building. */
+/** Facts that come first and need no label, by what they answer. The first one that is there counts. */
+const NOW = ['Now', 'Size', 'Contains', 'Load'];
+const ABOUT = ['What', 'Path', 'Program'];
+/** Never hidden among the others. */
+const WARNINGS = new Set(['Note', 'Crashed', 'Ended for lack of memory', 'Waiting for a lock']);
+/** So many facts are shown at once. */
+const FEW = 5;
+
+export interface Card {
+  /** The most important value. */
+  readonly now: string;
+  /** What it is, or where. */
+  readonly about: string;
+  readonly few: readonly [string, string][];
+  /** Only shown when somebody asks for them. */
+  readonly others: readonly [string, string][];
+}
+
+/** Sorts facts by how much they matter, so that a card starts with little text. */
+export function arrange(facts: readonly [string, string][]): Card {
+  const first = (labels: readonly string[]) =>
+    labels.flatMap((label) => facts.filter(([name]) => name === label).slice(0, 1))[0];
+  const [now, about] = [first(NOW), first(ABOUT)];
+  const rest = facts.filter((fact) => fact !== now && fact !== about);
+  const warnings = rest.filter(([label]) => WARNINGS.has(label));
+  const others = rest.filter(([label]) => !WARNINGS.has(label));
+  // A button for a single line would be as long as the line.
+  const few = others.length <= FEW + 1 ? others.length : FEW;
+  return {
+    now: now?.[1] ?? '',
+    about: about?.[1] ?? '',
+    few: [...warnings, ...others.slice(0, few)],
+    others: others.slice(few),
+  };
+}
+
+function showFacts(list: HTMLElement, facts: readonly [string, string][]): void {
+  list.replaceChildren(
+    ...facts.flatMap(([label, text]) => {
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const value = document.createElement('dd');
+      value.textContent = text;
+      return [term, value];
+    }),
+  );
+}
+
+/** The card with everything known about the selected building. */
 export class Inspector {
   private shown = '';
 
   constructor(
     private readonly panel: HTMLElement,
-    private readonly title: HTMLElement,
-    private readonly facts: HTMLElement,
+    private readonly parts: {
+      readonly title: HTMLElement;
+      readonly now: HTMLElement;
+      readonly about: HTMLElement;
+      readonly few: HTMLElement;
+      readonly more: HTMLDetailsElement;
+      readonly moreTitle: HTMLElement;
+      readonly others: HTMLElement;
+    },
   ) {}
 
   hide(): void {
@@ -216,15 +271,14 @@ export class Inspector {
       return; // leaves alone what the user may be selecting to copy
     }
     this.shown = key;
-    this.title.textContent = title;
-    this.facts.replaceChildren(
-      ...facts.flatMap(([label, text]) => {
-        const term = document.createElement('dt');
-        term.textContent = label;
-        const value = document.createElement('dd');
-        value.textContent = text;
-        return [term, value];
-      }),
-    );
+    const card = arrange(facts);
+    const { parts } = this;
+    parts.title.textContent = title;
+    parts.now.textContent = card.now;
+    parts.about.textContent = card.about;
+    showFacts(parts.few, card.few);
+    parts.more.hidden = card.others.length === 0;
+    parts.moreTitle.textContent = `${String(card.others.length)} more facts`;
+    showFacts(parts.others, card.others);
   }
 }
