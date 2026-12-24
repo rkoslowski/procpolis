@@ -48,6 +48,7 @@ glance and without motion too. A click on the line opens the load in the info pa
   old city, so the picture goes on.
 - A flight over 300,000 files is as smooth as before: 12 of 1,149 pictures took longer than 25 ms in Chromium (before: 13 of
   1,151), and 231 of 901 in Firefox (before: 222 of 909). So Firefox has the same old problem, and not a new one.
+  Later it turned out that most of it came from measuring Firefox without a window ([ADR 0038](0038-models-from-a-worker.md)).
 - A corner of the river, a notch in the edge or a landmark can lie between two parts of a folder. Its piece of the path goes on behind it.
 - When a city grows so much that it gets a new outline, the landmarks can move a little.
 - A small city has no Ringbahn. There, the load is only in the info panel of the power station, as before.

@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 
-import { Building, STAGES, stageOf } from '../layout/buildings';
+import { Building, stageOf } from '../layout/buildings';
 import type { CityLayout } from '../layout/districts';
-import { bareOf, joinedOf, shapeOf } from '../layout/houses';
+import { shapeOf } from '../layout/houses';
 import { CELL, FLOOR } from '../layout/plots';
 import { plotsAround, treesOn } from '../layout/ground';
 import type { Box } from '../layout/treemap';
 import { GROUND } from '../store/fs-store';
-import { build, hasModel, type Built } from './kit';
+import { hasModel, type Built } from './kit';
 import { houseMaterial } from './kit/material';
+import { modelOf, sectionOf, unpack } from './kit/numbered';
 import { PARK_HEIGHT } from './kit/park';
-import { buildSection, Style } from './kit/section';
+import { Style } from './kit/section';
+import { keyOf, Workshop } from './kit/workshop';
+import { keepSlots, Writer } from './slots';
 
 /** A building gets a model once it is about this large on screen, in pixels, … */
 const SIMPLE_FROM = 16;
@@ -22,64 +25,28 @@ const DETAILED_BUDGET = 1_500_000;
 /** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
 const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
-/** For so long, new models are built in one picture. The others follow in the next ones. */
-const BUILD_MS = 5;
 /** More models than these aren't kept, unless they are in sight: about 250 MB. */
 const MOST_KEPT = 400;
 
 interface Candidate extends Box {
   /** The file, or null for trees. */
   readonly row: number | null;
+  /** Tells it from all others: the file, or a negative number for trees. */
+  readonly key: number;
   readonly distance: number;
-  /** Which model: building, then stage. Or what modelOf() gives. */
+  /** Which model, see kit/numbered.ts. */
   readonly model: number;
   /** Quarter turns clockwise, seen from above. */
   readonly turns: number;
   readonly size: number;
 }
 
-/** Numbers of models from here on are sections of a house. */
-const SECTIONS = 1 << 19;
 /** Quarter turns clockwise. */
 const TURNS = [0, 1, 2, 3].map((turns) =>
   new THREE.Matrix4().makeRotationY((-turns * Math.PI) / 2),
 ) as [THREE.Matrix4, ...THREE.Matrix4[]];
 /** Neighbors have slightly different fronts. */
 const VARIANTS = 3;
-
-/** The number of the model of a section: its shape in 12 bits, then the variant, the floors and the style. */
-const modelOf = (shape: number, variant: number, floors: number, style: Style): number =>
-  SECTIONS | shape | (variant << 12) | (floors << 14) | (style << 18);
-
-/** Builds the model with this number. */
-function buildModel(model: number, detailed: boolean): Built {
-  if (model < SECTIONS) {
-    return build(Math.floor(model / STAGES) as Building, model % STAGES, detailed);
-  }
-  return buildSection(
-    {
-      joined: joinedOf(model),
-      bare: bareOf(model),
-      variant: (model >> 12) & 3,
-      floors: (model >> 14) & 15,
-      style: ((model >> 18) & 1) as Style,
-    },
-    detailed,
-  );
-}
-
-/** How high the edge of the roof is, compared with the whole building: the highest point at a corner. */
-function eavesOf(geometry: THREE.BufferGeometry): number {
-  const at = geometry.getAttribute('position');
-  const isOutside = (share: number): boolean => Math.abs(share - 0.5) > 0.36;
-  let eaves = 0;
-  for (let i = 0; i < at.count; i++) {
-    if (isOutside(at.getX(i)) && isOutside(at.getZ(i))) {
-      eaves = Math.max(eaves, at.getY(i));
-    }
-  }
-  return eaves > 0 ? Math.min(1, eaves) : 1;
-}
 
 /** One model at one level of detail, drawn many times. */
 interface Batch {
@@ -110,9 +77,12 @@ export class Models {
   triangles = 0;
   /** How far away the last choice ended for want of triangles. */
   reach = Infinity;
-  /** Whether models are missing that still have to be built: then it is worth choosing again right away. */
-  isBehind = false;
-  private buildUntil = 0;
+  private readonly workshop = new Workshop();
+
+  /** Whether new models are ready: then it is worth choosing again. */
+  get hasNews(): boolean {
+    return this.workshop.hasNews;
+  }
 
   /** Up to which distance something gets a model, per unit of its height. */
   static perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
@@ -160,14 +130,13 @@ export class Models {
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
   ): number[] {
+    this.unload();
     const candidates = this.near(layout, camera, screenHeight);
     const chosen = new Map<Batch, Candidate[]>();
     let simpleLeft = SIMPLE_BUDGET;
     let detailedLeft = DETAILED_BUDGET;
     const now = new Map<number, number>();
     this.reach = Infinity;
-    this.isBehind = false;
-    this.buildUntil = performance.now() + BUILD_MS;
     for (const candidate of candidates) {
       const { row, model, size } = candidate;
       const simple = this.batch(model, false);
@@ -210,27 +179,26 @@ export class Models {
   /** Colors the models again after a lens, a glow or the light in their windows changed. */
   repaint(paint: (row: number) => THREE.Color | null, lit: (row: number) => number): void {
     for (const { mesh, shown } of this.batches.values()) {
-      shown.forEach(({ row }, i) => {
-        this.dress(mesh, i, row, paint, lit);
-      });
+      this.dress(mesh, shown, paint, lit);
     }
   }
 
-  /** Writes how one of them looks. */
+  /** Writes how all of a batch look. */
   private dress(
     { geometry }: THREE.InstancedMesh,
-    i: number,
-    row: number | null,
+    shown: readonly Candidate[],
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
   ): void {
-    const state = geometry.getAttribute('state') as THREE.InstancedBufferAttribute;
-    const lights = geometry.getAttribute('lit') as THREE.InstancedBufferAttribute;
-    const color = row === null ? null : paint(row);
-    state.setXYZW(i, color?.r ?? 0, color?.g ?? 0, color?.b ?? 0, color === null ? 0 : 1);
-    lights.setX(i, row === null ? 0 : lit(row));
-    state.needsUpdate = true;
-    lights.needsUpdate = true;
+    const state = new Writer(geometry.getAttribute('state') as THREE.InstancedBufferAttribute);
+    const lights = new Writer(geometry.getAttribute('lit') as THREE.InstancedBufferAttribute);
+    shown.forEach(({ row }, i) => {
+      const color = row === null ? null : paint(row);
+      state.write(i * 4, color === null ? [0, 0, 0, 0] : [color.r, color.g, color.b, 1]);
+      lights.write(i, [row === null ? 0 : lit(row)]);
+    });
+    state.finish();
+    lights.finish();
   }
 
   /** Files with a model that are large enough on screen, the nearest first. */
@@ -277,8 +245,21 @@ export class Models {
           const height = layout.height[row] ?? 0;
           const section = layout.sections[row] ?? 0;
           if (section === 0) {
-            const model = building * STAGES + stageOf(height);
-            found.push({ row, x, z, base, width, depth, height, distance, size, model, turns: 0 });
+            const model = modelOf(building, stageOf(height));
+            found.push({
+              row,
+              key: row,
+              x,
+              z,
+              base,
+              width,
+              depth,
+              height,
+              distance,
+              size,
+              model,
+              turns: 0,
+            });
             continue;
           }
           // The model of a section fills the whole plot.
@@ -287,10 +268,10 @@ export class Models {
           const style = building === Building.Source ? Style.Office : Style.Tenement;
           const { shape, turns } = shapeOf(section);
           found.push({
-            ...{ row, base, height, distance, size, turns, width: CELL, depth: CELL },
+            ...{ row, key: row, base, height, distance, size, turns, width: CELL, depth: CELL },
             x: half.xOf(half.path.columnOf(step)),
             z: half.zOf(half.path.lineOf(step)),
-            model: modelOf(shape, row % VARIANTS, layout.floors[row] ?? 0, style),
+            model: sectionOf(shape, row % VARIANTS, layout.floors[row] ?? 0, style),
           });
         }
       }
@@ -310,7 +291,7 @@ export class Models {
     const { x: atX, y: atY, z: atZ } = camera.position;
     const far = (height * focal) / SIMPLE_FROM;
     const reach = Math.sqrt(Math.max(0, far ** 2 - Math.max(0, atY - height) ** 2));
-    for (const half of reach === 0 ? [] : [layout.north, layout.south]) {
+    for (const [i, half] of (reach === 0 ? [] : [layout.north, layout.south]).entries()) {
       plotsAround(half, atX, atZ, reach, (step, x, z) => {
         const trees = treesOn(half, step);
         if (trees === null) {
@@ -323,33 +304,44 @@ export class Models {
         if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
           const kind = trees.isAvenue ? Building.Avenue : Building.Park;
           found.push({
-            ...{ row: null, x, z, base: FLOOR, width: CELL, depth: CELL, height },
-            ...{ distance, size, model: kind * STAGES + trees.group, turns: 0 },
+            ...{
+              row: null,
+              key: -1 - (2 * step + i),
+              x,
+              z,
+              base: FLOOR,
+              width: CELL,
+              depth: CELL,
+              height,
+            },
+            ...{ distance, size, model: modelOf(kind, trees.group), turns: 0 },
           });
         }
       });
     }
   }
 
-  /** Models are built when they are needed for the first time, or null if there is no time for it in this picture. */
+  /** A model, or null if it still has to be built. Then it is on order. */
   private batch(model: number, detailed: boolean): Batch | null {
-    const key = `${String(model)}${detailed ? 'd' : 's'}`;
-    let batch = this.batches.get(key);
+    const batch = this.batches.get(keyOf({ model, detailed }));
     if (batch === undefined) {
-      if (performance.now() >= this.buildUntil) {
-        this.isBehind = true;
-        return null;
-      }
-      const built = buildModel(model, detailed);
-      batch = {
-        built,
-        eaves: eavesOf(built.geometry),
-        mesh: this.mesh(built.geometry, FIRST_CAPACITY),
-        shown: [],
-      };
-      this.batches.set(key, batch);
+      this.workshop.order({ model, detailed });
+      return null;
     }
     return batch;
+  }
+
+  /** Takes in the models that are ready. */
+  private unload(): void {
+    for (const parcel of this.workshop.take()) {
+      const built = unpack(parcel);
+      this.batches.set(keyOf(parcel), {
+        built,
+        eaves: parcel.eaves,
+        mesh: this.mesh(built.geometry, FIRST_CAPACITY),
+        shown: [],
+      });
+    }
   }
 
   /** Frees the oldest models that nobody sees, if there are too many. */
@@ -383,10 +375,11 @@ export class Models {
 
   private fill(
     batch: Batch,
-    shown: readonly Candidate[],
+    wanted: readonly Candidate[],
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
   ): void {
+    const shown = keepSlots(batch.shown, wanted);
     batch.shown = shown;
     if (shown.length > batch.mesh.instanceMatrix.count) {
       this.group.remove(batch.mesh);
@@ -401,7 +394,8 @@ export class Models {
     if (shown.length === 0) {
       return;
     }
-    shown.forEach(({ row, x, z, base, width, depth, height, turns }, i) => {
+    const places = new Writer(mesh.instanceMatrix);
+    shown.forEach(({ x, z, base, width, depth, height, turns }, i) => {
       this.matrix.makeScale(width, height, depth).setPosition(x, base, z);
       if (turns > 0) {
         // Around the middle of the plot.
@@ -410,9 +404,9 @@ export class Models {
           .premultiply(TURNS[turns] ?? TURNS[0])
           .premultiply(this.moved.makeTranslation(x + width / 2, base, z + depth / 2));
       }
-      mesh.setMatrixAt(i, this.matrix);
-      this.dress(mesh, i, row, paint, lit);
+      places.write(i * 16, this.matrix.elements);
     });
-    mesh.instanceMatrix.needsUpdate = true;
+    places.finish();
+    this.dress(mesh, shown, paint, lit);
   }
 }

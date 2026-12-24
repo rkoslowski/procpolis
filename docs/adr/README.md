@@ -42,5 +42,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0035](0035-a-center-on-the-spree.md) | A center on the Spree, true to scale, with fewer things in it | Accepted, replaces parts of 0033, amends 0029 and 0034, in part replaced by 0037 |
 | [0036](0036-districts-made-of-plots.md) | Districts made of plots, and houses that grow together | Accepted, replaces the treemap for files of 0008, in part replaced by 0037 |
 | [0037](0037-a-city-on-a-river.md) | A city on a river, with a natural edge | Accepted, replaces parts of 0035 and 0036 |
+| [0038](0038-models-from-a-worker.md) | Models are built in a worker | Proposed, would amend 0006 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).

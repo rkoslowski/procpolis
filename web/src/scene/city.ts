@@ -49,6 +49,8 @@ const LABEL_INTERVAL_MS = 200;
 const GROUND_INTERVAL_MS = 250;
 /** How often the models near the camera are chosen again while it moves. */
 const MODEL_INTERVAL_MS = 120;
+/** Drawing all shadows again takes long, so it is done less often than once per picture. */
+const SHADOW_INTERVAL_MS = 120;
 const WALLS = FAR_WALLS.map((color) => new THREE.Color(color));
 /** Buildings a lens has nothing to say about. */
 const LENS_OTHER = new THREE.Color(0x8d8f94);
@@ -135,6 +137,8 @@ export class City {
   private groundDrawn: { readonly layout: CityLayout; readonly changes: number } | null = null;
   /** Where the camera was when the models were chosen, and whether anything else changed since. */
   private readonly chosenFrom = new THREE.Matrix4();
+  private shadowsStale = true;
+  private shadowsDue = 0;
   private modelsStale = true;
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
@@ -632,9 +636,10 @@ export class City {
       return;
     }
     const { layout } = drawn;
-    let shadows = this.daylight.follow(this.camera, this.controls.target, this.extent);
+    this.shadowsStale =
+      this.daylight.follow(this.camera, this.controls.target, this.extent) || this.shadowsStale;
     const moved = !this.chosenFrom.equals(this.camera.matrixWorld);
-    if (now >= this.modelsDue && (moved || this.modelsStale)) {
+    if (now >= this.modelsDue && (moved || this.modelsStale || this.models.hasNews)) {
       this.chosenFrom.copy(this.camera.matrixWorld);
       const height = this.canvas.clientHeight;
       const swapped = this.models.choose(layout, this.camera, height, this.paintOf, this.litOf);
@@ -643,14 +648,17 @@ export class City {
       }
       this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
       this.lamps.show(layout, this.camera.position);
-      shadows ||= this.modelsStale || swapped.length > 0;
-      this.modelsStale = this.models.isBehind;
-      this.modelsDue = this.modelsStale ? now : now + MODEL_INTERVAL_MS;
+      this.shadowsStale ||= this.modelsStale || swapped.length > 0;
+      this.modelsStale = false;
+      // News right away means that there is no worker. Then the others follow with the next pictures.
+      this.modelsDue = this.models.hasNews ? now : now + MODEL_INTERVAL_MS;
     }
     this.landmarks.look(this.camera);
-    shadows = this.river.look(this.camera) || shadows;
-    if (shadows || this.landmarks.shadowsStale) {
+    this.shadowsStale = this.river.look(this.camera) || this.shadowsStale;
+    if ((this.shadowsStale || this.landmarks.shadowsStale) && now >= this.shadowsDue) {
+      this.shadowsStale = false;
       this.landmarks.shadowsStale = false;
+      this.shadowsDue = now + SHADOW_INTERVAL_MS;
       this.renderer.shadowMap.needsUpdate = true;
     }
   }

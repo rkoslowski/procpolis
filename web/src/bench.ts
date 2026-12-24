@@ -587,6 +587,9 @@ store.takeTouched();
 const started = performance.now();
 const layout = finish(CityLayout.build(store));
 const laidOut = performance.now();
+if (query.get('worker') === 'no') {
+  Object.assign(window, { Worker: undefined }); // as if the browser refused it
+}
 const city = new City(element('canvas') as HTMLCanvasElement, element('labels'));
 city.moveIn(finish(city.prepare(layout, store)), store);
 const written = performance.now();
@@ -609,6 +612,54 @@ if (lens !== undefined) {
 
 // &hour=22 for the night. Every fourth program runs, some of them many times.
 city.setHour(Number(query.get('hour') ?? 15));
+
+/** Measures how long the parts of a picture take, in milliseconds. `shadows` counts how often they are drawn again. */
+function watchWork(): { take: () => Record<string, number> } {
+  type Methods = Record<string, (...args: unknown[]) => unknown>;
+  const inside = city as unknown as Record<string, Methods & { shadowMap: THREE.WebGLShadowMap }>;
+  let parts: Record<string, number> = {};
+  const watch = (name: string, owner: Methods | undefined, method: string): void => {
+    const real = owner?.[method];
+    if (owner === undefined || real === undefined) {
+      throw new Error(`nothing to measure: ${name}`);
+    }
+    owner[method] = (...args) => {
+      if (name === 'render' && inside.renderer?.shadowMap.needsUpdate === true) {
+        parts.shadows = (parts.shadows ?? 0) + 1;
+      }
+      const start = performance.now();
+      const result = real.apply(owner, args);
+      parts[name] = (parts[name] ?? 0) + performance.now() - start;
+      return result;
+    };
+  };
+  watch('render', inside.renderer, 'render');
+  watch('models', inside.models, 'choose');
+  watch('labels', inside.labels, 'choose');
+  watch('ground', inside as unknown as Methods, 'showGround');
+  watch('landmarks', inside.landmarks, 'animate');
+  watch('ringbahn', inside.ringbahn, 'animate');
+  // What is sent to the graphics card.
+  const gl = (inside.renderer as unknown as THREE.WebGLRenderer).getContext() as unknown as Methods;
+  for (const method of ['bufferData', 'bufferSubData']) {
+    const real = gl[method];
+    gl[method] = (...args) => {
+      const data = args[method === 'bufferData' ? 1 : 2] as ArrayBufferView;
+      const length = args[4];
+      const bytes = typeof length === 'number' ? length * 4 : data.byteLength;
+      parts.transfers = (parts.transfers ?? 0) + 1;
+      parts.kilobytes = (parts.kilobytes ?? 0) + bytes / 1000;
+      return real?.apply(gl, args);
+    };
+  }
+  return {
+    take: () => {
+      const done = parts;
+      parts = {};
+      return done;
+    },
+  };
+}
 {
   const people = new Map<number, { count: number; load: number }>();
   for (let row = 1; row < store.rowCount; row++) {
@@ -933,26 +984,41 @@ if (landmark !== undefined) {
     city.select(best);
   }
 } else if (view === 'flight') {
-  // Low over the southern half, for 20 seconds, from where the most houses are in sight.
+  // Low over the southern half, for 20 seconds, from where the most houses are in sight. `seconds=10` flies half
+  // of the way.
   const { x, z, width, depth } = layout.south.ground;
-  const [from, seconds] = [performance.now(), 20];
-  const gaps: number[] = [];
+  const [from, seconds] = [performance.now(), Number(query.get('seconds') ?? 20)];
+  const work = watchWork();
+  const pictures: { readonly gap: number; readonly parts: Readonly<Record<string, number>> }[] = [];
   let last = from;
   const fly = (now: number): void => {
-    gaps.push(now - last);
+    pictures.push({ gap: now - last, parts: work.take() });
     last = now;
-    const t = Math.min(1, (now - from) / 1000 / seconds);
+    const passed = (now - from) / 1000;
+    const t = Math.min(passed, seconds) / 20;
     const [cx, cz] = [x + width * (0.2 + 0.6 * t), z + depth * (0.2 + 0.4 * t)];
     city.lookFrom(new THREE.Vector3(cx, 22, cz), new THREE.Vector3(cx + 40, 0, cz + 30));
-    if (t < 1) {
+    if (passed < seconds) {
       requestAnimationFrame(fly);
       return;
     }
-    gaps.sort((a, b) => b - a);
-    const longest = gaps.slice(0, 8).map((gap) => gap.toFixed(0));
-    const late = gaps.filter((gap) => gap > 25).length;
-    console.log(`flight: ${String(gaps.length)} pictures, ${String(late)} over 25 ms`);
-    console.log(`longest ${longest.join(' ')} ms, ${city.modelCount}`);
+    const late = pictures.filter(({ gap }) => gap > 25);
+    console.log(`flight: ${String(pictures.length)} pictures, ${String(late.length)} over 25 ms`);
+    const mean = (of: typeof pictures): string => {
+      const names = [...new Set(of.flatMap(({ parts }) => Object.keys(parts)))];
+      return names
+        .map((name) => {
+          const sum = of.reduce((all, { parts }) => all + (parts[name] ?? 0), 0);
+          return `${name} ${(sum / Math.max(1, of.length)).toFixed(1)}`;
+        })
+        .join(', ');
+    };
+    console.log(`all, ms per picture: ${mean(pictures)}`);
+    console.log(`late, ms per picture: ${mean(late)}`);
+    for (const { gap, parts } of late.sort((a, b) => b.gap - a.gap).slice(0, 8)) {
+      console.log(`${gap.toFixed(0)} ms: ${mean([{ gap, parts }])}`);
+    }
+    console.log(city.modelCount);
   };
   requestAnimationFrame(fly);
 } else if (view === 'district') {

@@ -1,7 +1,7 @@
 # Performance plan: a large city that stays smooth and beautiful
 
 - Date: 2026-12-23
-- Status: Proposed. Nothing is built from this plan yet, except item 1, which is in progress
+- Status: In progress. Items 1, 7 and 20 are built, and item 10 waits for a decision ([ADR 0038](adr/0038-models-from-a-worker.md))
 
 The city draws one box per file, and real buildings near the camera. This plan lists what can make that faster, what each item
 gains, and what it does to the look. It belongs to step 13 of the [building plan](plan-new-center.md), "measure and clean up".
@@ -35,7 +35,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 
 ### A. Draw less
 
-1. **Skip boxes outside the picture** (in progress, `scene/boxes.ts`). Neighbors share a tile, and tiles outside the picture aren't drawn.
+1. **Skip boxes outside the picture** (built, `scene/boxes.ts`). Neighbors share a tile, and tiles outside the picture aren't drawn.
    - Gain, if no box outside were drawn: 20 to 12.5 ms for the whole city and 16 to 7 ms over a district, with a million files. Tiles are
      coarser, so they get a little less.
    - Look: the same.
@@ -58,7 +58,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 
 ### C. Shadows
 
-7. **Redraw shadows less often.** They are drawn again when the light's view moves, and each time a building changes its level of
+7. **Redraw shadows less often** (built: at most about eight times per second). They were drawn again when the light's view moves, and each time a building changes its level of
    detail. In the fast flight that was nearly every frame.
    - Gain: 2 ms for each redraw with 300,000 files, 4 ms with a million.
    - Look: a shadow may follow a few frames late. That must not be visible.
@@ -67,7 +67,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 
 ### D. Stutter
 
-10. **Build models before they are needed**, in the background. Today each is built when it is first seen (`batch()` in `scene/models.ts`).
+10. **Build models in the background** (ready, see [ADR 0038](adr/0038-models-from-a-worker.md)). Until now, each is built when it is first seen (`batch()` in `scene/models.ts`).
     - Gain: the largest take 25 to 40 ms each. Several at once cause the frames of 150 ms.
 11. **Prepare the shaders at the start** (`compileAsync` in Three.js). Its share of the stutter isn't measured.
 12. **Find nearby models faster.** From high up the search takes 12 ms with 300,000 files and 24 ms with a million, though almost no
@@ -95,7 +95,7 @@ a real system, and other graphics cards. The flight was faster than people usual
 ### G. Safety net
 
 19. **Quality levels**: automatic, high and low. Automatic follows the measured time per frame.
-20. **A speed test that can be repeated**, with fixed views, a fixed flight, and the longest frames, not only the average. It comes early,
+20. **A speed test that can be repeated** (built: `bench.html?view=flight`, which also says what the late pictures did), with fixed views, a fixed flight, and the longest frames, not only the average. It comes early,
     because every other item needs it.
 
 ## Beauty to buy with the time saved
@@ -116,6 +116,9 @@ None of these is measured, so each starts with a test.
 | 2 | 6, 13, 14, 8, 18 | Sharp screens, live changes, battery |
 | 3 | 2, 3, 4, 15, 16, 17 | Only needed for very large cities. Measure again before each |
 | 4 | 9 and the middle level of detail, then the rest of the beauty | Pays with what steps 1 to 3 saved |
+
+**Measured again on 2026-12-24:** on a sharp screen, 3 of 566 pictures of a flight are late in Chromium and 6 of 583 in Firefox. So item 6 isn't needed on
+the Radeon 780M. Items 8, 12, 13, 14 and 18 are still open.
 
 Items 5, 11 and 19 are small or depend on the others, and fit in wherever their code is touched anyway.
 
