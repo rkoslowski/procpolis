@@ -7,8 +7,7 @@ one group. Move rows between groups here, with a reason; mark a row done when it
 | --- | --- | --- |
 | Done | 183 | Works end to end |
 | Open | 0 | In one of the tracks R4 to R7, before M6 |
-| Maybe | 1 | Kept, but in no track: it waits for a way that works |
-| Out | 46 | Skipped, with a reason |
+| Out | 47 | Skipped, with a reason |
 
 **The rule** (ADR 0028, 2026-12-19, superseding ADR 0016): a row stays only if it teaches something about this system
 **and** fits the city naturally. The column **Form** says how it is seen:
@@ -41,9 +40,9 @@ extended attributes, SELinux denials and the audit log.
 | R7 | Network, small: traffic per process, Wi-Fi, XDP, netlink | 0 |
 
 Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-along (`M3 ride`), a track (`R1`; `T1` for the rows done in the first security track), or
-`Maybe` or `Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
+`Out`. **Done** stays empty until the row works end to end. A row that joins another says "With …" and is done with it.
 
-## Filesystem and storage (done 25, open 0, maybe 1, out 1)
+## Filesystem and storage (done 25, open 0, out 2)
 
 | Row | Where | Form | Done | Notes |
 | --- | --- | --- | --- | --- |
@@ -67,7 +66,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | Block devices | R4 | Place | yes | The quarter Storage: a roundhouse for each disk, with a locomotive for each 10% that is full; its partitions, and what is mapped from them (LUKS, LVM, RAID), zram and loop devices are details (ADR 0035). From `/sys/class/block` (`partition`, `slaves`, `dm/uuid`, `md/level`) and udev's `ID_FS_TYPE`; where each filesystem is mounted from the mount table. Since M6, step 6, also how much is read from each disk and written to it (`/sys/block/*/stat`, every second), which turns its turntable |
 | btrfs subvolumes and snapshots | R4 | Place | yes | Detail on the disk, in Storage: the mounted subvolumes, from `subvol=` in PID 1's mountinfo (no root); no list of snapshots |
 | ostree / composefs deployments | M2 | Place | yes | Shipyard: running, starting next, or kept, with version and kernel. Read from the boot entries and the os-release of each deployment |
-| Page cache residency | Maybe | Look |  | Lit windows. The planned `cachestat` sweep can't work (tried 2026-12-21): it is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory. Kept as "maybe" (decided 2026-12-21) until there is a way; the reservoir shows the page cache as a whole |
+| Page cache residency | Out |  |  | Decided 2026-12-24, until then "maybe". It was to light the windows of files that are in memory. `cachestat` is refused for files of others, and on overlayfs, which `/usr` is on image-based systems, it reports nothing even for files that are completely in memory (tried 2026-12-21). Asking about every file again and again would also cost the sensor too much, and lit windows already mean that a program runs. The Gasometer shows the page cache as a whole |
 | File change events | M1 | Look | yes | inotify; fanotify after v1 |
 | Live file I/O | R6 | Look | yes | Look: a file glows white while a process writes to it (reading only in the inspector since 2026-12-23), and both inspectors name the other one (eBPF, ADR 0032). Off unless asked for: `just sensor-up files`. Not for files mapped into memory |
 | File locks | M3 ride | Detail | yes | Each lock in the inspector of the file and of the process; the town hall section is gone (ADR 0028) |
@@ -199,7 +198,7 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 | SELinux mode and policy | M2 ride | Look | yes | The flag on the roof (AppArmor's, where that does the job); the name of the policy and the booleans that differ from their default as details in R1 |
 | SELinux process domains | M3 ride | Detail | yes | Inspector and safety check |
 | SELinux file labels | T1 | Detail | yes | Every file in the inspector. The lens went on 2026-12-23: few could read it |
-| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). Also those of AppArmor, on systems that have it instead. The attack-chain video comes in M6 |
+| SELinux denials live | T1 | Look | yes | Reichstag, the visitor pavilion flashes red and lists the broken rules, from the kernel and from the message bus (audit netlink, `CAP_AUDIT_READ`, ADR 0027). Also those of AppArmor, on systems that have it instead. The attack-chain video comes after v1 |
 | seccomp filters | Out |  |  | The dump needs `CAP_SYS_ADMIN`, declined on 2026-12-18; the mode stays in the inspector (seccomp and NoNewPrivs) (ADR 0028) |
 | Active LSMs | M2 ride | Detail | yes | Reichstag, the info panel of the visitor pavilion, in the order in which they are asked |
 | Yama ptrace scope | M2 ride | Look | yes | Reichstag, a bollard |

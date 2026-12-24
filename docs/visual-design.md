@@ -59,7 +59,6 @@ and its label says so.
 | Lifecycle events, exit codes | The program's building glows: blue at a start, red when it failed. A good end doesn't show |
 | Shared libraries | The view "Running programs": warehouses in use; who uses one is in its inspector |
 | OOM kills | Red glow, and a burnt-out house in the Town hall |
-| Page cache residency | (Maybe) lit windows, if a way is found |
 
 **What a file is** (shape), each in five sizes, from the shed of an almost empty file to the tower of a huge one:
 

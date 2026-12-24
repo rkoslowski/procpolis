@@ -164,3 +164,46 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - Up to 12 text or source files of one folder and similar size. Each file keeps its own section, with its own door.
   - Programs, libraries, archives, media, towers and garden huts stay alone.
   - Both are built. How, and what came out different, is in the [plan for the districts](plan-districts.md).
+
+## Before version 1
+
+Decided on 2026-12-24: all of this belongs to version 1, the public demo and the video included.
+
+**The city**
+
+- [ ] Try the city with its [districts and merged houses](plan-districts.md) in Firefox. No result is written down so far.
+- [ ] Less stutter, and smooth on sharp screens: what is left of steps 1 and 2 of the [performance plan](plan-performance.md). Measure
+      again first, because its numbers are from before the districts.
+- [ ] Search: type the name of a file or program, and fly there.
+- [ ] Help for newcomers: what they see, and how to move.
+- [ ] Connect again by itself when the server was restarted. Today the page stays on "Disconnected".
+- [ ] A clear message when the browser can't draw in 3D.
+- [ ] Links between facts in the info panel, for example from a device to its driver.
+- [ ] Decide one by one: bloom, buildings that grow smoothly, lines from the kernel to started programs.
+- [ ] A last look at everything, by day and at night.
+
+**Going public**
+
+- [ ] The demo VM, and a recording of the build storm in it. A VM usually has no temperatures, fans or battery, and landmarks without
+      data aren't built. Decide what the demo shows in their place.
+- [ ] The video.
+- [ ] Replay in the browser, with a time slider.
+- [ ] The redaction tool with its leak check. Since it was planned, more has to be covered: names of Wi-Fi networks, messages of the
+      journal, addresses in the network, and who read which file.
+- [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.
+      Maybe it needs a simpler quality level.
+- [ ] The page on GitHub: pictures in the README, a description, and how to install it (for now: build it yourself).
+- [ ] The tag `v1`, with a release.
+
+**Behind the scenes**
+
+- [ ] A systemd unit for the server with a filter for system calls, as [ADR 0018](adr/0018-sensor-link.md) promises.
+- [ ] A test in CI that opens the city in a real browser.
+- [ ] Open pull requests: #21 (nightly fuzzing) and #19 (dependencies).
+
+## After version 1
+
+- [ ] The attack chain video.
+- [ ] The whole filesystem with 2.1 million entries, through fanotify.
+- [ ] An SELinux policy for the sensor.
+- [ ] The load of Intel and NVIDIA graphics cards.
