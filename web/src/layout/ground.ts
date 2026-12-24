@@ -39,10 +39,6 @@ function chance(column: number, line: number): number {
   return Math.abs(Math.sin(column * 12.9898 + line * 78.233) * 43758.5453) % 1;
 }
 
-/** How wide the map of a half is, in plots. Its depth is the side of a square. */
-export const mapWidth = ({ path, used }: Half): number =>
-  path.side * Math.max(1, Math.ceil(used / path.side ** 2));
-
 /** Whether this and all plots up to `reach` away belong to the park of one folder. */
 function isParkAround(half: Half, column: number, line: number, reach: number): boolean {
   const folder = half.folder[half.stepAt(column, line)];
@@ -106,7 +102,7 @@ export function drawMap(
       for (let z = line - 1; z <= line + 1; z++) {
         const next = path.stepAt(x, z);
         const isOther = next < from || next >= to;
-        if (next === step || (isOther && next !== NOWHERE && x < width)) {
+        if (next === step || (isOther && next !== NOWHERE)) {
           map[z * width + x] = next < half.used ? describePlot(layout, half, next) : 0;
           lines.add(z);
         }
@@ -169,10 +165,15 @@ export const hasLamp = (half: Half, step: number): boolean =>
 export function pondsOn(half: Half): number[] {
   const ponds: number[] = [];
   const { path, use, used } = half;
-  for (let line = 0; line < path.side; line += PATH_STEP) {
-    for (let column = 0; column < mapWidth(half); column += PATH_STEP) {
+  for (let line = 0; line < path.lines; line += PATH_STEP) {
+    for (let column = 0; column < path.columns; column += PATH_STEP) {
       const step = path.stepAt(column, line);
-      if (step < used && use[step] === Use.Park && hasPond(half, column, line)) {
+      if (
+        step !== NOWHERE &&
+        step < used &&
+        use[step] === Use.Park &&
+        hasPond(half, column, line)
+      ) {
         ponds.push(step);
       }
     }
@@ -189,8 +190,8 @@ export function plotsAround(
   visit: (step: number, x: number, z: number) => void,
 ): void {
   const lines = [half.lineAt(z - reach), half.lineAt(z + reach)] as const;
-  const last = Math.min(half.path.side - 1, Math.max(...lines));
-  const right = Math.min(mapWidth(half) - 1, half.columnAt(x + reach));
+  const last = Math.min(half.path.lines - 1, Math.max(...lines));
+  const right = Math.min(half.path.columns - 1, half.columnAt(x + reach));
   for (let line = Math.max(0, Math.min(...lines)); line <= last; line++) {
     for (let column = Math.max(0, half.columnAt(x - reach)); column <= right; column++) {
       const step = half.stepAt(column, line);

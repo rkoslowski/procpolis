@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
 import { Building } from '../layout/buildings';
-import { BANK, CENTER, groundOf } from '../layout/center';
+import { BANK, CENTER } from '../layout/center';
 import { isGround, type CivicPlan } from '../layout/civic-layout';
 import { boxOf, pickRow, type CityLayout } from '../layout/districts';
 import { FLOOR } from '../layout/plots';
 import { borderOf } from '../layout/ground';
 import type { Road } from '../layout/roads';
-import type { Box } from '../layout/treemap';
+import { Terrain } from '../layout/terrain';
+import type { Box, Rect } from '../layout/treemap';
 import { Pace, type Work } from '../layout/work';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
@@ -35,11 +36,12 @@ import { Lamps } from './lamps';
 import { Landmarks } from './landmarks';
 import { Parks } from './parks';
 import { Ring } from './ring';
+import { Ringbahn } from './ringbahn';
+import { River } from './river';
 import { Roads } from './roads';
 import { Shine } from './shine';
 import { Surroundings } from './surroundings';
 import { Models } from './models';
-import { Pieces } from './pieces';
 
 /** Choosing labels looks at many directories; moving the chosen ones is cheap. */
 const LABEL_INTERVAL_MS = 200;
@@ -55,8 +57,8 @@ const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
 /** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
 const SKYLINE = 200;
-/** How long the river is, compared with the city: it ends in the haze. */
-const RIVER_REACHES = 5;
+/** How far the river reaches, compared with the city: it ends in the haze. */
+const RIVER_REACHES = 3;
 /** The same for the land around it. */
 const LAND_REACHES = 12;
 /** From this far away, the center has one name instead of one for each landmark. */
@@ -134,8 +136,11 @@ export class City {
   private modelsStale = true;
   private readonly labels: Labels;
   private readonly landmarks = new Landmarks(this.unitBox);
-  /** The river, the streets and the trees between the landmarks. */
-  private readonly ground = new Pieces();
+  private readonly river = new River();
+  private readonly ringbahn = new Ringbahn();
+  /** The land on which the city stands that is shown. */
+  private terrain: Terrain | null = null;
+  private isBuilt: CityLayout['isBuilt'] = () => false;
   private labelsDue = 0;
   private store: FsStore | null = null;
   private readonly color = new THREE.Color();
@@ -178,13 +183,15 @@ export class City {
     });
     this.outline.visible = false;
     this.beam.visible = false;
-    this.scene.add(this.outline, this.beam, this.landmarks.group, this.ground.group);
+    this.scene.add(this.outline, this.beam, this.landmarks.group);
     this.scene.add(
       this.models.group,
       this.parks.group,
       this.lamps.mesh,
       this.fence.mesh,
       this.surroundings.group,
+      this.river.group,
+      this.ringbahn.group,
       this.shine.group,
       this.glows.group,
       this.ring.mesh,
@@ -274,11 +281,12 @@ export class City {
   /** Adapts the camera and the land to how large the city is. */
   private fit(layout: CityLayout): void {
     this.modelsStale = true;
-    if (layout.side !== this.side) {
+    if (layout.terrain !== this.terrain) {
+      this.terrain = layout.terrain;
+      this.isBuilt = layout.isBuilt;
       this.side = layout.side;
       this.fitCamera();
     }
-    this.fitLand();
   }
 
   /** Colors the city by a lens, or by file size if it is null. */
@@ -356,8 +364,8 @@ export class City {
   }
 
   /** Shows the quarters next to the files. */
-  showPlaces(plan: CivicPlan): void {
-    this.landmarks.show(plan);
+  showPlaces(plan: CivicPlan, plots: Readonly<Record<string, Rect>>): void {
+    this.landmarks.show(plan, plots);
     this.placeMarker();
   }
 
@@ -496,7 +504,7 @@ export class City {
 
   /** The names for quarters, their sections and their buildings. */
   private nameables(): Nameable[] {
-    if (this.camera.position.length() > ONE_NAME_FROM) {
+    if (this.camera.position.length() > ONE_NAME_FROM * (1 + this.spread)) {
       return [{ at: new THREE.Vector3(0, BANK, 0), width: Infinity, name: () => 'Center' }];
     }
     const places = this.landmarks.places.filter(({ isDetail }) => isDetail !== true);
@@ -629,7 +637,7 @@ export class City {
       this.modelsDue = this.modelsStale ? now : now + MODEL_INTERVAL_MS;
     }
     this.landmarks.look(this.camera);
-    shadows = this.ground.setDetailed(this.camera.position.y < SKYLINE) || shadows;
+    shadows = this.river.look(this.camera) || shadows;
     if (shadows || this.landmarks.shadowsStale) {
       this.landmarks.shadowsStale = false;
       this.renderer.shadowMap.needsUpdate = true;
@@ -660,6 +668,7 @@ export class City {
       beforeFrame(now);
       this.glows.animate(now);
       this.landmarks.animate(now);
+      this.ringbahn.animate(now);
       this.fly(now);
       this.controls.update();
       this.fitRange();
@@ -702,21 +711,21 @@ export class City {
 
   /** The size of the city, for everything that is measured by it. */
   private get extent(): number {
-    return Math.max(CENTER.width, this.side + CENTER.depth);
+    return Math.max(CENTER.width, this.side);
   }
 
-  /** Adapts the land around the city to the ground that is built on. */
+  /** How far apart the landmarks stand. */
+  private get spread(): number {
+    return this.terrain?.spread ?? 0;
+  }
+
+  /** Lays out the river, the Ringbahn and the land around the city. */
   private fitLand(): void {
-    const north = this.drawn?.layout.north.ground;
-    const south = this.drawn?.layout.south.ground;
-    this.surroundings.show(
-      {
-        side: Math.max(CENTER.width, this.side),
-        north: north?.z ?? CENTER.z,
-        south: south === undefined ? CENTER.z + CENTER.depth : south.z + south.depth,
-      },
-      this.extent * LAND_REACHES,
-    );
+    const { extent, isBuilt } = this;
+    const terrain = this.terrain ?? new Terrain(0, 0, 0);
+    this.river.show(terrain, extent * RIVER_REACHES);
+    this.ringbahn.show(terrain);
+    this.surroundings.show({ side: extent, terrain, isBuilt }, extent * LAND_REACHES);
   }
 
   /** Adapts the view to the size of the city, which can grow during a scan. */
@@ -724,12 +733,11 @@ export class City {
     const { extent } = this;
     this.daylight.resize(extent);
     this.fitLand();
-    this.ground.show(groundOf(extent * RIVER_REACHES), () => null);
     this.controls.maxDistance = extent * 3;
     if (!this.cameraMoved) {
-      // Low over the files in front, with all landmarks in view.
+      // Low over the files in front, with the inner city in view.
       this.controls.target.set(0, 0, -20);
-      this.camera.position.set(0, 210, 430);
+      this.camera.position.set(0, 210, 430).multiplyScalar(1 + 0.8 * this.spread);
     }
   }
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 import type { CityLayout } from '../layout/districts';
 import { CELL, FLOOR, Use, type Half } from '../layout/plots';
-import { BITS, drawMap, mapWidth } from '../layout/ground';
+import { BITS, drawMap } from '../layout/ground';
 import { finish, type Work } from '../layout/work';
 import { DAY, NOISE } from './kit/material';
 
@@ -139,12 +139,12 @@ for (int k = lowest + 1; k <= level; k++) {
 color *= stone;
 
 vec3 lampGlow = vec3(0.0);
-if (use == ${String(Use.Park)} || use == ${String(Use.Green)} || use == ${String(Use.Street)}) {
+if (use == ${String(Use.Park)} || use == ${String(Use.Green)} || use == ${String(Use.Street)} || use == ${String(Use.Site)}) {
   bool isPark = use == ${String(Use.Park)};
   bvec4 same = bvec4(false);
   for (int k = 0; k < 4; k++) {
     int others = ${part(BITS.level, 'four[k]')};
-    bool isAlike = isPark ? uses[k] == use : uses[k] == ${String(Use.Green)} || uses[k] == ${String(Use.Street)};
+    bool isAlike = isPark ? uses[k] == use : uses[k] == ${String(Use.Green)} || uses[k] == ${String(Use.Street)} || uses[k] == ${String(Use.Site)};
     same[k] = isAlike && others == level && common4[k] == level;
   }
   float d = inside(a, same, isPark ? 0.9 : 0.5, 3.9);
@@ -248,8 +248,7 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.05, 0.065, 0.11), vec3(0.
 
   /** Draws everything anew. `paint` gives the color that a lens puts over a folder, or null. */
   *draw(layout: CityLayout, half: Half, paint: (row: number) => THREE.Color | null): Work<void> {
-    const width = mapWidth(half);
-    const depth = half.path.side;
+    const { columns: width, lines: depth } = half.path;
     half.takeDirty();
     this.mesh.visible = half.used > 0;
     this.fit(half, width, depth);
@@ -265,14 +264,14 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.05, 0.065, 0.11), vec3(0.
 
   /** Draws what has changed since the last time. */
   show(layout: CityLayout, half: Half, paint: (row: number) => THREE.Color | null): void {
-    const width = mapWidth(half);
-    if (this.size.value.x !== width || this.size.value.y !== half.path.side) {
+    const { columns: width, lines: depth } = half.path;
+    if (this.size.value.x !== width || this.size.value.y !== depth) {
       finish(this.draw(layout, half, paint));
       return;
     }
     const changes = half.takeDirty();
     this.mesh.visible = half.used > 0;
-    this.fit(half, width, half.path.side);
+    this.fit(half, width, depth);
     const lines = new Set<number>();
     for (const { from, to } of changes) {
       drawMap(layout, half, from, to, this.numbers, width).forEach((line) => lines.add(line));
@@ -407,6 +406,8 @@ const MEANS = [
   LOT.clone().multiplyScalar(0.8),
   ASPHALT.clone().lerp(VERGE, 0.6),
   VERGE,
+  VERGE,
+  PAVING,
 ];
 
 /** The ground of both halves. */

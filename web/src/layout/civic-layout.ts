@@ -16,7 +16,7 @@ import { MODELS as REICHSTAG, placeReichstag } from './reichstag';
 import { MODELS as TV_TOWER, placeTvTower } from './tv-tower';
 import { hitBox, split, type Box, type Ray, type Rect } from './treemap';
 
-// Where the quarters from civic.ts stand (ADR 0016): in the center on the Spree, see center.ts (ADR 0035). In units of the
+// Where the quarters from civic.ts stand (ADR 0016): on the banks of the Spree, see center.ts (ADR 0035). In units of the
 // city. Pure TypeScript, no DOM and no Three.js.
 
 /** Something in a quarter that has a name and can be clicked on. */
@@ -122,7 +122,7 @@ const LANDMARKS: Readonly<Record<string, (quarter: Quarter, ground: Rect) => Civ
   Tacheles: placeTacheles,
   Shipyard: placeWesthafen,
 };
-const UNSORTED: Rect = PLOTS.Unsorted ?? { x: 0, z: 0, width: 30, depth: 30 };
+const UNSORTED: Rect = { x: 0, z: 0, width: 30, depth: 30 };
 
 /** Thickness of the ground below a quarter. The plate of a section lies on top. */
 const QUARTER_SLAB = 1.1;
@@ -207,11 +207,12 @@ function detailsOf(quarter: Quarter, ground: Rect, { places }: CivicPlan): Place
   ]);
 }
 
-export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
+/** `plots` is the ground of each landmark, which depends on the size of the city. */
+export function placeQuarters(quarters: readonly Quarter[], plots = PLOTS): CivicPlan {
   const places: Place[] = [];
   const pieces: Piece[] = [];
   for (const quarter of quarters) {
-    const ground = PLOTS[quarter.name] ?? UNSORTED;
+    const ground = plots[quarter.name] ?? plots.Unsorted ?? UNSORTED;
     const plan = LANDMARKS[quarter.name]?.(quarter, ground);
     if (plan === undefined) {
       placeQuarter(quarter, ground, places);
@@ -221,7 +222,7 @@ export function placeQuarters(quarters: readonly Quarter[]): CivicPlan {
     }
   }
   const known = new Set(quarters.map(({ name }) => name));
-  for (const [name, plot] of Object.entries(PLOTS)) {
+  for (const [name, plot] of Object.entries(plots)) {
     if (name in LANDMARKS && !known.has(name)) {
       pieces.push(...parkOn(name, plot));
     }

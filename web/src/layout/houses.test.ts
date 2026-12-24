@@ -34,6 +34,14 @@ function texts(count: number, size = 3 * KIB) {
   return { store, layout, rowOf: (id: number) => store.indexOf(id) ?? 0 };
 }
 
+/** The files of a house with at least four. Where the first one stands depends on the land. */
+function houseOfSome(layout: CityLayout, rowOf: (id: number) => number): readonly number[] {
+  const houses = Array.from({ length: 30 }, (_, i) => layout.houseOf(rowOf(10 + i)));
+  const house = houses.find(({ length }) => length >= 4) ?? [];
+  expect(house.length).toBeGreaterThanOrEqual(4);
+  return house;
+}
+
 describe('floorsOf', () => {
   it('gives houses only to text and source code of a middle size', () => {
     const sizes = [100, 2 * KIB, 8 * KIB, 48 * KIB, 1024 * KIB, 10 * 1024 * KIB];
@@ -52,25 +60,27 @@ describe('houses', () => {
   });
 
   it('leaves alone who is different', () => {
-    const { store, layout, rowOf } = texts(4);
-    expect(layout.houseOf(rowOf(10))).toHaveLength(4);
-    store.applyCreates(columns([file(11, 1, 9 * KIB, 'f11.txt')]));
+    const { store, layout, rowOf } = texts(30);
+    const [one = 0, other = 0] = houseOfSome(layout, rowOf);
+    const id = store.ids[one] ?? 0;
+    store.applyCreates(columns([file(id, 1, 9 * KIB, `f${String(id)}.txt`)]));
     layout.update(store, store.takeTouched());
-    expect(layout.sections[rowOf(11)]).toBe(0);
-    expect(layout.houseOf(rowOf(10))).not.toContain(rowOf(11));
+    expect(layout.sections[one]).toBe(0);
+    expect(layout.houseOf(other)).not.toContain(one);
   });
 
   it('shows a bare wall where a file was, until another one comes', () => {
-    const { store, layout, rowOf } = texts(4);
-    store.applyDeletes(Uint32Array.of(11));
+    const { store, layout, rowOf } = texts(30);
+    const [gone = 0, ...others] = houseOfSome(layout, rowOf);
+    store.applyDeletes(Uint32Array.of(store.ids[gone] ?? 0));
     layout.update(store, store.takeTouched());
     const walls = (): number =>
-      [10, 12, 13].reduce((sum, id) => sum + bareOf(layout.sections[rowOf(id)] ?? 0), 0);
+      others.reduce((sum, row) => sum + bareOf(layout.sections[row] ?? 0), 0);
     expect(walls()).toBeGreaterThan(0);
-    store.applyCreates(columns([file(20, 1, 3 * KIB, 'new.txt')]));
+    store.applyCreates(columns([file(90, 1, 3 * KIB, 'new.txt')]));
     layout.update(store, store.takeTouched());
     expect(walls()).toBe(0);
-    expect(layout.houseOf(rowOf(20))).toHaveLength(4);
+    expect(layout.houseOf(rowOf(90))).toHaveLength(others.length + 1);
   });
 });
 
@@ -79,7 +89,8 @@ describe('a file with its house all around it', () => {
     // Nine texts in a square, and programs everywhere else.
     const { layout } = texts(BLOCK);
     const { path } = layout.south;
-    const isText = (step: number): boolean => path.columnOf(step) < 3 && path.lineOf(step) < 3;
+    const isText = (step: number): boolean =>
+      (path.columnOf(step) & 7) < 3 && (path.lineOf(step) & 7) < 3;
     const steps = Array.from({ length: BLOCK }, (_, step) => step);
     const half = { path, isNorth: false, used: BLOCK, file: Uint32Array.from(steps, (s) => s + 1) };
     const others = { folder: new Uint32Array(BLOCK), use: new Uint8Array(BLOCK) };
@@ -97,7 +108,7 @@ describe('a file with its house all around it', () => {
       buildings,
       (_, step, section) => {
         if (isYard(section)) {
-          yards.push(path.columnOf(step), path.lineOf(step));
+          yards.push(path.columnOf(step) & 7, path.lineOf(step) & 7);
         }
       },
     );

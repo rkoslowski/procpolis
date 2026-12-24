@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 
-import { PLOTS } from '../layout/center';
 import {
   isGround,
   pickPlace,
@@ -9,7 +8,7 @@ import {
   type Place,
 } from '../layout/civic-layout';
 import type { Shade } from '../layout/quarter';
-import type { Box, Ray } from '../layout/treemap';
+import type { Box, Ray, Rect } from '../layout/treemap';
 import { heat } from './heat';
 import { Pieces, type Tint } from './pieces';
 
@@ -41,6 +40,8 @@ const DETAILED_WITHIN = 170;
 export class Landmarks {
   readonly group = new THREE.Group();
   private plan = EMPTY;
+  /** The ground of each landmark. */
+  private plots: Readonly<Record<string, Rect>> = {};
   /** The places that are drawn as boxes. */
   private boxes: readonly Place[] = [];
   /** The models, by the name of their quarter. */
@@ -81,8 +82,9 @@ export class Landmarks {
     return hit === null ? null : { id: hit.place.id, distance: hit.distance };
   }
 
-  show(plan: CivicPlan): void {
+  show(plan: CivicPlan, plots: Readonly<Record<string, Rect>>): void {
     this.plan = plan;
+    this.plots = plots;
     this.byId = new Map(plan.places.map((place) => [place.id, place]));
     this.boxes = plan.places.filter(
       ({ isModeled, isDetail }) => isModeled !== true && isDetail !== true,
@@ -135,7 +137,7 @@ export class Landmarks {
   look(camera: THREE.Camera): void {
     const eye = camera.position;
     for (const [name, pieces] of this.pieces) {
-      const plot = PLOTS[name];
+      const plot = this.plots[name];
       if (plot !== undefined) {
         const x = THREE.MathUtils.clamp(eye.x, plot.x, plot.x + plot.width);
         const z = THREE.MathUtils.clamp(eye.z, plot.z, plot.z + plot.depth);

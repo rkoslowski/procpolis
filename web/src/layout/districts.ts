@@ -15,6 +15,7 @@ import {
 import { METER } from './landmark';
 import { NOWHERE } from './path';
 import { CELL, FLOOR, Half, Use } from './plots';
+import { Soil, spreadFor, Terrain } from './terrain';
 import { buildingHeight, hitBox, roomFor, type Box, type Ray } from './treemap';
 import { finish, Pace, type Work } from './work';
 
@@ -31,9 +32,22 @@ const LARGE = 60;
 const SPARE = 1 / 8;
 /** How often a folder is laid out again because a piece of it would lie apart. */
 const ROUNDS = 6;
-/** So many squares of the path next to each other at most. With more, a half would be a long strip. */
-const FRESH_SQUARES = 4;
-const MOST_SQUARES = 8;
+/** For each plot that is needed, so many are there at first: streets and parks take the rest. */
+const ROOM = 1.35;
+/** Below that many, it would hardly fit. */
+const TIGHT = 1.25;
+/** This share of the land may be left over as a park at the end of the path. With more, the city gets a smaller outline. */
+const LEFT_OVER = 0.05;
+/** How often the outline is made smaller at most. */
+const FITTINGS = 3;
+/** A small one is done so quickly that it can be fitted better. */
+const SMALL = 20_000;
+/** What is built on land that isn't free. */
+const FIXED: Readonly<Record<number, Use>> = {
+  [Soil.Road]: Use.Street,
+  [Soil.Site]: Use.Site,
+  [Soil.Green]: Use.Green,
+};
 /** With more changes than this, and more than a share of all files, everything is laid out again. */
 const MANY = 1000;
 const MANY_SHARE = 1 / 8;
@@ -117,6 +131,8 @@ export class CityLayout {
   /** The plot for which `sections` was found: twice its step, plus 1 in the north. */
   private plots = new Int32Array(0);
 
+  /** Where the river is, how far the city reaches, and where the landmarks stand. */
+  terrain = new Terrain(0, 0, 0);
   readonly north = new Half(true);
   readonly south = new Half(false);
   /** Counts how often plots have changed, so that whoever draws them knows when to do it again. */
@@ -140,8 +156,9 @@ export class CityLayout {
   private cursor = 0;
   private limit = Infinity;
   private isFull = false;
-  /** Free plots so far. */
+  /** Free plots so far, and all plots that aren't water or outside of the city. */
   private parks = 0;
+  private built = 0;
   /** Plots that would lie apart from the rest of their folder, and who gets them instead, as green. */
   private readonly barred = new Map<number, number>();
   private changed: number[] = [];
@@ -165,7 +182,13 @@ export class CityLayout {
   heart(dir: number): { readonly x: number; readonly z: number } {
     const half = this.halfOf(dir);
     const [from, to] = [this.start[dir] ?? 0, this.end[dir] ?? 0];
-    const step = Math.floor((from + to) / 2);
+    const middle = Math.floor((from + to) / 2);
+    let away = 0;
+    // The path can lead through water, or over the ground of others.
+    while (away < middle - from && !this.isOn(half, middle - away, dir)) {
+      away = away > 0 && this.isOn(half, middle + away, dir) ? -away : Math.abs(away) + 1;
+    }
+    const step = middle - away;
     const { path } = half;
     return {
       x: half.xOf(path.columnOf(step)) + CELL / 2,
@@ -173,11 +196,12 @@ export class CityLayout {
     };
   }
 
-  /** Whether a plot lies on the ground of a folder. */
+  /** Whether a plot lies on the ground of a folder. Water never does, even if the path of the folder leads through it. */
   isOn(half: Half, step: number, dir: number): boolean {
     if (
       step < (this.start[dir] ?? 0) ||
       step >= (this.end[dir] ?? 0) ||
+      half.use[step] === Use.Nothing ||
       this.halfOf(dir) !== half
     ) {
       return false;
@@ -185,6 +209,12 @@ export class CityLayout {
     // All folders around a plot contain each other, so the deeper one lies inside the other.
     return (this.level[half.folder[step] ?? 0] ?? 0) >= (this.level[dir] ?? 0);
   }
+
+  /** Whether the city has a plot at this point, on either side of the river. */
+  readonly isBuilt = (x: number, z: number): boolean =>
+    [this.north, this.south].some(
+      (half) => half.stepAt(half.columnAt(x), half.lineAt(z)) !== NOWHERE,
+    );
 
   /** The piece of the path on which a folder lies. */
   rangeOf(dir: number): readonly [from: number, to: number] {
@@ -408,19 +438,40 @@ export class CityLayout {
   // ---------- laying out ----------
 
   private *layEverything(store: FsStore): Work<void> {
-    for (const half of [this.north, this.south]) {
-      const roots = this.roots(half);
-      const needs = roots.reduce(
-        (sum, row) => sum + (this.isDir[row] === 1 ? (this.needs[row] ?? 1) : 1),
+    const halves = [this.north, this.south];
+    const rooms = halves.map((half) =>
+      this.roots(half).reduce(
+        (sum, row) => sum + ROOM * (this.isDir[row] === 1 ? (this.needs[row] ?? 1) : 1),
         0,
-      );
-      let bits = 1;
-      while (needs * 1.3 > FRESH_SQUARES * 4 ** bits) {
-        bits += 1;
+      ),
+    ) as [number, number];
+    let terrain = Terrain.for(spreadFor(rooms[0] + rooms[1]), ...rooms);
+    for (const [i, half] of halves.entries()) {
+      // How many streets there will be is only known once they are there. So the outline is made to fit.
+      for (let round = 1; ; round++) {
+        yield* half.reset(terrain);
+        const [isDone, left] = yield* this.layRoots(half);
+        if (
+          isDone &&
+          (left <= LEFT_OVER * half.land + LARGE ||
+            round >= (half.land < SMALL ? 2 * FITTINGS : FITTINGS))
+        ) {
+          break;
+        }
+        // Compared with the last request, not with the land that came of it: roads and landmarks take some of that.
+        const wanted = isDone ? (half.land - left) * (1 + LEFT_OVER / 2) + LARGE / 2 : 0;
+        const room = (rooms[i] ?? 0) * (isDone ? wanted / half.land : 1.15) + (isDone ? 0 : LARGE);
+        rooms[i] = room;
+        const next = terrain.withRoom(half.isNorth, room);
+        if (isDone && (half.isNorth ? next.north >= terrain.north : next.south >= terrain.south)) {
+          break; // it can't be smaller
+        }
+        terrain = next;
       }
-      half.reset(bits, Math.ceil(needs * 1.4));
-      yield* this.layHalf(store, half, true);
+      yield* this.finishHalf(store, half);
     }
+    this.terrain = terrain;
+    this.side = 2 * Math.max(...halves.map(({ ground: { x, width } }) => Math.max(-x, x + width)));
     this.isLaidOut = true;
   }
 
@@ -439,29 +490,29 @@ export class CityLayout {
     this.barred.clear();
   }
 
-  private *layHalf(store: FsStore, half: Half, isFresh: boolean): Work<void> {
-    const before = half.used;
-    const roots = this.roots(half);
-    this.begin(half, 0, Infinity);
-    for (const row of roots) {
+  /** Lays out one side of the river. Returns whether there was room for everything, and how much land is left over. */
+  private *layRoots(half: Half): Work<readonly [isDone: boolean, left: number]> {
+    this.begin(half, 0, half.used);
+    for (const row of this.roots(half)) {
       if (this.isDir[row] === 1) {
         yield* this.lay(row, GROUND, 1);
       } else {
         this.start[row] = this.take(GROUND, GROUND, Use.File, row);
       }
+      if (this.isFull) {
+        return [false, 0];
+      }
     }
-    half.used = this.cursor;
-    half.touch(0, Math.max(before, half.used));
-    if (isFresh) {
-      half.center();
-    }
+    // What is left is a park at the edge of the city. New roots find room there.
+    const { parks } = this;
+    this.fillUp(GROUND, half.used);
+    return [true, this.parks - parks];
+  }
+
+  private *finishHalf(store: FsStore, half: Half): Work<void> {
+    half.touch(0, half.used);
     yield* this.thin(0, half.used);
-    this.side =
-      2 *
-      Math.max(
-        ...[this.north, this.south].map(({ ground: { x, width } }) => Math.max(-x, x + width)),
-      );
-    yield* this.placeAll(store, roots, half);
+    yield* this.placeAll(store, this.roots(half), half);
     this.groundChanges += 1;
   }
 
@@ -472,17 +523,21 @@ export class CityLayout {
     this.isNorth[dir] = this.half.isNorth ? 1 : 0;
     this.level[dir] = level;
     const from = this.cursor;
-    const { parks } = this;
+    const { parks, built } = this;
     for (let round = 1; ; round++) {
       this.cursor = from;
       this.parks = parks;
+      this.built = built;
       yield* this.fill(dir, isLarge ? dir : outer);
       if (isLarge && !this.isFull) {
         // Room to grow, so that what follows stays where it is. What the folders inside have counts, or the free
         // ground of all levels would add up to half of the city.
-        const length = this.cursor - (this.start[dir] ?? from);
-        const missing = Math.ceil(length * SPARE) - (this.parks - parks);
-        this.fillUp(dir, this.cursor + Math.max(0, missing));
+        const missing = Math.ceil((this.built - built) * SPARE) - (this.parks - parks);
+        for (let i = 0; i < missing; i++) {
+          if (this.take(dir, dir, Use.Park, 0) === NOWHERE) {
+            break;
+          }
+        }
       }
       this.end[dir] = this.cursor;
       if (this.isFull || round === ROUNDS || !this.barPieces(dir, round > ROUNDS / 2)) {
@@ -533,6 +588,13 @@ export class CityLayout {
     const { half } = this;
     while (this.cursor < this.limit) {
       const step = this.cursor++;
+      const soil = half.soil[step];
+      if (soil !== Soil.Land && soil !== Soil.Rail) {
+        // Nothing is built there, but it belongs to the folder: it goes on behind a landmark or a corner of the river.
+        half.set(step, FIXED[soil ?? Soil.None] ?? Use.Nothing, dir, 0, NONE);
+        continue;
+      }
+      this.built += 1;
       const green = this.barred.size > 0 ? this.barred.get(step) : undefined;
       if (green !== undefined) {
         half.set(step, Use.Green, green, 0, NONE);
@@ -541,6 +603,10 @@ export class CityLayout {
       const other = this.touching(step, district);
       if (other !== NONE) {
         half.set(step, Use.Street, this.common(other, district), 0, NONE);
+        continue;
+      }
+      if (soil === Soil.Rail) {
+        half.set(step, Use.Rail, dir, 0, district);
         continue;
       }
       half.set(step, use, dir, file, district);
@@ -748,7 +814,13 @@ export class CityLayout {
       }
       for (let step = Math.max(0, from); step < to; step++) {
         if ((this.level[half.folder[step] ?? 0] ?? 0) >= level) {
-          half.set(step, Use.Park, parent, 0, Math.max(GROUND, district));
+          const soil = half.soil[step];
+          if (soil === Soil.Land || soil === Soil.Rail) {
+            const use = soil === Soil.Rail ? Use.Rail : Use.Park;
+            half.set(step, use, parent, 0, Math.max(GROUND, district));
+          } else {
+            half.set(step, half.use[step] as Use, parent, 0, NONE);
+          }
         }
       }
       this.groundChanges += from === NOWHERE ? 0 : 1;
@@ -891,17 +963,17 @@ export class CityLayout {
     if (this.hurry < 0) {
       return false;
     }
-    finish(this.layHalf(store, half, false));
-    for (const row of this.roots(half)) {
-      isLaid.add(row);
+    const needs = this.roots(half).reduce((sum, row) => sum + (this.needs[row] ?? 1), 0);
+    if (this.hurry !== Infinity && needs * TIGHT > half.land) {
+      return false; // the city has to reach further, which is left to whoever builds a new one
     }
-    if (half.used > MOST_SQUARES * half.path.side ** 2) {
-      if (this.hurry !== Infinity) {
-        return false;
-      }
-      finish(this.layEverything(store));
-      this.children(GROUND).forEach((row) => isLaid.add(row));
+    if (finish(this.layRoots(half))[0]) {
+      finish(this.finishHalf(store, half));
+      this.roots(half).forEach((row) => isLaid.add(row));
+      return true;
     }
+    finish(this.layEverything(store));
+    this.children(GROUND).forEach((row) => isLaid.add(row));
     return true;
   }
 
@@ -1027,6 +1099,9 @@ export class CityLayout {
       let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
       const include = (until: number): void => {
         for (; step < until; step++) {
+          if (half.use[step] === Use.Nothing) {
+            continue;
+          }
           const column = path.columnOf(step);
           const line = path.lineOf(step);
           left = Math.min(left, column);

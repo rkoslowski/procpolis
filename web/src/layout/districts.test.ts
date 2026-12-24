@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsStore, GROUND } from '../store/fs-store';
 import { columns, dir, file, type Item } from '../store/testing';
-import { CENTER } from './center';
 import { bareOf, isYard, joinedOf, MOST, NEIGHBORS } from './houses';
 import { boxOf, CityLayout, pickRow, type Hit } from './districts';
 import { CELL, Use, type Half } from './plots';
 import { NOWHERE } from './path';
+import { Soil } from './terrain';
 import { hitBox, type Ray } from './treemap';
 import { finish } from './work';
 
@@ -67,7 +67,7 @@ const parentOf = (store: FsStore, row: number): number =>
 function neighbors(half: Half, step: number): { beside: number[]; corners: number[] } {
   const [column, line] = [half.path.columnOf(step), half.path.lineOf(step)];
   const at = (list: readonly (readonly [number, number])[]) =>
-    list.map(([x, z]) => half.stepAt(column + x, line + z)).filter((next) => next !== NOWHERE);
+    list.map(([x, z]) => half.path.stepAt(column + x, line + z)).filter((next) => next !== NOWHERE);
   return {
     beside: at([
       [0, 1],
@@ -157,7 +157,6 @@ function check(store: FsStore, layout: CityLayout): number {
     demand(step !== NOWHERE && step < half.used, `${String(row)} has a plot`);
     demand(parent === GROUND || layout.halfOf(parent) === half, `${String(row)} is in its half`);
     const [x, z] = [half.xOf(half.path.columnOf(step)), half.zOf(half.path.lineOf(step))];
-    demand(half.isNorth ? z + CELL <= CENTER.z : z >= CENTER.z + CENTER.depth, 'off the center');
     if (parent !== GROUND) {
       const outer = boxOf(layout, parent);
       demand(
@@ -172,16 +171,27 @@ function check(store: FsStore, layout: CityLayout): number {
     if (store.kinds[row] !== EntityKind.Dir) {
       files += 1;
       demand(half.file[step] === row && half.use[step] === Use.File, `${String(row)} is there`);
+      const soil = layout.terrain.soilAt(x, z, half.isNorth);
+      // The city consists of whole blocks, so it can reach a little beyond its outline.
+      const isFree = soil === Soil.Land || soil === Soil.Outside;
+      demand(isFree, `${String(row)} is on free land, on its side of the river`);
+      demand(layout.isBuilt(x + 1, z + 1), `${String(row)} is found at its place`);
       demand(half.folder[step] === parent, `${String(row)} is on the ground of its folder`);
       demand(box.x >= x && box.x + box.width <= x + CELL, 'inside its plot');
       demand(box.z >= z && box.z + box.depth <= z + CELL, 'inside its plot');
       continue;
     }
-    // Its ground is connected, and inside that of its parent.
+    // Its ground is connected, and inside that of its parent. A corner of the river or a notch in the edge of the
+    // city may lie in between: these plots are on its piece of the path, but nobody's ground.
+    const isNothing = (at: number): boolean =>
+      half.use[at] === Use.Nothing &&
+      (layout.level[half.folder[at] ?? 0] ?? 0) >= (layout.level[row] ?? 0);
     const [from, to] = layout.rangeOf(row);
     const ground = new Set<number>();
     for (let at = from; at < to; at++) {
-      if (layout.isOn(half, at, row)) {
+      if (isNothing(at)) {
+        ground.add(at);
+      } else if (layout.isOn(half, at, row)) {
         ground.add(at);
         demand(parent === GROUND || layout.isOn(half, at, parent), `${String(row)} is inside`);
       }
@@ -228,15 +238,18 @@ describe('CityLayout', () => {
     expect(pieces).toBe(0);
   });
 
-  it('puts the system behind the center and everything else in front of it', () => {
+  it('puts the system north of the river and everything else south of it', () => {
     const roots = ['/usr', '/tmp', '/dev/shm', '/', '/var/home/me', '/home/me', '/data'];
     const store = storeWith(
       roots.flatMap((path, i) => [dir(i + 1, 0, path), file(100 + i, i + 1, 1)]),
     );
     const layout = fresh(store);
     check(store, layout);
-    const zOf = (i: number): number => layout.z[store.indexOf(i + 1) ?? 0] ?? 0;
-    expect(roots.filter((_, i) => zOf(i) < CENTER.z)).toEqual(['/usr', '/tmp', '/dev/shm', '/']);
+    const isNorth = (i: number): boolean => {
+      const file = store.indexOf(100 + i) ?? 0;
+      return layout.terrain.fromRiver(layout.x[file] ?? 0, layout.z[file] ?? 0) < 0;
+    };
+    expect(roots.filter((_, i) => isNorth(i))).toEqual(['/usr', '/tmp', '/dev/shm', '/']);
   });
 
   it('gives the same city whatever the arrival order', () => {
@@ -483,9 +496,15 @@ describe('pickRow', () => {
       const { x, z, width, depth } = half.ground;
       const at = (from: number, size: number): number => from + (random() * 1.2 - 0.1) * size;
       const origin = { x: at(x, width), y: 60 + random() * 200, z: at(z, depth) };
+      // To some plot of the city: around it are water and meadows.
+      const step = Math.floor(random() * half.used);
+      const goal = {
+        x: half.xOf(half.path.columnOf(step)) + random() * CELL,
+        z: half.zOf(half.path.lineOf(step)) + random() * CELL,
+      };
       const ray: Ray = {
         origin,
-        direction: { x: at(x, width) - origin.x, y: -origin.y, z: at(z, depth) - origin.z },
+        direction: { x: goal.x - origin.x, y: -origin.y, z: goal.z - origin.z },
       };
       let best: Hit | null = null;
       for (const { id, kind } of items) {
@@ -510,8 +529,8 @@ describe('pickRow', () => {
     const layout = fresh(store);
     for (const half of [layout.north, layout.south]) {
       for (let step = 0; step < half.used; step++) {
-        if (layout.sections[half.file[step] ?? 0] !== 0) {
-          continue; // walls can reach the edge of the plot
+        if (layout.sections[half.file[step] ?? 0] !== 0 || half.use[step] === Use.Nothing) {
+          continue; // walls can reach the edge of the plot, and nothing is on the water
         }
         const x = half.xOf(half.path.columnOf(step)) + 0.5; // next to the house
         const z = half.zOf(half.path.lineOf(step)) + 0.5;

@@ -10,7 +10,6 @@ import {
   describePlot,
   drawMap,
   hasLamp,
-  mapWidth,
   plotsAround,
   pondsOn,
   treesOn,
@@ -49,8 +48,8 @@ const read = (plot: number, { at, count }: { at: number; count: number }): numbe
   (plot >>> at) & (2 ** count - 1);
 
 const wholeMap = (layout: CityLayout, half: Half): Uint32Array => {
-  const width = mapWidth(half);
-  const map = new Uint32Array(width * half.path.side);
+  const { columns: width, lines } = half.path;
+  const map = new Uint32Array(width * lines);
   drawMap(layout, half, 0, half.used, map, width);
   return map;
 };
@@ -91,7 +90,7 @@ describe('the map of the ground', () => {
       id += 20;
       layout.update(store, store.takeTouched());
       for (const { from, to } of half.takeDirty()) {
-        drawMap(layout, half, from, to, map, mapWidth(half));
+        drawMap(layout, half, from, to, map, half.path.columns);
         steps += to - from;
       }
       expect(map).toEqual(wholeMap(layout, half));
@@ -138,7 +137,10 @@ describe('what stands on the ground', () => {
     expect(seen.length).toBeLessThanOrEqual(25);
     let north = 0;
     plotsAround(layout.north, 0, 0, 1e6, () => (north += 1));
-    expect(north).toBe(layout.north.used);
+    // Water and what lies outside of the city are no plots.
+    expect(north).toBe(
+      stepsOf(layout.north, (step) => layout.north.use[step] !== Use.Nothing).length,
+    );
   });
 });
 

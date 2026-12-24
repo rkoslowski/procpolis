@@ -13,7 +13,6 @@ import { METER } from './layout/landmark';
 import { finish } from './layout/work';
 import { Updater } from './updater';
 import { planQuarters } from './layout/civic';
-import { PLOTS } from './layout/center';
 import { placeQuarters } from './layout/civic-layout';
 import { BLOCKS } from './layout/people';
 import { DenialStore } from './store/denials';
@@ -790,13 +789,14 @@ if (view !== 'kinds') {
       [],
       LOOKED,
     ),
+    layout.terrain.plots,
   );
-  city.showPlaces(plan);
+  city.showPlaces(plan, layout.terrain.plots);
 }
 const landmark = LANDMARK_VIEWS[view];
 if (landmark !== undefined) {
   // &from=x,y,z and &to=x,y,z in meters, from the middle of the front of the plot.
-  const plot = PLOTS[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
+  const plot = layout.terrain.plots[landmark ?? ''] ?? { x: 0, z: 0, width: 0, depth: 0 };
   const wide = Math.max(plot.width, plot.depth) / METER;
   const front = new THREE.Vector3(plot.x + plot.width / 2, 0, plot.z + plot.depth);
   const vector = (name: string, ...otherwise: number[]): THREE.Vector3 => {
@@ -809,7 +809,8 @@ if (landmark !== undefined) {
       vector('to', 0, 8, -0.45 * wide),
     );
   } else if (view === 'high') {
-    city.lookFrom(new THREE.Vector3(0, 620, 330), new THREE.Vector3(0, 0, -10));
+    const far = 1 + layout.terrain.spread;
+    city.lookFrom(new THREE.Vector3(0, 620 * far, 330 * far), new THREE.Vector3(0, 0, -10));
   }
 } else if (view === 'kinds') {
   const s = layout.side;
@@ -835,11 +836,30 @@ if (landmark !== undefined) {
     const z = south.zOf(south.path.lineOf(step));
     city.lookFrom(new THREE.Vector3(x, 60, z + 90), new THREE.Vector3(x, 0, z));
   }
+} else if (view === 'ring') {
+  // Along the Ringbahn, from inside of it. &at=0 to 1 is where.
+  const { ring } = layout.terrain;
+  const at = Math.floor(Number(query.get('at') ?? 0.12) * ring.length);
+  const [here, there] = [ring[at], ring[(at + 14) % ring.length]];
+  if (here !== undefined && there !== undefined) {
+    city.lookFrom(
+      new THREE.Vector3(here.x * 0.93, 26, here.z * 0.93),
+      new THREE.Vector3(there.x, 4, there.z),
+    );
+  }
+} else if (view === 'whole') {
+  const s = layout.side;
+  city.lookFrom(new THREE.Vector3(0, s * 0.55, s * 0.55), new THREE.Vector3(0, 0, s * 0.02));
 } else if (view === 'edge') {
-  // From a corner of the city to the land around it.
-  const own = layout.south.ground;
-  const x = own.x + own.width;
-  const z = own.z + own.depth;
+  // From the houses furthest to the south-east to the land around the city.
+  const { south } = layout;
+  let [x, z] = [0, 0];
+  for (let step = 0; step < south.used; step++) {
+    const [px, pz] = [south.xOf(south.path.columnOf(step)), south.zOf(south.path.lineOf(step))];
+    if (south.use[step] === Use.File && px + pz > x + z) {
+      [x, z] = [px, pz];
+    }
+  }
   city.lookFrom(new THREE.Vector3(x - 260, 150, z - 200), new THREE.Vector3(x + 40, 0, z + 60));
 } else if (view === 'close') {
   // A house of text in the middle stage near the middle of the city, with its neighbors.

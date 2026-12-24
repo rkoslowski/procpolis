@@ -10,6 +10,7 @@ import type { CityLayout } from './layout/districts';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { roadsFrom, type Road } from './layout/roads';
 import { programOf, type Registered } from './layout/registry';
+import type { Terrain } from './layout/terrain';
 import { takeToken } from './net/token';
 import { WebSocketSource, webSocketUrl } from './net/websocket-source';
 import { EntityKind } from './protocol/generated/procpolis/proto/entity-kind.js';
@@ -122,6 +123,8 @@ function run(token: string, status: StatusLine): void {
   let connected = false;
   let panelsDue = 0;
   let placesDue = 0;
+  /** The land on which the landmarks stand. */
+  let terrain: Terrain | null = null;
   const facts = new FactStore();
   const processes = new ProcessStore();
   const sockets = new SocketStore();
@@ -348,6 +351,12 @@ function run(token: string, status: StatusLine): void {
       return;
     }
     const { rows, isFirst } = news;
+    if (updater.layout.terrain !== terrain) {
+      // A new city has other places for the landmarks.
+      terrain = updater.layout.terrain;
+      placesChanged = true;
+      placesDue = 0;
+    }
     if (lens !== null && isFirst) {
       openLens(); // every row is new
     } else if (lens !== null) {
@@ -425,6 +434,7 @@ function run(token: string, status: StatusLine): void {
         ),
       ),
     );
+    const { plots } = updater.layout.terrain;
     plan = placeQuarters(
       planQuarters(
         facts,
@@ -437,8 +447,9 @@ function run(token: string, status: StatusLine): void {
         signals.victims,
         seconds(),
       ),
+      plots,
     );
-    city.showPlaces(plan);
+    city.showPlaces(plan, plots);
     const programs = processes.takeTouchedPrograms().flatMap((id) => rowOf(id) ?? []);
     if (lens !== null) {
       city.recolor(lens.update(programs));
