@@ -571,6 +571,82 @@ summary {
   white-space: nowrap;
 }
 
+/* The tour: a stop at a time, and a dot for each on the line at its foot */
+
+#tour {
+  position: fixed;
+  z-index: 1;
+  bottom: var(--edge);
+  left: var(--edge);
+  display: grid;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 2 * var(--edge)));
+  padding: 20px 24px;
+}
+
+#tour[hidden],
+#map:not([hidden]) ~ #tour,
+#ui:has(#tour:not([hidden])) #hint {
+  display: none;
+}
+
+#ui:has(#player:not([hidden])) #tour {
+  bottom: calc(2 * var(--edge) + 58px);
+}
+
+/* As high as two lines, so the buttons stay under the pointer. */
+#tour-text {
+  min-height: 2lh;
+}
+
+#tour-value {
+  min-height: 1lh;
+  font-weight: 700;
+}
+
+#tour-line {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0;
+  background: linear-gradient(var(--ring), var(--ring)) center / 100% 6px no-repeat;
+}
+
+#tour-line i {
+  width: 10px;
+  height: 10px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+
+#tour-line .at {
+  background: var(--train);
+  scale: 1.4;
+}
+
+#tour nav {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+
+#tour-end {
+  margin-right: auto;
+}
+
+#tour-back:disabled {
+  visibility: hidden;
+}
+
+#tour-next {
+  padding: 8px 20px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
 /* The corner: the small map, and the light */
 
 #corner {
@@ -1216,6 +1292,11 @@ input {
   #hint {
     bottom: 26px;
     width: 200px;
+  }
+
+  /* No room for both. The map comes back after the tour. */
+  #ui:has(#tour:not([hidden])) #corner {
+    display: none;
   }
 }
 

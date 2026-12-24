@@ -63,6 +63,16 @@ const LENS_OTHER = new THREE.Color(0x8d8f94);
 const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
+/** On the tour there is time to see where one flies. */
+const TOUR_FLIGHT_MS = 2600;
+/** How much higher the middle of such a flight is, compared with its length. */
+const TOUR_ARC = 0.12;
+/** After it, the camera goes slowly around what it shows, for a while: a whole turn would take four minutes. */
+const TOUR_TURN = { speed: 0.25, ms: 20_000 } as const;
+/** The first look at the city comes down from high above, that many times further away than it ends. */
+const OPENING = { ms: 3500, from: 2.6 } as const;
+/** Where the camera looks at first, and from where: low over the files in front, with the inner city in view. */
+const HOME = { target: [0, 0, -20], position: [0, 210, 430] } as const;
 /** The place that the Ringbahn stands for: the load of the system. */
 const LOAD = 'load/';
 /** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
@@ -77,6 +87,9 @@ const ONE_NAME_FROM = 1500;
 /** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
 export type Spot = number | string;
 
+/** Whether somebody asked their system for less motion. */
+const isStill = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
   const open = box.clone();
   // The sides are in the order +x, -x, +y, -y, +z, -z, with six indices each.
@@ -89,6 +102,11 @@ function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
 /** A camera movement in progress. */
 interface Flight {
   readonly start: number;
+  readonly duration: number;
+  /** How much higher than a straight line its middle is. */
+  readonly arc: number;
+  /** For how long the camera goes around what it shows, once it is there. */
+  readonly turnFor: number;
   readonly fromTarget: THREE.Vector3;
   readonly toTarget: THREE.Vector3;
   readonly fromPosition: THREE.Vector3;
@@ -161,6 +179,10 @@ export class City {
   private side = 0;
   private cameraMoved = false;
   private flight: Flight | null = null;
+  /** When the first look at the city began, while it lasts. */
+  private opening: number | null = null;
+  /** Until when the camera goes around what it shows. */
+  private turnUntil = 0;
   private lens: LensView | null = null;
   /** The lens for which the next city is being made. */
   private preparedFor: LensView | null = null;
@@ -196,12 +218,14 @@ export class City {
 
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableDamping = true;
+    this.controls.autoRotateSpeed = TOUR_TURN.speed;
     this.controls.zoomToCursor = true;
     this.controls.maxPolarAngle = Math.PI * 0.47;
 
     this.controls.addEventListener('start', () => {
       this.cameraMoved = true;
       this.flight = null;
+      this.turnUntil = 0;
     });
     // Also comes between two pictures, when a wheel turns.
     this.controls.addEventListener('change', () => {
@@ -458,8 +482,54 @@ export class City {
     return typeof spot === 'string' ? size * 5 + height * 2.5 : size * 15 + height * 2;
   }
 
-  /** Moves the camera to something. It keeps its direction of view. */
-  flyTo(spot: Spot): void {
+  /** The first look at the city: comes down to where the camera begins, unless somebody moves it. */
+  open(): void {
+    if (!this.cameraMoved && !isStill()) {
+      this.opening = performance.now();
+    }
+  }
+
+  /** Ends the slow turn around what the camera shows. */
+  rest(): void {
+    this.turnUntil = 0;
+  }
+
+  /** Back to where the camera was at first. */
+  flyHome(): void {
+    const { target, position } = this.home();
+    this.flyFrom(target, position, true);
+  }
+
+  /** Shows the whole Ringbahn, from high enough to see its trains on both sides. */
+  flyToRing(): void {
+    const box = new THREE.Box3();
+    for (const { x, z } of this.terrain?.ring ?? []) {
+      box.expandByPoint(new THREE.Vector3(x, 0, z));
+    }
+    if (box.isEmpty()) {
+      this.flyHome();
+      return;
+    }
+    const target = box.getCenter(new THREE.Vector3());
+    const { x: width, z: depth } = box.getSize(new THREE.Vector3());
+    // In a narrow window its width is what has to fit.
+    const distance = Math.max(depth, width / Math.min(this.camera.aspect, 1.9)) * 1.25;
+    this.flyFrom(
+      target,
+      new THREE.Vector3(0, 0.75, 0.66).multiplyScalar(distance).add(target),
+      true,
+    );
+  }
+
+  private home(): { readonly target: THREE.Vector3; readonly position: THREE.Vector3 } {
+    return {
+      target: new THREE.Vector3(...HOME.target),
+      position: new THREE.Vector3(...HOME.position).multiplyScalar(1 + 0.8 * this.spread),
+    };
+  }
+
+  /** Moves the camera to something. It keeps its direction of view. On a tour it takes its time. */
+  flyTo(spot: Spot, isTour = false): void {
     const box = this.boxOf(spot);
     if (box === null) {
       return;
@@ -486,14 +556,19 @@ export class City {
       box.z + box.depth / 2,
     );
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.flyFrom(toTarget, toTarget.clone().addScaledVector(direction, distance));
+    this.flyFrom(toTarget, toTarget.clone().addScaledVector(direction, distance), isTour);
   }
 
-  private flyFrom(toTarget: THREE.Vector3, toPosition: THREE.Vector3): void {
+  private flyFrom(toTarget: THREE.Vector3, toPosition: THREE.Vector3, isTour: boolean): void {
     this.cameraMoved = true;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.turnUntil = 0;
+    const still = isStill();
+    const duration = isTour ? TOUR_FLIGHT_MS : FLIGHT_MS;
     this.flight = {
-      start: performance.now() - (still ? FLIGHT_MS : 0),
+      start: performance.now() - (still ? duration : 0),
+      duration,
+      arc: isTour ? TOUR_ARC * this.camera.position.distanceTo(toPosition) : 0,
+      turnFor: isTour && !still ? TOUR_TURN.ms : 0,
       fromTarget: this.controls.target.clone(),
       toTarget,
       fromPosition: this.camera.position.clone(),
@@ -505,21 +580,45 @@ export class City {
   lookFrom(position: THREE.Vector3, target: THREE.Vector3): void {
     this.cameraMoved = true;
     this.flight = null;
+    this.turnUntil = 0;
     this.camera.position.copy(position);
     this.controls.target.copy(target);
   }
 
   private fly(now: number): void {
+    this.controls.autoRotate = now < this.turnUntil;
+    if (this.opening !== null) {
+      this.comeDown(now, this.opening);
+    }
     if (this.flight === null) {
       return;
     }
-    const { start, fromTarget, toTarget, fromPosition, toPosition } = this.flight;
-    const t = THREE.MathUtils.smoothstep(now, start, start + FLIGHT_MS);
+    const { start, duration, arc, turnFor } = this.flight;
+    const { fromTarget, toTarget, fromPosition, toPosition } = this.flight;
+    const t = THREE.MathUtils.smoothstep(now, start, start + duration);
     this.controls.target.lerpVectors(fromTarget, toTarget, t);
     this.camera.position.lerpVectors(fromPosition, toPosition, t);
+    this.camera.position.y += arc * 4 * t * (1 - t);
     if (t === 1) {
       this.flight = null;
+      this.turnUntil = now + turnFor;
     }
+  }
+
+  /** A step of the first look. The city can still grow meanwhile, so its end is looked up each time. */
+  private comeDown(now: number, start: number): void {
+    const left = 1 - Math.max(0, now - start) / OPENING.ms;
+    if (this.cameraMoved || left <= 0) {
+      this.opening = null;
+    }
+    if (this.cameraMoved) {
+      return;
+    }
+    const { target, position } = this.home();
+    // Fast at first, and slower and slower towards the end.
+    const further = 1 + (OPENING.from - 1) * Math.max(0, left) ** 3;
+    this.controls.target.copy(target);
+    this.camera.position.copy(position).sub(target).multiplyScalar(further).add(target);
   }
 
   private placeMarker(): void {
@@ -824,10 +923,10 @@ export class City {
     this.daylight.resize(extent);
     this.fitLand();
     this.controls.maxDistance = extent * 3;
-    if (!this.cameraMoved) {
-      // Low over the files in front, with the inner city in view.
-      this.controls.target.set(0, 0, -20);
-      this.camera.position.set(0, 210, 430).multiplyScalar(1 + 0.8 * this.spread);
+    if (!this.cameraMoved && this.opening === null) {
+      const { target, position } = this.home();
+      this.controls.target.copy(target);
+      this.camera.position.copy(position);
     }
   }
 
