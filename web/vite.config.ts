@@ -25,5 +25,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // The tests of the districts build many cities, which takes almost 5 seconds even on a fast computer.
+    testTimeout: 30_000,
   },
 });
