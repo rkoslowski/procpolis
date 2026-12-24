@@ -1,8 +1,8 @@
 name: fuzz
 
 # Feeds random bytes to every parser of untrusted input (ADR 0010): one minute per parser for a pull
-# request, half an hour each night. What the nights find interesting is kept as a starting point for
-# the next run, so the search gets deeper over time.
+# request, and four and a half hours each night, shared equally by all parsers. What the nights find
+# interesting is kept as a starting point for the next run, so the search gets deeper over time.
 
 on:
   pull_request:
@@ -40,8 +40,6 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    env:
-      SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '60' || '1800' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +49,18 @@ jobs:
           path: build/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
-      - run: just fuzz-all "$SECONDS_PER_TARGET"
+      # A night must end before timeout-minutes, or the corpus is not saved. The half hour between the
+      # two is for building the targets.
+      - name: Fuzz every parser
+        shell: bash
+        run: |
+          targets=(tests/fuzz/*.cpp)
+          seconds=60
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            seconds=$((270 * 60 / ${#targets[@]}))
+          fi
+          echo "${#targets[@]} targets, $seconds seconds each"
+          just fuzz-all "$seconds"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
