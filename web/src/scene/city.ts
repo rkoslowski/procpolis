@@ -625,8 +625,8 @@ export class City {
       this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
       this.lamps.show(layout, this.camera.position);
       shadows ||= this.modelsStale || swapped.length > 0;
-      this.modelsStale = false;
-      this.modelsDue = now + MODEL_INTERVAL_MS;
+      this.modelsStale = this.models.isBehind;
+      this.modelsDue = this.modelsStale ? now : now + MODEL_INTERVAL_MS;
     }
     this.landmarks.look(this.camera);
     shadows = this.ground.setDetailed(this.camera.position.y < SKYLINE) || shadows;
@@ -688,6 +688,11 @@ export class City {
       }
       this.labels.place(this.camera);
     });
+  }
+
+  /** For measuring. */
+  get modelCount(): string {
+    return this.models.count;
   }
 
   /** For measuring. */

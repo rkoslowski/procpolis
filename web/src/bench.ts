@@ -908,6 +908,29 @@ if (landmark !== undefined) {
   if (query.has('select')) {
     city.select(best);
   }
+} else if (view === 'flight') {
+  // Low over the southern half, for 20 seconds, from where the most houses are in sight.
+  const { x, z, width, depth } = layout.south.ground;
+  const [from, seconds] = [performance.now(), 20];
+  const gaps: number[] = [];
+  let last = from;
+  const fly = (now: number): void => {
+    gaps.push(now - last);
+    last = now;
+    const t = Math.min(1, (now - from) / 1000 / seconds);
+    const [cx, cz] = [x + width * (0.2 + 0.6 * t), z + depth * (0.2 + 0.4 * t)];
+    city.lookFrom(new THREE.Vector3(cx, 22, cz), new THREE.Vector3(cx + 40, 0, cz + 30));
+    if (t < 1) {
+      requestAnimationFrame(fly);
+      return;
+    }
+    gaps.sort((a, b) => b - a);
+    const longest = gaps.slice(0, 8).map((gap) => gap.toFixed(0));
+    const late = gaps.filter((gap) => gap > 25).length;
+    console.log(`flight: ${String(gaps.length)} pictures, ${String(late)} over 25 ms`);
+    console.log(`longest ${longest.join(' ')} ms, ${city.modelCount}`);
+  };
+  requestAnimationFrame(fly);
 } else if (view === 'district') {
   // The folder with about 150 files that is nearest to the middle.
   let best = GROUND;

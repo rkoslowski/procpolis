@@ -22,6 +22,10 @@ const DETAILED_BUDGET = 1_500_000;
 /** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
 const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
+/** For so long, new models are built in one picture. The others follow in the next ones. */
+const BUILD_MS = 5;
+/** More models than these aren't kept, unless they are in sight: about 250 MB. */
+const MOST_KEPT = 400;
 
 interface Candidate extends Box {
   /** The file, or null for trees. */
@@ -106,6 +110,9 @@ export class Models {
   triangles = 0;
   /** How far away the last choice ended for want of triangles. */
   reach = Infinity;
+  /** Whether models are missing that still have to be built: then it is worth choosing again right away. */
+  isBehind = false;
+  private buildUntil = 0;
 
   /** Up to which distance something gets a model, per unit of its height. */
   static perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
@@ -120,6 +127,17 @@ export class Models {
   /** The rows that have a model now. */
   get rows(): Iterable<number> {
     return this.shown.keys();
+  }
+
+  /** For measuring: how many models there are, and how large they are together. */
+  get count(): string {
+    const built = [...this.batches.values()].map((batch) => batch.built);
+    const bytes = built.reduce(
+      (sum, { geometry }) =>
+        Object.values(geometry.attributes).reduce((all, { array }) => all + array.byteLength, sum),
+      0,
+    );
+    return `${String(built.length)} models, ${(bytes / 1e6).toFixed(0)} MB`;
   }
 
   has(row: number): boolean {
@@ -148,9 +166,14 @@ export class Models {
     let detailedLeft = DETAILED_BUDGET;
     const now = new Map<number, number>();
     this.reach = Infinity;
+    this.isBehind = false;
+    this.buildUntil = performance.now() + BUILD_MS;
     for (const candidate of candidates) {
       const { row, model, size } = candidate;
       const simple = this.batch(model, false);
+      if (simple === null) {
+        continue; // stays a box for now
+      }
       const detailed = size >= DETAILED_FROM ? this.batch(model, true) : null;
       let batch = simple;
       if (detailed !== null && detailed.built.triangles <= detailedLeft) {
@@ -175,6 +198,7 @@ export class Models {
     for (const batch of this.batches.values()) {
       this.fill(batch, chosen.get(batch) ?? [], paint, lit);
     }
+    this.forget();
     this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
     const before = this.shown;
     this.shown = now;
@@ -307,11 +331,15 @@ export class Models {
     }
   }
 
-  /** Models are built when they are needed for the first time. */
-  private batch(model: number, detailed: boolean): Batch {
+  /** Models are built when they are needed for the first time, or null if there is no time for it in this picture. */
+  private batch(model: number, detailed: boolean): Batch | null {
     const key = `${String(model)}${detailed ? 'd' : 's'}`;
     let batch = this.batches.get(key);
     if (batch === undefined) {
+      if (performance.now() >= this.buildUntil) {
+        this.isBehind = true;
+        return null;
+      }
       const built = buildModel(model, detailed);
       batch = {
         built,
@@ -322,6 +350,21 @@ export class Models {
       this.batches.set(key, batch);
     }
     return batch;
+  }
+
+  /** Frees the oldest models that nobody sees, if there are too many. */
+  private forget(): void {
+    for (const [key, { mesh, built, shown }] of this.batches) {
+      if (this.batches.size <= MOST_KEPT) {
+        return;
+      }
+      if (shown.length === 0) {
+        this.group.remove(mesh);
+        mesh.dispose();
+        built.geometry.dispose();
+        this.batches.delete(key);
+      }
+    }
   }
 
   private mesh(geometry: THREE.BufferGeometry, capacity: number): THREE.InstancedMesh {
