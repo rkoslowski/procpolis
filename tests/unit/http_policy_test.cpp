@@ -72,6 +72,7 @@ TEST_CASE("content_type_for") {
     CHECK(content_type_for("/index.html") == "text/html; charset=utf-8");
     CHECK(content_type_for("/assets/index-abc.js") == "text/javascript; charset=utf-8");
     CHECK(content_type_for("/assets/index-abc.css") == "text/css; charset=utf-8");
+    CHECK(content_type_for("/assets/font-abc.otf") == "font/otf");
     CHECK(content_type_for("/unknown.bin") == "application/octet-stream");
     CHECK(content_type_for("/no-extension") == "application/octet-stream");
 }
