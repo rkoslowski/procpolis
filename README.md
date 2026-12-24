@@ -1,65 +1,87 @@
 # Procpolis
 
-A live 3D city of the running Linux system. Directories are districts, files are buildings
-(height grows with size), processes are inhabitants, network connections leave through the city
-gates, and the kernel is a guarded Reichstag whose doors are the system calls.
+Your running Linux system as a living 3D city in the browser. Every file is a building, every folder a
+district, every process an inhabitant, and the kernel is the Reichstag. What happens on the computer happens in
+the city: a new file is a new house a tenth of a second later.
 
-A C++ collector turns kernel interfaces (procfs, sysfs, netlink, eBPF) into one event-sourced
-world model and streams it over a token-protected localhost WebSocket to a Three.js city in the
-browser. Recordings of the same stream drive replay, regression tests and a hosted demo.
+![The city from above: the Spree with the landmarks on both banks, and thousands of houses around them](docs/images/city.jpg)
 
-**Status: all data is there, and the city has its looks. What is left for v1 is replay in the browser and a public demo.** The server scans real directory trees (323,000 entries in about a
-second with a warm cache), follows their changes with inotify and streams both to authenticated
-clients. The browser draws every file as a building inside nested districts with winding borders; new, changed and
-deleted files show up within a tenth of a second. Besides the normal one, five views color the city: running programs, kind of file,
-what was changed recently, security (files with extra rights, or writable by anyone) and filesystem. A click shows everything
-known about a file.
-A session can be recorded to a file, and replaying the file gives exactly the state the server
-ended with.
+It is a project for learning, and for showing what Linux tells about itself: procfs, sysfs, netlink, inotify,
+eBPF, the audit log, systemd and the journal, in C++23 on one side and TypeScript with Three.js on the other.
+The pictures show a made-up system.
 
-Larger folders have streets with lamps around them, free ground is a park, and woods surround the city. Texts and source files of similar size
-grow together to houses as in a Berlin block, up to twelve files each, every one with its own door. A million files still
-run at about 60 frames per second on an integrated graphics card.
+## What there is to see
 
-The Spree winds through the city. In its middle, on both banks and inside of the Ringbahn, stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field
-(graphics card), a fire station (interrupts), the Reichstag (the kernel, its modules and its protections, each explained and marked if it could be
-stronger), the Gasometer (memory), the TV Tower (temperatures, fans), a shipyard (system images), the Tacheles (programs
-from elsewhere), the Brandenburg Gate (the network), a container terminal (containers, sandboxes, container images), the old railway works (devices), a
-roundhouse per disk, Potsdamer Platz (installed Flatpak apps, as
-high as the disk space they use) and the Rotes Rathaus (services, users, timers and the journal). Settings and sensors are read every ten
-seconds, all else every second. The [city map](docs/city-map.md) says what is where and what it means.
+![The map of the page: each landmark is a station of the S-Bahn, with its most important value](docs/images/map.jpg)
 
-Every process belongs to the building of its program, and a click on the building lists them. The more of them run, the more windows are lit, and the harder they
-work, the warmer the light. Kernel threads light the windows of the Reichstag, and processes whose program has no building, such as those in containers, are at the container terminal or in the Tacheles. The collector consists of two programs now: a sensor that reads the system, and a
-server that can't open any file. With `just sensor-up` the sensor gets the rights to see everything.
+The page is a network map of the Berlin S-Bahn. Each landmark is a station with its most important value, and a red one
+needs attention. The map also finds files, programs and places by name.
 
-The town hall shows who belongs together: control groups (systemd units and apps), sandboxes and users. A process's
-terminal, its locks, and whom it shares memory and pipes with are in its inspector. Processes can be listed by load, safety, user, state or disk use. The safety check says in words what is risky
-about a process, for example full rights without a sandbox, or a program that was replaced while it runs.
+| Place | What it shows |
+| --- | --- |
+| Houses | Files. Height grows with size, windows are lit while the program runs, and a click tells everything that is known: rights, SELinux label, ACLs, who uses it |
+| Power station | Processors, watts, battery, and the graphics card as a solar field |
+| Fire station | Interrupts |
+| Reichstag | The kernel: its modules, its protections, and its system calls as doors |
+| TV Tower | Temperatures and fans |
+| Town hall | Services, apps, users, timers, crashes and the journal |
+| Shipyard | The images of the system that can be started |
+| Container terminal | Containers, sandboxes and their images |
+| Gasometer | Memory |
+| Storage | A roundhouse per disk |
+| City gates | Network interfaces, connections, and programs that can be reached from outside |
+| Apps | Installed Flatpak apps, as high as the disk space they use |
+| Workshop | Devices, their drivers and firmware updates |
+| Tacheles | Programs from elsewhere |
+| Ringbahn | The load: more trains, more work |
 
-A build becomes a storm: the building of each program that starts lights up in blue, and in
-red if it fails. Small eBPF programs in the kernel report every start and every end, also of compilers
-that live for 20 milliseconds, and the sensor gives up the right to load them before it talks to anybody. The info panel of the town
-hall counts who was started in the last minute. With `just sensor-up syscalls`, the doors of the Reichstag show how many
-system calls go through them, and with `just sensor-up files`, files light up while a process writes to them.
+A build becomes a storm: each program that starts lights up in blue, and in red if it fails, also compilers that live
+for 20 milliseconds. Other views color the city by kind of file, running programs, latest changes, security or filesystem.
+The [city map](docs/city-map.md) says where each fact has its place, and [scope.md](docs/scope.md) what is planned.
 
-The City gates show the network: the Brandenburg Gate is the interface of the default route and holds the routing rules, the
-others are bridges; the more traffic, the more of their passages are lit. In front of them runs a painted wall like the East Side
-Gallery, with a red-lit gap for each program that can be reached from outside. Each program with connections has a van, which
-drives through the gate while data flows. The Unix sockets of the desktop (the display, the message bus) meet in a market hall.
+![The town hall at night, with lit towers for apps and services, and burnt-out houses for crashes](docs/images/town-hall-at-night.jpg)
 
-Every file also shows its SELinux label, its ACLs and the names of its other extended attributes. With `just sensor-up`, the sensor also reads a copy of the kernel's audit log: the Reichstag
-shows what SELinux refused, and how many records of each type came.
+A session can be recorded and played again in the page, with a time slider. `just redact` makes a copy without private names.
 
-The page around the city is a network map of the S-Bahn: each landmark is a station with its most important value, and a red one needs
-attention. The map also finds files, programs and places by name, and explains what one sees
-([ADR 0039](docs/adr/0039-the-page-is-a-network-map.md)).
+A million files run at about 60 frames per second on an integrated graphics card, and the first scan of 323,000
+files takes about a second.
 
-All models are made by code, in the style of Berlin ([ADR 0033](docs/adr/0033-berlin-from-a-kit.md),
-[ADR 0035](docs/adr/0035-a-center-on-the-spree.md), [ADR 0037](docs/adr/0037-a-city-on-a-river.md)).
+## Installing it
 
-The roadmap and the place of every Linux feature are in
-[docs/scope.md](docs/scope.md).
+There are no packages yet: you build it yourself. That happens in a container, so nothing but these three is needed on your
+system: `podman`, `distrobox` and `just`.
+
+```sh
+git clone https://github.com/rkoslowski/procpolis.git
+cd procpolis
+just devbox        # build the toolchain image and create the distrobox (once, takes some minutes)
+just web-install   # install the web app's dependencies (once)
+just run           # build everything and start the city
+```
+
+`just run` prints a link such as `http://127.0.0.1:7407/#t=…`. Open it in your browser. The token in the link is the only way
+in, so treat it like a password. Ctrl+C ends the city.
+
+| Then | |
+| --- | --- |
+| `PROCPOLIS_FOLDER=~/projects just run` | Show another folder instead of your home. `/usr`, `/run`, `/tmp` and `/dev/shm` are always there |
+| `just sensor-up` | See what only root can see, until the next restart (sudo). `just sensor-up all` also counts system calls and shows which files are read and written |
+| `just server-up`, `just link` | After that: the city without a terminal, until you log out |
+| `just record`, `just inspect FILE` | Record a session, and check a recording |
+| `just test` | Build with sanitizers and run the tests |
+
+It needs a system about as new as Fedora 44 or Ubuntu 26.04, with systemd ([details](docs/dev-setup.md#other-systems)),
+and a browser with WebGL 2. Everything else is in [docs/dev-setup.md](docs/dev-setup.md).
+
+## Is it safe?
+
+The city shows a lot about you, so it is built to keep that to itself.
+
+- Only this computer can reach it, and only with the token.
+- The program that reads the system has no internet socket and takes no input. The program that talks to the browser can't open any file.
+- Nothing is changed on your system: it only looks.
+
+More in the [threat model](docs/security/threat-model.md).
 
 ## Architecture
 
@@ -84,38 +106,15 @@ The roadmap and the place of every Linux feature are in
 The reasons behind each choice are in the [architecture decision records](docs/adr/README.md),
 and the security model is in the [threat model](docs/security/threat-model.md).
 
-## Running it
-
-Procpolis is developed on Fedora (Bluefin). The toolchain lives in a Fedora 44 distrobox, the
-server runs on the host. Requirements on the host: `podman`, `distrobox` and `just`. The programs also run on other
-systems with systemd that are at least as new, such as Ubuntu 26.04
-([what is different there](docs/dev-setup.md#other-systems)).
-
-```sh
-just devbox        # build the toolchain image and create the distrobox (once)
-just web-install   # install the web app's dependencies (once)
-just test          # build with GCC + ASan/UBSan and run the tests
-just run           # build everything and start the server
-just record        # the same, and record the session to recordings/
-just inspect FILE  # check a recording and say what is in it
-```
-
-`just run` prints a link such as `http://127.0.0.1:7407/#t=…`; open it in your browser. The token
-in the link is the only way in, so treat it like a password. Details, including the
-hot-reloading frontend setup, are in [docs/dev-setup.md](docs/dev-setup.md).
-
-The city shows `/usr`, your home folder, `/run`, `/tmp` and `/dev/shm`. `PROCPOLIS_FOLDER=~/projects just run` shows another folder
-instead of your home.
-
 ## Repository
 
 | Path | Contents |
 | --- | --- |
-| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `model` (the world and its IDs), `sources` (reading the kernel), `sensor` (the program that runs them), `ipc` (from sensor to server), `record` (reading recordings), `server` (HTTP, WebSocket, writing recordings) |
+| `collector/` | C++: `common` (RAII, errors), `proto` (encoding, verification), `model` (the world and its IDs), `sources` (reading the kernel), `sensor` (the program that runs them), `ipc` (from sensor to server), `record` (reading recordings), `redact` (removing what is private), `server` (HTTP, WebSocket, writing recordings) |
 | `schema/` | `procpolis.fbs`, the protocol contract, and its evolution rules |
 | `web/` | The browser city: TypeScript, Vite, Three.js |
-| `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets, and a small recording that C++ and the browser must replay alike |
-| `tools/` | `procpolis-inspect` for recordings, developer scripts and the privileged-path spike |
+| `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets, a test in a real browser, and small recordings that C++ and the browser must replay alike |
+| `tools/` | `procpolis-inspect` and `procpolis-redact` for recordings, developer scripts and the privileged-path spike |
 | `containers/` | The toolchain image for the distrobox and CI |
 | `docs/` | Inventory, ADRs, scope, threat model, setup |
 

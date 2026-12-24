@@ -203,7 +203,8 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
 - [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on phones and weak graphics cards.
       Maybe it needs a simpler quality level.
-- [ ] The page on GitHub: pictures in the README, a description, and how to install it (for now: build it yourself).
+- [x] The README: pictures of a made-up city, and how to install it (for now: build it yourself).
+- [ ] The description and the topics of the repository on GitHub.
 - [ ] The tag `v1`, with a release.
 
 **Behind the scenes**
