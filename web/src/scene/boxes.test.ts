@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { CityLayout } from '../layout/districts';
+import { finish } from '../layout/work';
 import { FsStore } from '../store/fs-store';
 import { columns, dir, file } from '../store/testing';
 import { Boxes, TILE } from './boxes';
@@ -25,7 +26,7 @@ function city() {
   const layout = new CityLayout();
   layout.update(store, store.takeTouched());
   const boxes = new Boxes(unit, material);
-  boxes.arrange(layout, store.rowCount * 2);
+  finish(boxes.arrange(layout, store.rowCount));
   const boxOf = (row: number) => ({
     x: layout.x[row] ?? 0,
     z: layout.z[row] ?? 0,

@@ -81,6 +81,11 @@ export class Models {
     return screenHeight / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   }
 
+  /** The rows that have a model now. */
+  get rows(): Iterable<number> {
+    return this.shown.keys();
+  }
+
   has(row: number): boolean {
     return this.shown.has(row);
   }

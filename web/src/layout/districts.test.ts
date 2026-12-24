@@ -7,6 +7,7 @@ import { CENTER } from './center';
 import { boxOf, CELL, CityLayout, pickRow, Use, type Half, type Hit } from './districts';
 import { NOWHERE } from './path';
 import { hitBox, type Ray } from './treemap';
+import { finish } from './work';
 
 /** Lays out a store from scratch. */
 function fresh(store: FsStore): CityLayout {
@@ -262,13 +263,60 @@ describe('CityLayout', () => {
           expect(drawn.get(row) ?? boxOf(layout, 0)).toEqual(boxOf(layout, row));
         }
       }
-      layout.tidy(store);
+      const tidy = finish(CityLayout.build(store));
       const scratch = fresh(store);
-      expect(plan(store, layout)).toEqual(plan(store, scratch));
-      expect(layout.side).toBe(scratch.side);
+      expect(plan(store, tidy)).toEqual(plan(store, scratch));
+      expect(tidy.side).toBe(scratch.side);
     }
     expect(checks).toBe(720);
     expect(pieces).toBe(0);
+  });
+
+  it('can be built while files come and go', () => {
+    const random = randomFrom(5);
+    const items = randomTree(20_000, random, 0.1);
+    const store = storeWith(items);
+    store.takeTouched();
+    const work = CityLayout.build(store);
+    let nextId = 100_000;
+    let pauses = 0;
+    let step = work.next();
+    for (; step.done !== true; step = work.next()) {
+      pauses += 1;
+      // A new folder with a file, one that takes over an old folder, and a file that goes.
+      const [old, gone] = [1, 2].map(() => 3 + Math.floor(random() * 19_000));
+      const folder = nextId++;
+      const other = items[(old ?? 3) - 1];
+      store.applyCreates(columns([dir(folder, 1), file(nextId++, folder)]));
+      if (other !== undefined && store.indexOf(other.id) !== undefined) {
+        store.applyCreates(columns([{ ...other, parent: folder }]));
+      }
+      if (items[(gone ?? 3) - 1]?.kind === EntityKind.File) {
+        store.applyDeletes(Uint32Array.of(gone ?? 3));
+      }
+    }
+    expect(pauses).toBeGreaterThan(10);
+    const layout = step.value;
+    layout.update(store, store.takeTouched());
+    check(store, layout);
+    expect(layout.entries[GROUND]).toBe(store.size);
+  });
+
+  it('says that it is crowded instead of laying out a large part in a hurry', () => {
+    const store = storeWith([dir(1, 0, '/home/me'), dir(2, 1), ...files(10, 70_000, 2)]);
+    const layout = finish(CityLayout.build(store));
+    store.takeTouched();
+    store.applyCreates(columns(files(100_000, 200, 2)));
+    layout.update(store, store.takeTouched(), true);
+    expect(layout.isCrowded).toBe(false); // parks have room for them
+    for (const from of [110_000, 120_000]) {
+      store.applyCreates(columns(files(from, 8000, 2)));
+      layout.update(store, store.takeTouched(), true);
+    }
+    expect(layout.isCrowded).toBe(true);
+    const next = finish(CityLayout.build(store));
+    expect(next.isCrowded).toBe(false);
+    check(store, next);
   });
 
   it('moves nobody when there is room for a new file', () => {

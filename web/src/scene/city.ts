@@ -8,6 +8,7 @@ import { boxOf, FLOOR, pickRow, type CityLayout } from '../layout/districts';
 import { borderOf } from '../layout/ground';
 import type { Road } from '../layout/roads';
 import type { Box } from '../layout/treemap';
+import { Pace, type Work } from '../layout/work';
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
@@ -81,6 +82,16 @@ interface Flight {
   readonly toPosition: THREE.Vector3;
 }
 
+/** What is drawn for one plan of the city. A new plan gets a new one. */
+export interface Drawn {
+  readonly layout: CityLayout;
+  /** Which building each row has. */
+  buildings: Uint8Array;
+  readonly boxes: Boxes;
+  /** Paving, lawns and streets of the files. */
+  readonly sheets: Ground;
+}
+
 /**
  * The Three.js scene. Ground paints the folders, and Boxes draws a box with painted windows for each file, a few
  * thousand per draw call. The alternative, one Mesh per building, costs a draw call each and stops scaling at a few
@@ -98,23 +109,21 @@ export class City {
   /** The same without its bottom, which nobody ever sees: a sixth less to draw. */
   private readonly openBox = withoutBottom(this.unitBox);
   private readonly material = boxMaterial();
-  private readonly boxes = new Boxes(this.openBox, this.material);
   private readonly models = new Models();
   private readonly shine = new Shine();
   private readonly glows = new Glows(this.openBox);
   private readonly ring = new Ring();
   private readonly roads = new Roads();
   private readonly roadStart = new THREE.Vector3();
-  /** Paving, lawns and streets of the files. */
-  private readonly sheets = new Ground();
   private readonly parks = new Parks();
   private readonly lamps = new Lamps();
   /** Around the ground of a selected folder. */
   private readonly fence = new Fence();
   private readonly surroundings = new Surroundings();
   private readonly daylight: Daylight;
-  /** Which building each row has. */
-  private buildings = new Uint8Array(0);
+  private drawn: Drawn | null = null;
+  /** The rows that got another color while a new city is prepared. */
+  private late: Set<number> | null = null;
   private modelsDue = 0;
   private groundDue = 0;
   /** Whether folders have other colors than those that are drawn. */
@@ -129,7 +138,6 @@ export class City {
   /** The river, the streets and the trees between the landmarks. */
   private readonly ground = new Pieces();
   private labelsDue = 0;
-  private layout: CityLayout | null = null;
   private store: FsStore | null = null;
   private readonly color = new THREE.Color();
   /** The light in the windows of the buildings whose program is running. */
@@ -173,9 +181,7 @@ export class City {
     this.beam.visible = false;
     this.scene.add(this.outline, this.beam, this.landmarks.group, this.ground.group);
     this.scene.add(
-      this.boxes.group,
       this.models.group,
-      this.sheets.group,
       this.parks.group,
       this.lamps.mesh,
       this.fence.mesh,
@@ -193,42 +199,98 @@ export class City {
     this.resize();
   }
 
-  /**
-   * Shows the city. `changed` are the rows whose boxes are different since the last call, `touched` those
-   * with any change; a new `layout` object replaces everything.
-   */
-  update(
-    layout: CityLayout,
-    store: FsStore,
-    changed: readonly number[],
-    touched: readonly number[],
-  ): void {
-    const previous = this.layout;
-    this.layout = layout;
-    this.store = store;
-    this.modelsStale = true;
-    if (layout !== previous || changed.length > 0) {
-      this.shine.show(layout, this.lights);
+  /** Makes everything for a new plan, next to the city that is shown until moveIn(). The plan must not change. */
+  *prepare(layout: CityLayout, store: FsStore): Work<Drawn> {
+    this.late = new Set();
+    this.store ??= store;
+    const { rowCount } = store;
+    const drawn: Drawn = {
+      layout,
+      buildings: new Uint8Array(Math.ceil(rowCount * 1.25)),
+      boxes: new Boxes(this.openBox, this.material),
+      sheets: new Ground(),
+    };
+    yield* drawn.boxes.arrange(layout, drawn.buildings.length);
+    const pace = new Pace();
+    for (let row = 0; row < rowCount; row++) {
+      if (pace.isDue()) yield;
+      drawn.buildings[row] = buildingOf(store, row);
+      this.writeBox(row, drawn);
+      this.writeColor(row, drawn);
     }
+    yield;
+    drawn.boxes.flush();
+    yield;
+    yield* drawn.sheets.draw(layout, this.paintOf);
+    return drawn;
+  }
+
+  /** Shows a city that is ready, instead of the one before. */
+  moveIn(drawn: Drawn, store: FsStore): void {
+    const { layout } = drawn;
+    if (this.drawn !== null) {
+      const { boxes, sheets } = this.drawn;
+      this.scene.remove(boxes.group, sheets.group);
+      boxes.dispose();
+      sheets.dispose();
+    }
+    this.drawn = drawn;
+    this.store = store;
+    this.scene.add(drawn.boxes.group, drawn.sheets.group);
+    this.glows.clear();
+    for (const row of this.models.rows) {
+      this.writeBox(row, drawn);
+    }
+    this.parks.show(layout);
+    this.groundDrawn = { layout, changes: layout.groundChanges };
+    const late = this.late ?? [];
+    this.late = null;
+    this.recolor([...late]);
+    this.fit(layout);
+    this.shine.show(layout, this.lights);
+    this.placeMarker();
+    this.modelsDue = 0;
+    this.labelsDue = 0;
+  }
+
+  /**
+   * Shows what is different in the city since the last time. `changed` are the rows with other boxes, `touched` those
+   * with any change.
+   */
+  update(store: FsStore, changed: readonly number[], touched: readonly number[]): void {
+    const { drawn } = this;
+    if (drawn === null) {
+      return;
+    }
+    if (changed.length > 0) {
+      this.shine.show(drawn.layout, this.lights);
+    }
+    this.fit(drawn.layout);
+    if (store.rowCount > drawn.buildings.length) {
+      const grown = new Uint8Array(Math.ceil(store.rowCount * 1.25));
+      grown.set(drawn.buildings);
+      drawn.buildings = grown;
+    }
+    // A new name can make another building of a file without moving it.
+    for (const row of touched) {
+      drawn.buildings[row] = buildingOf(store, row);
+    }
+    for (const row of changed) {
+      this.writeBox(row, drawn);
+    }
+    this.recolor(touched);
+    this.recolor(changed);
+    this.placeMarker();
+  }
+
+  /** Adapts the camera and the land to how large the city is. */
+  private fit(layout: CityLayout): void {
+    this.modelsStale = true;
     if (layout.side !== this.side) {
       this.side = layout.side;
       this.fitCamera();
     }
     this.fitLand();
-    if (layout !== previous || store.rowCount > this.buildings.length) {
-      this.rebuild(store.rowCount);
-      return;
-    }
-    // A new name can make another building of a file without moving it.
-    for (const row of touched) {
-      this.buildings[row] = buildingOf(store, row);
-    }
-    for (const row of changed) {
-      this.writeBox(row);
-    }
-    this.recolor(touched);
-    this.recolor(changed);
-    this.placeMarker();
   }
 
   /** Colors the city by a lens, or by file size if it is null. */
@@ -241,15 +303,22 @@ export class City {
 
   /** Gives rows their color again after something other than their box changed. */
   recolor(rows: readonly number[]): void {
+    const { drawn, late } = this;
+    if (late !== null) {
+      rows.forEach((row) => late.add(row));
+    }
+    if (drawn === null) {
+      return;
+    }
     for (const row of rows) {
-      this.writeColor(row); // those without a box yet get their color with it
+      this.writeColor(row, drawn); // those without a box yet get their color with it
     }
     if (rows.some((row) => this.models.has(row))) {
       this.models.repaint(this.paintOf, this.litOf);
     }
     // Without a lens, folders have no color of their own.
     this.isPaintStale ||=
-      this.lens !== null && rows.some((row) => this.buildings[row] === Building.Folder);
+      this.lens !== null && rows.some((row) => drawn.buildings[row] === Building.Folder);
   }
 
   /** Lights windows where somebody is: how many processes run the program of a row, and how many processors they use. */
@@ -274,8 +343,8 @@ export class City {
       return a?.level !== b?.level || a?.warmth !== b?.warmth;
     });
     this.recolor(changed);
-    if (changed.length > 0 && this.layout !== null) {
-      this.shine.show(this.layout, this.lights);
+    if (changed.length > 0 && this.drawn !== null) {
+      this.shine.show(this.drawn.layout, this.lights);
     }
   }
 
@@ -325,7 +394,7 @@ export class City {
       const place = this.landmarks.find(spot);
       return place?.box ?? null;
     }
-    const box = this.layout === null ? null : boxOf(this.layout, spot);
+    const box = this.drawn === null ? null : boxOf(this.drawn.layout, spot);
     return box === null || box.width === 0 ? null : box;
   }
 
@@ -416,7 +485,9 @@ export class City {
         ? selected
         : null;
     this.fence.show(
-      folder === null || box === null || this.layout === null ? [] : borderOf(this.layout, folder),
+      folder === null || box === null || this.drawn === null
+        ? []
+        : borderOf(this.drawn.layout, folder),
       FLOOR,
     );
     this.outline.visible = box !== null && folder === null && !this.isHome;
@@ -429,9 +500,10 @@ export class City {
     this.outline.scale.set(width, height, depth);
     this.outline.position.set(x, base, z);
     // Above everything that stands on a directory.
-    const top = typeof selected === 'number' ? (this.layout?.top[selected] ?? 0) : base + height;
+    const top =
+      typeof selected === 'number' ? (this.drawn?.layout.top[selected] ?? 0) : base + height;
     // The middle of the box around a folder can lie outside of it.
-    const middle = folder === null ? undefined : this.layout?.heart(folder);
+    const middle = folder === null ? undefined : this.drawn?.layout.heart(folder);
     this.beam.position.set(middle?.x ?? x + width / 2, top, middle?.z ?? z + depth / 2);
   }
 
@@ -486,27 +558,10 @@ export class City {
     }
   }
 
-  /** Sorts the boxes anew, with room for a quarter more rows, and writes all of them. */
-  private rebuild(rowCount: number): void {
-    if (this.layout === null || this.store === null) {
-      return;
-    }
-    this.glows.clear();
-    this.buildings = new Uint8Array(Math.ceil(rowCount * 1.25));
-    this.boxes.arrange(this.layout, this.buildings.length);
-    for (let row = 0; row < rowCount; row++) {
-      this.buildings[row] = buildingOf(this.store, row);
-      this.writeBox(row);
-      this.writeColor(row);
-    }
-    this.placeMarker();
-    this.labelsDue = 0;
-  }
-
-  private writeBox(row: number): void {
+  private writeBox(row: number, { layout, buildings, boxes }: Drawn): void {
     // Where a model stands, there is no box. A folder is part of the ground.
-    const hasBox = !this.models.has(row) && this.buildings[row] !== Building.Folder;
-    this.boxes.setBox(row, this.layout === null || !hasBox ? null : boxOf(this.layout, row));
+    const isShown = this.drawn?.layout === layout && this.models.has(row);
+    boxes.setBox(row, isShown || buildings[row] === Building.Folder ? null : boxOf(layout, row));
   }
 
   /** The color that a lens puts over a row, or null if it has its own colors. */
@@ -518,7 +573,7 @@ export class City {
     if (category !== NONE) {
       return LENS_PAINTS[category % LENS_PAINTS.length] ?? null;
     }
-    return this.buildings[row] === Building.Folder ? null : LENS_OTHER;
+    return this.store?.kinds[row] === EntityKind.Dir ? null : LENS_OTHER;
   };
 
   /** The light in the windows of a row, as the material wants it: the share of lit ones, plus how warm it is. */
@@ -527,8 +582,8 @@ export class City {
     return warmth + litShare(level);
   };
 
-  private writeColor(row: number): void {
-    const building = this.buildings[row] ?? Building.Unknown;
+  private writeColor(row: number, { buildings, boxes }: Drawn): void {
+    const building = buildings[row] ?? Building.Unknown;
     const paint = this.paintOf(row);
     this.color.copy(paint ?? WALLS[building] ?? LENS_OTHER);
     if (paint === null) {
@@ -536,24 +591,25 @@ export class City {
     }
     const look = building + (paint === null ? 0 : PAINTED);
     const { level, warmth } = this.lights.get(row) ?? { level: 0, warmth: 0 };
-    this.boxes.setColor(row, this.color, look + LIT_LEVEL * level + WARMTH * warmth);
+    boxes.setColor(row, this.color, look + LIT_LEVEL * level + WARMTH * warmth);
   }
 
   /** Draws the ground again, if it changed. */
   private showGround(now: number): void {
-    const { layout, groundDrawn } = this;
-    if (layout === null || now < this.groundDue) {
+    const { drawn, groundDrawn } = this;
+    if (drawn === null || now < this.groundDue) {
       return;
     }
+    const { layout, sheets } = drawn;
     if (this.isPaintStale) {
       this.isPaintStale = false;
       this.groundDue = now + GROUND_INTERVAL_MS;
-      this.sheets.repaint(this.paintOf);
+      sheets.repaint(this.paintOf);
     }
     if (groundDrawn?.layout === layout && groundDrawn.changes === layout.groundChanges) {
       return;
     }
-    this.sheets.show(layout, this.paintOf);
+    sheets.show(layout, this.paintOf);
     this.parks.show(layout);
     this.groundDrawn = { layout, changes: layout.groundChanges };
     this.groundDue = now + GROUND_INTERVAL_MS;
@@ -562,10 +618,11 @@ export class City {
 
   /** Chooses the models near the camera again, if it moved or the city changed. */
   private chooseModels(now: number): void {
-    const { layout } = this;
-    if (layout === null) {
+    const { drawn } = this;
+    if (drawn === null) {
       return;
     }
+    const { layout } = drawn;
     let shadows = this.daylight.follow(this.camera, this.controls.target, this.extent);
     const moved = !this.chosenFrom.equals(this.camera.matrixWorld);
     if (now >= this.modelsDue && (moved || this.modelsStale)) {
@@ -573,14 +630,14 @@ export class City {
       const height = this.canvas.clientHeight;
       const swapped = this.models.choose(
         layout,
-        this.buildings,
+        drawn.buildings,
         this.camera,
         height,
         this.paintOf,
         this.litOf,
       );
       for (const row of swapped) {
-        this.writeBox(row);
+        this.writeBox(row, drawn);
       }
       this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
       this.lamps.show(layout, this.camera.position);
@@ -598,7 +655,7 @@ export class City {
 
   /** What is under a screen point, or null. */
   pick(clientX: number, clientY: number): Spot | null {
-    if (this.layout === null) {
+    if (this.drawn === null) {
       return null;
     }
     const rect = this.canvas.getBoundingClientRect();
@@ -608,7 +665,7 @@ export class City {
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const { ray } = this.raycaster;
-    const file = pickRow(this.layout, ray);
+    const file = pickRow(this.drawn.layout, ray);
     const place = this.landmarks.pick(ray);
     const nearest = Math.min(file?.distance ?? Infinity, place?.distance ?? Infinity);
     return place?.distance === nearest ? place.id : (file?.row ?? null);
@@ -630,15 +687,19 @@ export class City {
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
-      this.boxes.flush();
+      this.drawn?.boxes.flush();
       this.renderer.render(this.scene, this.camera);
-      if (this.layout === null || this.store === null) {
+      if (this.drawn === null || this.store === null) {
         return;
       }
       if (now >= this.labelsDue) {
         const { names } = this.store;
-        this.labels.choose(this.layout, this.store.kinds, this.nameables(), this.camera, (row) =>
-          displayName(names[row] ?? '', 40),
+        this.labels.choose(
+          this.drawn.layout,
+          this.store.kinds,
+          this.nameables(),
+          this.camera,
+          (row) => displayName(names[row] ?? '', 40),
         );
         this.labelsDue = now + LABEL_INTERVAL_MS;
       }
@@ -658,8 +719,8 @@ export class City {
 
   /** Adapts the land around the city to the ground that is built on. */
   private fitLand(): void {
-    const north = this.layout?.north.ground;
-    const south = this.layout?.south.ground;
+    const north = this.drawn?.layout.north.ground;
+    const south = this.drawn?.layout.south.ground;
     this.surroundings.show(
       {
         side: Math.max(CENTER.width, this.side),

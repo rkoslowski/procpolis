@@ -7,6 +7,8 @@ import { CityLayout, Use } from './layout/districts';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
 import { METER } from './layout/landmark';
+import { finish } from './layout/work';
+import { Updater } from './updater';
 import { planQuarters } from './layout/civic';
 import { PLOTS } from './layout/center';
 import { placeQuarters } from './layout/civic-layout';
@@ -573,13 +575,12 @@ function makeStore(): FsStore {
 const PROGRAM = { kind: ContentKind.Program, interpreter: '', hardening: 0 };
 
 const store = view === 'kinds' ? everyKind() : makeStore();
-const layout = new CityLayout();
-const touched = store.takeTouched();
+store.takeTouched();
 const started = performance.now();
-const changed = layout.update(store, touched);
+const layout = finish(CityLayout.build(store));
 const laidOut = performance.now();
 const city = new City(element('canvas') as HTMLCanvasElement, element('labels'));
-city.update(layout, store, changed, touched);
+city.moveIn(finish(city.prepare(layout, store)), store);
 const written = performance.now();
 const lens = LENSES[Number(query.get('lens') ?? -1)];
 if (lens !== undefined) {
@@ -883,10 +884,31 @@ if (landmark !== undefined) {
   }
 }
 
+// &rebuild: after some seconds, everything is made again while the picture goes on.
+const updater = new Updater(store, city);
+const pauses: number[] = [];
+let rebuildFrom = query.has('rebuild') ? performance.now() + 4000 : Infinity;
+let last = 0;
 let frames = 0;
 let since = performance.now();
 city.start((now) => {
   frames += 1;
+  if (now > rebuildFrom) {
+    if (pauses.length === 0) {
+      updater.tidy();
+    }
+    pauses.push(now - last);
+    if (updater.step(now) !== null) {
+      rebuildFrom = Infinity;
+      setTimeout(() => {
+        const longest = [...pauses].sort((a, b) => b - a).slice(0, 5);
+        console.info(`rebuilt in ${String(pauses.length)} pictures, longest ${longest.join()} ms`);
+      }, 1000);
+    }
+  } else if (pauses.length > 0 && pauses.length < 1e4 && now - last > 20) {
+    pauses.push(now - last); // the pictures right after it
+  }
+  last = now;
   if (now - since > 1000) {
     element('fps').textContent =
       `${((frames * 1000) / (now - since)).toFixed(0)} fps · ${String(store.size)} files and folders · ` +

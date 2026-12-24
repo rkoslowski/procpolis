@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import type { CityLayout } from '../layout/districts';
 import type { Box } from '../layout/treemap';
+import { Pace, type Work } from '../layout/work';
 import { GROUND } from '../store/fs-store';
 
 /** Boxes per tile. Fewer make more draw calls, more send more of what is outside the picture to the graphics card. */
@@ -22,7 +23,7 @@ interface Tile {
  */
 export class Boxes {
   readonly group = new THREE.Group();
-  private tiles: Tile[] = [];
+  private readonly tiles: Tile[] = [];
   /** Where the box of a row is: number of the tile times TILE, plus the place in it. */
   private places = new Int32Array(0);
   private readonly dirty = new Set<Tile>();
@@ -33,26 +34,28 @@ export class Boxes {
     private readonly material: THREE.Material,
   ) {}
 
-  /** Sorts all boxes anew, with room for `capacity` rows. All of them have to be written again after that. */
-  arrange(layout: CityLayout, capacity: number): void {
-    for (const { mesh } of this.tiles) {
-      this.group.remove(mesh);
-      mesh.dispose(); // frees the instance buffers; the material is shared
-      mesh.geometry.dispose();
-    }
-    this.tiles = [];
-    this.dirty.clear();
+  /** Gives all files of a city a place, with room for `capacity` rows. Comes before anything else. */
+  *arrange(layout: CityLayout, capacity: number): Work<void> {
     this.places = new Int32Array(capacity).fill(NONE);
+    const pace = new Pace();
     // A folder with everything in it before the next one: whoever is close in this order is close in the city.
     const open = [GROUND];
     for (let dir = open.pop(); dir !== undefined; dir = open.pop()) {
       for (const row of layout.children(dir)) {
+        if (pace.isDue()) yield;
         if (layout.height[row] === 0) {
           open.push(row); // a folder is part of the ground
         } else {
           this.placeOf(row);
         }
       }
+    }
+  }
+
+  dispose(): void {
+    for (const { mesh } of this.tiles) {
+      mesh.dispose(); // frees the instance buffers; the material is shared
+      mesh.geometry.dispose();
     }
   }
 
@@ -149,6 +152,11 @@ export class Boxes {
     }
     const place = (this.tiles.length - 1) * TILE + tile.used;
     tile.used += 1;
+    if (row >= this.places.length) {
+      const grown = new Int32Array(Math.ceil((row + 1) * 1.5)).fill(NONE);
+      grown.set(this.places);
+      this.places = grown;
+    }
     this.places[row] = place;
     return place;
   }

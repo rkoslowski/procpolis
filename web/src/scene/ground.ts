@@ -2,7 +2,11 @@ import * as THREE from 'three';
 
 import { CELL, FLOOR, Use, type CityLayout, type Half } from '../layout/districts';
 import { BITS, drawMap, mapWidth } from '../layout/ground';
+import { finish, type Work } from '../layout/work';
 import { DAY, NOISE } from './kit/material';
+
+/** So many plots are drawn at once. */
+const PIECE = 8192;
 
 /** Where the lamp of a street stands, from the middle of its plot. */
 export const LAMP_AT = 2.6;
@@ -241,27 +245,34 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.05, 0.065, 0.11), vec3(0.
     this.mesh.visible = false;
   }
 
-  /** `paint` gives the color that a lens puts over a folder, or null. */
-  show(
-    layout: CityLayout,
-    half: Half,
-    isNew: boolean,
-    paint: (row: number) => THREE.Color | null,
-  ): void {
+  /** Draws everything anew. `paint` gives the color that a lens puts over a folder, or null. */
+  *draw(layout: CityLayout, half: Half, paint: (row: number) => THREE.Color | null): Work<void> {
     const width = mapWidth(half);
     const depth = half.path.side;
-    const changes = half.takeDirty();
+    half.takeDirty();
     this.mesh.visible = half.used > 0;
     this.fit(half, width, depth);
-    const isLarger = this.size.value.x !== width || this.size.value.y !== depth;
-    const lines = new Set<number>();
-    if (isNew || isLarger) {
-      this.allocate(width, depth);
-      drawMap(layout, half, 0, half.used, this.numbers, width);
-      this.tint(half, 0, half.used, width, paint);
-      this.send(lines);
+    this.allocate(width, depth);
+    for (let from = 0; from < half.used; from += PIECE) {
+      const to = Math.min(half.used, from + PIECE);
+      drawMap(layout, half, from, to, this.numbers, width);
+      this.tint(half, from, to, width, paint);
+      yield;
+    }
+    this.send(new Set());
+  }
+
+  /** Draws what has changed since the last time. */
+  show(layout: CityLayout, half: Half, paint: (row: number) => THREE.Color | null): void {
+    const width = mapWidth(half);
+    if (this.size.value.x !== width || this.size.value.y !== half.path.side) {
+      finish(this.draw(layout, half, paint));
       return;
     }
+    const changes = half.takeDirty();
+    this.mesh.visible = half.used > 0;
+    this.fit(half, width, half.path.side);
+    const lines = new Set<number>();
     for (const { from, to } of changes) {
       drawMap(layout, half, from, to, this.numbers, width).forEach((line) => lines.add(line));
       this.tint(half, from, to, width, paint);
@@ -341,6 +352,13 @@ totalEmissiveRadiance += diffuseColor.rgb * mix(vec3(0.05, 0.065, 0.11), vec3(0.
     geometry.computeBoundingSphere();
   }
 
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.mapped.value?.dispose();
+    this.tinted.value?.dispose();
+  }
+
   private allocate(width: number, depth: number): void {
     this.size.value.set(width, depth);
     this.numbers = new Uint32Array(width * depth);
@@ -400,11 +418,17 @@ export class Ground {
     this.group.add(...this.sheets.map(({ mesh }) => mesh));
   }
 
-  show(layout: CityLayout, paint: (row: number) => THREE.Color | null): void {
-    const isNew = layout !== this.shown;
+  /** Draws all of a city. */
+  *draw(layout: CityLayout, paint: (row: number) => THREE.Color | null): Work<void> {
     this.shown = layout;
-    this.sheets[0].show(layout, layout.north, isNew, paint);
-    this.sheets[1].show(layout, layout.south, isNew, paint);
+    yield* this.sheets[0].draw(layout, layout.north, paint);
+    yield* this.sheets[1].draw(layout, layout.south, paint);
+  }
+
+  /** Draws what has changed since the last time in the same city. */
+  show(layout: CityLayout, paint: (row: number) => THREE.Color | null): void {
+    this.sheets[0].show(layout, layout.north, paint);
+    this.sheets[1].show(layout, layout.south, paint);
   }
 
   repaint(paint: (row: number) => THREE.Color | null): void {
@@ -412,5 +436,10 @@ export class Ground {
       this.sheets[0].repaint(this.shown.north, paint);
       this.sheets[1].repaint(this.shown.south, paint);
     }
+  }
+  dispose(): void {
+    this.sheets.forEach((sheet) => {
+      sheet.dispose();
+    });
   }
 }

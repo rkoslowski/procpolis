@@ -6,7 +6,7 @@ import { DenialStore } from './store/denials';
 import { SignalCause, SignalStore } from './store/signals';
 import { describeVictims, inspectFilesInUse, inspectSignals, inspectUsers } from './ui/events';
 import { placeQuarters, type CivicPlan } from './layout/civic-layout';
-import { CityLayout } from './layout/districts';
+import type { CityLayout } from './layout/districts';
 import { homeOf, processOf, sortPeople } from './layout/people';
 import { roadsFrom, type Road } from './layout/roads';
 import { programOf, type Registered } from './layout/registry';
@@ -58,6 +58,7 @@ import {
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
+import { Updater } from './updater';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -114,12 +115,11 @@ function run(token: string, status: StatusLine): void {
     },
   );
   const log = new ChangeLog(MAX_CHANGES);
-  let layout = new CityLayout();
+  const updater = new Updater(store, city);
   let mounts: readonly Mount[] = [];
   let coverage: Coverage = { scanning: true, unwatched: 0 };
   let inKeyframe = true; // nothing to show before the first one is complete
   let connected = false;
-  let updateDue = 0;
   let panelsDue = 0;
   let placesDue = 0;
   const facts = new FactStore();
@@ -194,7 +194,7 @@ function run(token: string, status: StatusLine): void {
       : {
           title: displayName(store.names[row] ?? '', 120),
           facts: [
-            ...inspect(store, layout, mounts, facts, row),
+            ...inspect(store, updater.layout, mounts, facts, row),
             ...inspectUsers(accesses.ofFile(store.ids[row] ?? 0, seconds()), processes),
             ...(victims.length === 0
               ? []
@@ -343,27 +343,20 @@ function run(token: string, status: StatusLine): void {
   });
 
   const updateCity = (now: number): void => {
-    const touched = store.takeTouched();
-    if (touched.length === 0) {
+    const news = updater.step(now);
+    if (news === null) {
       return;
     }
-    const start = performance.now();
-    const first = layout.side === 0;
-    city.update(layout, store, layout.update(store, touched), touched);
-    if (first) {
+    const { rows, isFirst } = news;
+    if (lens !== null && isFirst) {
       openLens(); // every row is new
     } else if (lens !== null) {
-      city.recolor(lens.update(touched));
+      city.recolor(lens.update(rows));
     }
-    if (!first && !coverage.scanning) {
+    if (!isFirst && !coverage.scanning) {
       // Directories change with everything inside them; lighting them up would say nothing.
-      const files = touched.filter((row) => store.kinds[row] === EntityKind.File);
+      const files = rows.filter((row) => store.kinds[row] === EntityKind.File);
       city.highlight(files, 'changed');
-    }
-    const took = performance.now() - start;
-    updateDue = now + took / UPDATE_SHARE;
-    if (first) {
-      console.info(`procpolis: the first layout took ${took.toFixed(0)} ms`);
     }
   };
 
@@ -490,9 +483,7 @@ function run(token: string, status: StatusLine): void {
     if (inKeyframe) {
       return;
     }
-    if (now >= updateDue) {
-      updateCity(now);
-    }
+    updateCity(now);
     // In a build, somebody comes or goes in every frame.
     if (placesChanged && now >= placesDue) {
       updatePlaces();
@@ -520,7 +511,7 @@ function run(token: string, status: StatusLine): void {
       event.buttons === 0 && !inKeyframe ? city.pick(event.clientX, event.clientY) : null;
     let text: string | null = null;
     if (typeof spot === 'number') {
-      text = describe(store, layout, spot);
+      text = describe(store, updater.layout, spot);
     } else if (spot !== null) {
       const process = processes.byId.get(processOf(spot) ?? 0);
       const place = findPlace(spot);
@@ -580,7 +571,7 @@ function run(token: string, status: StatusLine): void {
           hotplugShown = null;
           processes.clear();
           sockets.clear();
-          layout = new CityLayout();
+          updater.reset();
         }
         if (message.facts.length > 0) {
           facts.apply(message.facts);
@@ -617,6 +608,9 @@ function run(token: string, status: StatusLine): void {
           log.apply(store, message.fsCreates, message.fsDeletes, Date.now());
         }
         if (message.coverage !== null) {
+          if (coverage.scanning && !message.coverage.scanning) {
+            updater.tidy(); // while files kept coming, each went where there was room
+          }
           coverage = message.coverage;
         }
         if (message.mounts !== null) {

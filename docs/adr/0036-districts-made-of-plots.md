@@ -28,6 +28,10 @@ smallest district around it that has room is laid out again, on the ground that 
 many changes, it can differ from one that was just started. Until now, the same files always gave the same city. This was a nice rule for tests, but it
 moved houses only to keep it.
 
+**A new city is built next to the old one.** Laying out a million files takes more than a second. This is needed when the page opens, when the first
+scan ends, and after changes so large that whole districts have no room left. The work is cut into slices of a few milliseconds, one with every
+picture, and the finished city replaces the one before. A file that comes in between is added right after that.
+
 **The ground is flat.** Folders used to stand on each other like steps, one meter for each level. Now all houses stand at the same height, and how
 deep a folder lies shows as the shade of its paving. A single surface can draw all of it from a map with one point per plot.
 
@@ -44,10 +48,14 @@ door. A section only has to know which of its eight neighbors belong to it, so a
 - **Laying out everything after each change**, as before: simple, and the same files give the same city. But one new file then moves
   up to 12% of all others, because everything after it on the path moves along.
 
+- **A Web Worker for the layout**, as ADR 0008 foresaw: it would need a copy of every name first, and copying a million of them stops the
+  picture as well. The scene can't move into it anyway, and that is almost half of the work.
+
 ## Consequences
 
 - Measured with the shape of real folders (403,000 entries): 12.5% of the ground is park and 15% streets. One new file or folder moves
   0.1% of the others on average, and 4% in the worst of 150 tries.
-- Laying out everything takes about twice as long as with the treemap. It happens once, when the page opens.
+- Laying out everything takes about twice as long as with the treemap. But the picture no longer stops for two seconds with a million
+  files: when the new city replaces the old one, one picture takes 0.1 to 0.2 seconds.
 - What is under the mouse is found by going from plot to plot along the line of sight. The treemap needed a search through folders.
 - The layout is the only part that changed its data. The sensor, the server, the protocol and old recordings stay as they are.

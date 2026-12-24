@@ -4,11 +4,12 @@ import { isOfSystem, NORTH_EDGE, SOUTH_EDGE } from './center';
 import { METER } from './landmark';
 import { NOWHERE, Path } from './path';
 import { buildingHeight, hitBox, roomFor, type Box, type Ray, type Rect } from './treemap';
+import { finish, Pace, type Work } from './work';
 
 // The city plan (ADR 0036): districts made of equal plots. One winding path visits the plots of each half of the
 // city, and a folder gets the next piece of it, first for its files, then for its folders. So it is connected and
 // lies inside its parent. Where large folders touch, the plots between them become streets.
-// Pure TypeScript, no DOM and no Three.js, so it can move into a Web Worker.
+// Pure TypeScript, no DOM and no Three.js.
 
 /** The side of a plot, in world units: 20 m. */
 export const CELL = 10;
@@ -28,6 +29,8 @@ const MOST_SQUARES = 8;
 /** With more changes than this, and more than a share of all files, everything is laid out again. */
 const MANY = 1000;
 const MANY_SHARE = 1 / 8;
+/** Laying out a piece of the path that is longer than this takes too long for one frame. */
+const LONG = 60_000;
 
 const NONE = -1;
 const NO_ROWS: readonly number[] = [];
@@ -64,6 +67,9 @@ const AROUND = [
   [-1, 0],
   [-1, -1],
 ] as const;
+
+/** What the plan has to know about files and folders to put them in their places. */
+type Tree = Pick<FsStore, 'kinds' | 'parents' | 'names' | 'indexOf'>;
 
 /** The plots of one half of the city, by step of its path. */
 export class Half {
@@ -256,6 +262,9 @@ export class CityLayout {
   private readonly barred = new Map<number, number>();
   private changed: number[] = [];
   private isLaidOut = false;
+  private readonly pace = new Pace();
+  /** Whether some files have no place, because making room for them would have taken too long. */
+  isCrowded = false;
 
   /** The rows directly inside a directory. GROUND has the roots. */
   children(dir: number): readonly number[] {
@@ -296,22 +305,47 @@ export class CityLayout {
     return [this.start[dir] ?? NOWHERE, this.end[dir] ?? NOWHERE];
   }
 
+  /** A new city for everything in the store. Files can come and go while it is built: update() finds them later. */
+  static *build(store: FsStore): Work<CityLayout> {
+    const layout = new CityLayout();
+    yield* layout.reserve(store.ids.length);
+    yield;
+    const { rowCount } = store;
+    // Who is in which folder has to fit together, so it is remembered as it was at one moment.
+    const tree: Tree = {
+      kinds: store.kinds.slice(0, rowCount),
+      parents: store.parents.slice(0, rowCount),
+      names: store.names.slice(0, rowCount),
+      indexOf: (id) => store.indexOf(id),
+    };
+    yield;
+    const rows: number[] = [];
+    for (let row = 1; row < rowCount; row++) {
+      rows.push(row);
+    }
+    yield;
+    const { regrouped } = yield* layout.regroup(tree, rows);
+    yield* layout.recount(regrouped);
+    yield* layout.layEverything(store);
+    layout.changed = [];
+    return layout;
+  }
+
   /**
    * Brings the plan up to date after the rows in `touched` were added, changed or freed. Returns
-   * the rows whose boxes are different now; a row can appear more than once.
+   * the rows whose boxes are different now; a row can appear more than once. With `isHurried`, it doesn't
+   * lay out large pieces of the city: `isCrowded` tells if that would have been needed.
    */
-  update(store: FsStore, touched: readonly number[]): readonly number[] {
-    this.reserve(store.ids.length);
+  update(store: FsStore, touched: readonly number[], isHurried = false): readonly number[] {
+    finish(this.reserve(store.ids.length));
     this.changed = [];
-    const changes = this.regroup(store, touched);
+    const changes = finish(this.regroup(store, touched));
     this.release(changes);
-    const order = this.recount(changes.regrouped);
-    const count = touched.length - changes.resized.length;
-    const isMuch = count > MANY && count > MANY_SHARE * (this.entries[GROUND] ?? 0);
-    if (!this.isLaidOut || isMuch) {
-      this.layEverything(store);
+    const order = finish(this.recount(changes.regrouped));
+    if (!this.isLaidOut || this.isMuch(touched.length - changes.resized.length)) {
+      finish(this.layEverything(store));
     } else {
-      this.settle(store, order);
+      this.settle(store, order, isHurried);
       for (const row of changes.resized) {
         this.placeFile(store, row);
       }
@@ -319,15 +353,33 @@ export class CityLayout {
     return this.changed;
   }
 
-  /** Lays out everything again, as at the first time: without bare lots, and in order. */
-  tidy(store: FsStore): readonly number[] {
-    this.changed = [];
-    this.layEverything(store);
-    return this.changed;
+  /** Whether so much has changed that a new city is better than many small changes. */
+  needsNew(store: FsStore, touched: readonly number[]): boolean {
+    if (!this.isLaidOut) {
+      return true;
+    }
+    // Most often there are only a few, and then there is nothing to count.
+    return (
+      this.isMuch(touched.length) &&
+      this.isMuch(touched.reduce((sum, row) => sum + (this.isElsewhere(store, row) ? 1 : 0), 0))
+    );
+  }
+
+  private isMuch(count: number): boolean {
+    return count > MANY && count > MANY_SHARE * (this.entries[GROUND] ?? 0);
+  }
+
+  /** Whether a row came, left, or belongs somewhere else than at the last update. */
+  private isElsewhere(store: Tree, row: number): boolean {
+    const isGone = store.kinds[row] === EntityKind.Unknown;
+    return (
+      store.names[row] !== this.names[row] ||
+      (isGone ? NONE : (store.indexOf(store.parents[row] ?? 0) ?? GROUND)) !== this.parentRows[row]
+    );
   }
 
   /** Moves the touched rows to the child lists they belong in now. */
-  private regroup(store: FsStore, touched: readonly number[]): Changes {
+  private *regroup(store: Tree, touched: readonly number[]): Work<Changes> {
     const changes: Changes = {
       files: [],
       folders: [],
@@ -338,6 +390,7 @@ export class CityLayout {
     const leaving = new Set<number>();
     const joining = new Map<number, number[]>();
     for (const row of touched) {
+      if (this.pace.isDue()) yield;
       const kind = store.kinds[row];
       const alive = kind !== EntityKind.Unknown;
       const isDir = kind === EntityKind.Dir ? 1 : 0;
@@ -369,7 +422,12 @@ export class CityLayout {
       this.entries[row] = isDir === 1 ? (this.entries[row] ?? 0) : 0;
     }
 
+    let sorted = 0;
     for (const dir of regrouped) {
+      if (sorted > 4096) {
+        sorted = 0;
+        yield;
+      }
       if (dir !== GROUND && this.isDir[dir] !== 1) {
         this.childLists.delete(dir);
         continue;
@@ -381,6 +439,7 @@ export class CityLayout {
         dir,
         added === undefined ? list : list.concat(added).sort(this.byKindAndName),
       );
+      sorted += 1 + (added?.length ?? 0);
     }
     return changes;
   }
@@ -401,9 +460,10 @@ export class CityLayout {
    * Counts again what is inside the folders in `dirs` and around them. Returns those that can be reached from the
    * ground, parents first. If a broken stream made folders contain each other, they are left alone.
    */
-  private recount(dirs: ReadonlySet<number>): number[] {
+  private *recount(dirs: ReadonlySet<number>): Work<number[]> {
     const affected = new Set<number>();
     for (const start of dirs) {
+      if (this.pace.isDue()) yield;
       for (
         let dir = start;
         dir !== NONE && !affected.has(dir);
@@ -414,6 +474,7 @@ export class CityLayout {
     }
     const order = [GROUND];
     for (const dir of order) {
+      if (this.pace.isDue()) yield;
       // push() while iterating is fine: for-of visits what is appended.
       for (const child of this.children(dir)) {
         if (this.isDir[child] === 1 && affected.has(child)) {
@@ -422,6 +483,7 @@ export class CityLayout {
       }
     }
     for (let i = order.length - 1; i >= 0; i--) {
+      if (this.pace.isDue()) yield;
       const dir = order[i] ?? GROUND;
       const children = this.children(dir);
       const files = this.countFiles(children);
@@ -448,7 +510,7 @@ export class CityLayout {
 
   // ---------- laying out ----------
 
-  private layEverything(store: FsStore): void {
+  private *layEverything(store: FsStore): Work<void> {
     for (const half of [this.north, this.south]) {
       const roots = this.roots(half);
       const needs = roots.reduce(
@@ -460,7 +522,7 @@ export class CityLayout {
         bits += 1;
       }
       half.reset(bits, Math.ceil(needs * 1.4));
-      this.layHalf(store, half, true);
+      yield* this.layHalf(store, half, true);
     }
     this.isLaidOut = true;
   }
@@ -480,13 +542,13 @@ export class CityLayout {
     this.barred.clear();
   }
 
-  private layHalf(store: FsStore, half: Half, isFresh: boolean): void {
+  private *layHalf(store: FsStore, half: Half, isFresh: boolean): Work<void> {
     const before = half.used;
     const roots = this.roots(half);
     this.begin(half, 0, Infinity);
     for (const row of roots) {
       if (this.isDir[row] === 1) {
-        this.lay(row, GROUND, 1);
+        yield* this.lay(row, GROUND, 1);
       } else {
         this.start[row] = this.take(GROUND, GROUND, Use.File, row);
       }
@@ -496,18 +558,18 @@ export class CityLayout {
     if (isFresh) {
       half.center();
     }
-    this.thin(0, half.used);
+    yield* this.thin(0, half.used);
     this.side =
       2 *
       Math.max(
         ...[this.north, this.south].map(({ ground: { x, width } }) => Math.max(-x, x + width)),
       );
-    this.placeAll(store, roots, half);
+    yield* this.placeAll(store, roots, half);
     this.groundChanges += 1;
   }
 
   /** Gives a folder the next piece of the path. */
-  private lay(dir: number, outer: number, level: number): void {
+  private *lay(dir: number, outer: number, level: number): Work<void> {
     const isLarge = (this.needs[dir] ?? 0) >= LARGE;
     this.isLarge[dir] = isLarge ? 1 : 0;
     this.isNorth[dir] = this.half.isNorth ? 1 : 0;
@@ -517,7 +579,7 @@ export class CityLayout {
     for (let round = 1; ; round++) {
       this.cursor = from;
       this.parks = parks;
-      this.fill(dir, isLarge ? dir : outer);
+      yield* this.fill(dir, isLarge ? dir : outer);
       if (isLarge && !this.isFull) {
         // Room to grow, so that what follows stays where it is. What the folders inside have counts, or the free
         // ground of all levels would add up to half of the city.
@@ -533,12 +595,13 @@ export class CityLayout {
   }
 
   /** Lays out the files of a folder, then its folders. */
-  private fill(dir: number, district: number): void {
+  private *fill(dir: number, district: number): Work<void> {
     const children = this.children(dir);
     const files = this.countFiles(children);
     let first = NOWHERE;
     const room = files === 0 ? 0 : roomFor(files);
     for (let i = 0; i < room && !this.isFull; i++) {
+      if (this.pace.isDue()) yield;
       const file = i < files ? (children[i] ?? 0) : 0;
       const step = this.take(dir, district, file === 0 ? Use.Park : Use.File, file);
       if (file !== 0) {
@@ -548,7 +611,7 @@ export class CityLayout {
     }
     for (let i = files; i < children.length && !this.isFull; i++) {
       const child = children[i] ?? 0;
-      this.lay(child, district, (this.level[dir] ?? 0) + 1);
+      yield* this.lay(child, district, (this.level[dir] ?? 0) + 1);
       first = first === NOWHERE ? (this.start[child] ?? NOWHERE) : first;
     }
     if (children.length === 0) {
@@ -725,17 +788,19 @@ export class CityLayout {
   }
 
   /** Leaves only the streets that connect others. Where they were wider than one plot, the rest is green. */
-  private thin(from: number, to: number): void {
+  private *thin(from: number, to: number): Work<void> {
     const { half } = this;
     const { path } = half;
     const isStreet = (step: number): boolean => step !== NOWHERE && half.use[step] === Use.Street;
     const open: number[] = [];
     for (let step = to - 1; step >= from; step--) {
+      if (this.pace.isDue()) yield;
       if (isStreet(step)) {
         open.push(step);
       }
     }
     for (let step = open.pop(); step !== undefined; step = open.pop()) {
+      if (this.pace.isDue()) yield;
       if (!isStreet(step)) {
         continue;
       }
@@ -811,7 +876,7 @@ export class CityLayout {
   }
 
   /** Finds a place for whoever has none. `dirs` are the folders with changes, parents first. */
-  private settle(store: FsStore, dirs: readonly number[]): void {
+  private settle(store: FsStore, dirs: readonly number[], isHurried: boolean): void {
     /** The free plots of folders, the first one last. */
     const free = new Map<number, number[]>();
     const freePlot = (dir: number): number | undefined => {
@@ -855,7 +920,7 @@ export class CityLayout {
     const isLaid = new Set<number>();
     const levels = [...full].map((dir) => [dir, this.level[dir] ?? 0] as const);
     for (const [dir] of levels.sort((a, b) => a[1] - b[1])) {
-      this.makeRoom(store, dir, isLaid);
+      this.makeRoom(store, dir, isLaid, isHurried);
     }
   }
 
@@ -892,7 +957,7 @@ export class CityLayout {
   }
 
   /** Lays out the smallest large folder around `dir` that has enough room, unless that was done already. */
-  private makeRoom(store: FsStore, dir: number, isLaid: Set<number>): void {
+  private makeRoom(store: FsStore, dir: number, isLaid: Set<number>, isHurried: boolean): void {
     const around: number[] = [];
     let root = dir;
     for (let at = dir; at !== GROUND; at = this.parentRows[at] ?? GROUND) {
@@ -904,19 +969,28 @@ export class CityLayout {
       }
       root = at;
     }
+    const half = isOfSystem(this.names[root] ?? '') ? this.north : this.south;
     for (const large of around) {
+      const [from, to] = this.rangeOf(large);
+      if (isHurried && to - from > LONG) {
+        this.isCrowded = true;
+        return;
+      }
       if (this.layAgain(store, large)) {
         isLaid.add(large);
         return;
       }
     }
-    const half = isOfSystem(this.names[root] ?? '') ? this.north : this.south;
-    this.layHalf(store, half, false);
+    if (isHurried && half.used > LONG) {
+      this.isCrowded = true;
+      return;
+    }
+    finish(this.layHalf(store, half, false));
     for (const row of this.roots(half)) {
       isLaid.add(row);
     }
     if (half.used > MOST_SQUARES * half.path.side ** 2) {
-      this.layEverything(store);
+      finish(this.layEverything(store));
       this.children(GROUND).forEach((row) => isLaid.add(row));
     }
   }
@@ -928,7 +1002,7 @@ export class CityLayout {
     this.begin(half, from, to);
     for (let round = 1; ; round++) {
       this.cursor = from;
-      this.fill(dir, dir);
+      finish(this.fill(dir, dir));
       if (this.isFull) {
         return false; // whoever is around it writes over all of this
       }
@@ -937,8 +1011,8 @@ export class CityLayout {
         break;
       }
     }
-    this.thin(from, to);
-    this.placeAll(store, [dir], half);
+    finish(this.thin(from, to));
+    finish(this.placeAll(store, [dir], half));
     this.widen(dir);
     this.groundChanges += 1;
     return true;
@@ -947,7 +1021,7 @@ export class CityLayout {
   // ---------- boxes ----------
 
   /** Gives everything inside of `roots` its box. */
-  private placeAll(store: FsStore, roots: readonly number[], half: Half): void {
+  private *placeAll(store: FsStore, roots: readonly number[], half: Half): Work<void> {
     const isNorth = half.isNorth ? 1 : 0;
     const dirs = roots.filter((row) => this.isDir[row] === 1);
     for (const row of roots) {
@@ -958,6 +1032,7 @@ export class CityLayout {
     }
     for (const dir of dirs) {
       for (const row of this.children(dir)) {
+        if (this.pace.isDue()) yield;
         if (this.isDir[row] === 1) {
           dirs.push(row);
         } else {
@@ -968,6 +1043,7 @@ export class CityLayout {
     }
     const { path } = half;
     for (let i = dirs.length - 1; i >= 0; i--) {
+      if (this.pace.isDue()) yield;
       const dir = dirs[i] ?? 0;
       const [from, to] = this.rangeOf(dir);
       let step = from;
@@ -1078,7 +1154,7 @@ export class CityLayout {
     this.changed.push(row);
   }
 
-  private reserve(capacity: number): void {
+  private *reserve(capacity: number): Work<void> {
     const old = this.x.length;
     if (capacity <= old) {
       return;
@@ -1095,14 +1171,17 @@ export class CityLayout {
     this.width = grown(this.width, new Float32Array(capacity));
     this.depth = grown(this.depth, new Float32Array(capacity));
     this.base = grown(this.base, new Float32Array(capacity));
+    yield;
     this.height = grown(this.height, new Float32Array(capacity));
     this.top = grown(this.top, new Float32Array(capacity));
     this.entries = grown(this.entries, new Uint32Array(capacity));
     this.needs = grown(this.needs, new Uint32Array(capacity));
     this.level = grown(this.level, new Uint16Array(capacity));
+    yield;
     this.isDir = grown(this.isDir, new Uint8Array(capacity));
     this.isLarge = grown(this.isLarge, new Uint8Array(capacity));
     this.isNorth = grown(this.isNorth, new Uint8Array(capacity));
+    yield;
     this.start = grown(this.start, new Int32Array(capacity).fill(NOWHERE, old));
     this.end = grown(this.end, new Int32Array(capacity).fill(NOWHERE, old));
     this.parentRows = grown(this.parentRows, new Int32Array(capacity).fill(NONE, old));
