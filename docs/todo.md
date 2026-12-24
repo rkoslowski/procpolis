@@ -163,4 +163,4 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
       courtyard, as is typical for Berlin. Only for kinds where it makes sense, above all living houses.
   - Up to 12 text or source files of one folder and similar size. Each file keeps its own section, with its own door.
   - Programs, libraries, archives, media, towers and garden huts stay alone.
-  - Both are built in the order of the [plan for the districts](plan-districts.md).
+  - Both are built. How, and what came out different, is in the [plan for the districts](plan-districts.md).

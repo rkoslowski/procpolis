@@ -10,14 +10,15 @@ browser. Recordings of the same stream drive replay, regression tests and a host
 
 **Status: all data is there, and the city has its looks. What is left for v1 is replay in the browser and a public demo.** The server scans real directory trees (323,000 entries in about a
 second with a warm cache), follows their changes with inotify and streams both to authenticated
-clients. The browser draws every file as a building inside nested districts; new, changed and
+clients. The browser draws every file as a building inside nested districts with winding borders; new, changed and
 deleted files show up within a tenth of a second. Besides the normal one, five views color the city: running programs, kind of file,
 what was changed recently, security (files with extra rights, or writable by anyone) and filesystem. A click shows everything
 known about a file.
 A session can be recorded to a file, and replaying the file gives exactly the state the server
 ended with.
 
-Larger folders have streets with lamps between their parts, free ground is a park, and woods surround the city. A million files still
+Larger folders have streets with lamps around them, free ground is a park, and woods surround the city. Texts and source files of similar size
+grow together to houses as in a Berlin block, up to twelve files each, every one with its own door. A million files still
 run at about 60 frames per second on an integrated graphics card.
 
 In the middle, on both banks of the Spree, stands the rest of the system, as landmarks of Berlin: the power station (processors, watts, battery) with a solar field

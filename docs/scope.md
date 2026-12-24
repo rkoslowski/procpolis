@@ -357,6 +357,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 5 | Flatpak apps, runtimes and container images as summaries, one building each (ADR 0034) | Done: the quarter Apps, and the back of the Container terminal |
 | 6 | Life: lit windows, glows, traffic, night and the time of day | Done: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, pumps, turntables, vans). No figures and no trains (2026-12-23) |
 | 7 | The files: streets with lamps, parks, woods around the city, a million files at about 60 frames per second | Done |
+| 8 | Folders as districts with uneven borders, and similar files as one house (ADR 0036) | Done |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

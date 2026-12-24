@@ -13,7 +13,7 @@ So that looks never collide, each visual channel carries one kind of meaning eve
 
 | Channel | Means | Example |
 | --- | --- | --- |
-| Ground | Where something lives: a folder, a mount, a quarter | A district is a plate, and a subfolder a plate on it |
+| Ground | Where something lives: a folder, a mount, a quarter | A district is paved ground with an uneven outline, and a subfolder a lighter one inside it |
 | Footprint and height | How big it is (in stages: shed, house, block, tower, skyscraper) | A 2 GB file is a skyscraper |
 | Shape | What kind of thing it is | A program is a brick Gewerbehof, a library a long warehouse |
 | Base color | Calm, by kind; only a lens recolors | A lens "More rights" paints the rest gray |
@@ -43,12 +43,14 @@ and its label says so.
 
 | Row | Looks like |
 | --- | --- |
-| Directory tree | Districts are plates, subfolders plates on plates: the deeper, the higher. Between large parts of a folder run streets with asphalt, white lines and lamps; small folders keep the paving |
-| Free places in a folder | Park with trees: room for more files here. A folder grows in steps of an eighth to a quarter, so on average a tenth of it is free, and rarely more than a fifth. The largest parks have paths and a pond, like the Tiergarten |
+| Directory tree | A folder is connected ground with uneven borders and round corners, inside that of its parent ([ADR 0036](adr/0036-districts-made-of-plots.md)). The deeper it lies, the lighter its paving. Around large folders (60 plots or more) run streets with asphalt, white lines, trees and lamps |
+| Free places in a folder | Park with trees: room for more files here, at least an eighth of each large folder. The largest parks have paths and a pond, like the Tiergarten |
+| Deleted files | A bare lot of sand, until a new file takes it. Its neighbors of the same house show bare brick walls |
+| Files that are alike | Up to 12 texts, or 12 files of source code, that are neighbors in one folder and have about the same size form one house: rows, corners and blocks around a yard. Each file is a section with its own door, and a low wall on the roof shows where it ends. The info panel says how many files share the house |
 | File metadata | Size is the stage and height; the age could weather the facade (old = darker) |
 | File types | Shape: a directory is a plaza, a file a building, everything else a kiosk with a signpost |
 | Content type | Shape of the building, see the table below |
-| Mount tree | A mount starts a new plate, raised or lowered, with a border |
+| Mount tree | No ground of its own: a mount looks like any other folder. The info panel names the filesystem of a file |
 | Filesystem types, Volatile dirs | The view "Filesystem" (recolors). No ground of its own |
 | Disk usage | The roundhouse in the center, see Storage |
 | setuid / world-writable / capabilities | The view "Security" (recolors), in three groups; the inspector says which right it is |
@@ -72,7 +74,8 @@ and its label says so.
 | Link, socket, pipe, device | Kiosk with a signpost: it leads somewhere else. Always the same size |
 | Unknown | Plattenbau: plain, and nothing says what is inside |
 
-The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower.
+The sizes begin at 0, 2 KB, 8 KB, 48 KB and 10 MB. Only the last one is a tower. As part of a house, a text or a file of source code has 3 floors
+from 2 KB, 5 from 8 KB, 7 from 48 KB and 10 from 1 MB. Smaller and larger ones always stand alone.
 
 **Around the city** lie meadows and woods that fade out in the haze. They mean nothing. Trees and lamps have a fixed budget, so they
 cost the same in a city of any size.

@@ -36,7 +36,8 @@ picture, and the finished city replaces the one before. A file that comes in bet
 deep a folder lies shows as the shade of its paving. A single surface can draw all of it from a map with one point per plot.
 
 **Houses that are alike and next to each other are one building**, up to twelve files of one folder. Each file is a section with its own
-door. A section only has to know which of its eight neighbors belong to it, so a limited set of models covers every shape.
+door. A section only has to know which of its eight neighbors belong to it. Turned into place, 15 shapes cover all 47 neighborhoods, and a few
+more those with a bare wall next to a bare lot. A house stays within a square of 8 by 8 plots, so a change only concerns the houses in it.
 
 ## Alternatives considered
 
@@ -47,7 +48,6 @@ door. A section only has to know which of its eight neighbors belong to it, so a
 - **A treemap with rounded corners**: far less work, but still rectangles in rectangles.
 - **Laying out everything after each change**, as before: simple, and the same files give the same city. But one new file then moves
   up to 12% of all others, because everything after it on the path moves along.
-
 - **A Web Worker for the layout**, as ADR 0008 foresaw: it would need a copy of every name first, and copying a million of them stops the
   picture as well. The scene can't move into it anyway, and that is almost half of the work.
 
@@ -56,6 +56,9 @@ door. A section only has to know which of its eight neighbors belong to it, so a
 - Measured with the shape of real folders (403,000 entries): 12.5% of the ground is park and 15% streets. One new file or folder moves
   0.1% of the others on average, and 4% in the worst of 150 tries.
 - Laying out everything takes about twice as long as with the treemap. But the picture no longer stops for two seconds with a million
-  files: when the new city replaces the old one, one picture takes 0.1 to 0.2 seconds.
+  files: when the new city replaces the old one, one picture takes 0.1 to 0.3 seconds.
+- Making room has one budget per picture (60,000 plots). A folder without room asks the larger one around it, and so on. When thousands of
+  folders were full at once, during a slow scan, each of them went all the way up again, and the picture stood still for 12 seconds. Now the
+  first one that finds no room within the budget calls for a new city instead.
 - What is under the mouse is found by going from plot to plot along the line of sight. The treemap needed a search through folders.
 - The layout is the only part that changed its data. The sensor, the server, the protocol and old recordings stay as they are.

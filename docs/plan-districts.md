@@ -1,7 +1,7 @@
 # Building plan: districts and merged houses
 
 - Date: 2026-12-24
-- Status: Approved on 2026-12-24, being built
+- Status: Approved and built on 2026-12-24. What came out different is at the end
 
 Folders become districts with uneven outlines instead of rectangles, and houses that are alike grow together. Both were tried
 on a test page with a made-up home folder, and the look is decided. This plan brings it into the real city.
@@ -105,6 +105,16 @@ removed code belong to the same step; at least 55 frames per second in the real 
 ## When it is pushed
 
 Two pull requests, each after an OK: part 1, then parts 2 and 3. Before each, also the slow checks.
+
+## What came out different
+
+- **Slices instead of a Web Worker** (step 3). The names of a million files would have to be copied to the worker first, which stops the
+  picture as well. [ADR 0036](adr/0036-districts-made-of-plots.md) has the details.
+- **Flat ground.** Folders are no longer steps: how deep a folder lies shows as the shade of its paving.
+- **At least an eighth is free**, not a quarter, and the free ground of the folders inside counts. With real folders, which lie much
+  deeper than the made-up ones, quarters would have left half of the city empty.
+- **The whole ground is one surface** that is drawn from a map with one point per plot (step 4), not tiles.
+- **A house stays within a square of 8 by 8 plots**, so that a new file only concerns the houses around it.
 
 ## Not in this plan
 
