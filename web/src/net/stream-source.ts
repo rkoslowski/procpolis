@@ -2,7 +2,8 @@
 export interface StreamSink {
   onOpen(): void;
   onMessage(bytes: Uint8Array): void;
-  onClose(reason: string): void;
+  /** `isFinal`: the source gives up. Otherwise it tries again, and onOpen() follows once that works. */
+  onClose(reason: string, isFinal: boolean): void;
 }
 
 /**

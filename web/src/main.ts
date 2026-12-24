@@ -805,6 +805,9 @@ function run(token: string, status: StatusLine): void {
 
   source.start({
     onOpen: () => {
+      // Another connection starts from scratch: with a greeting and a complete keyframe.
+      greeted = false;
+      keyframeStarted = false;
       status.set('info', 'Connected. Authenticating…');
     },
     onMessage: (bytes) => {
@@ -816,12 +819,19 @@ function run(token: string, status: StatusLine): void {
       }
       handle(message);
     },
-    onClose: (reason) => {
+    onClose: (reason, isFinal) => {
       connected = false;
-      status.set('error', `Disconnected: ${reason}`);
+      status.set('error', isFinal ? reason : `${reason} Trying again…`);
     },
   });
 }
+
+// Whoever pastes a new link into this tab changes only the fragment, and for that no browser loads the page again.
+window.addEventListener('hashchange', () => {
+  if (window.location.hash.startsWith('#t=')) {
+    window.location.reload();
+  }
+});
 
 const status = new StatusLine(element('status', HTMLDivElement));
 const token = takeToken(window.location, window.history, window.sessionStorage);
