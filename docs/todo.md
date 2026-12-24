@@ -156,3 +156,11 @@ Things to look at or discuss, not decided yet. What is decided goes to [scope.md
   - The folder with the user's own files is a setting, with the home folder as the default. Test a very large one first.
   - Once the new look is built, run the whole city in two virtual machines, normal Fedora and Ubuntu, and fix what
     breaks.
+- [x] **Discuss the shape of folders**: a folder should look connected, but not be one large rectangle. More spread out, a bit
+      fluid, still inside its parent folder.
+  - Districts made of equal plots, with uneven outlines, round corners, and streets with trees around large folders.
+- [x] **Discuss merged houses**: neighbors of the same kind and height become one larger building, in rows, L shapes or around a
+      courtyard, as is typical for Berlin. Only for kinds where it makes sense, above all living houses.
+  - Up to 12 text or source files of one folder and similar size. Each file keeps its own section, with its own door.
+  - Programs, libraries, archives, media, towers and garden huts stay alone.
+  - Both are built in the order of the [plan for the districts](plan-districts.md).
