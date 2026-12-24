@@ -37,7 +37,7 @@ const MOST_SQUARES = 8;
 /** With more changes than this, and more than a share of all files, everything is laid out again. */
 const MANY = 1000;
 const MANY_SHARE = 1 / 8;
-/** Laying out a piece of the path that is longer than this takes too long for one frame. */
+/** Laying out more of the path than this takes too long for one frame, no matter in how many pieces. */
 const LONG = 60_000;
 
 const NONE = -1;
@@ -149,6 +149,8 @@ export class CityLayout {
   private readonly pace = new Pace();
   /** Whether some files have no place, because making room for them would have taken too long. */
   isCrowded = false;
+  /** How many plots may still be laid out again in this update. */
+  private hurry = Infinity;
 
   /** The rows directly inside a directory. GROUND has the roots. */
   children(dir: number): readonly number[] {
@@ -234,7 +236,8 @@ export class CityLayout {
     }
     this.release(changes);
     const order = finish(this.recount(changes.regrouped));
-    if (!this.isLaidOut || this.isMuch(touched.length - changes.resized.length)) {
+    const isMuch = !isHurried && this.isMuch(touched.length - changes.resized.length);
+    if (!this.isLaidOut || isMuch) {
       finish(this.layEverything(store));
       finish(this.mergeAll(store));
     } else {
@@ -814,9 +817,13 @@ export class CityLayout {
       }
     }
     const isLaid = new Set<number>();
+    this.hurry = isHurried ? LONG : Infinity;
     const levels = [...full].map((dir) => [dir, this.level[dir] ?? 0] as const);
     for (const [dir] of levels.sort((a, b) => a[1] - b[1])) {
-      this.makeRoom(store, dir, isLaid, isHurried);
+      if (!this.makeRoom(store, dir, isLaid)) {
+        this.isCrowded = true; // a new city has room for all of them, so there is no need to try the others
+        return;
+      }
     }
   }
 
@@ -852,13 +859,16 @@ export class CityLayout {
     }
   }
 
-  /** Lays out the smallest large folder around `dir` that has enough room, unless that was done already. */
-  private makeRoom(store: FsStore, dir: number, isLaid: Set<number>, isHurried: boolean): void {
+  /**
+   * Lays out the smallest large folder around `dir` that has enough room, unless that was done already. Returns
+   * false if that takes too long.
+   */
+  private makeRoom(store: FsStore, dir: number, isLaid: Set<number>): boolean {
     const around: number[] = [];
     let root = dir;
     for (let at = dir; at !== GROUND; at = this.parentRows[at] ?? GROUND) {
       if (isLaid.has(at)) {
-        return;
+        return true;
       }
       if (this.isLarge[at] === 1) {
         around.push(at);
@@ -868,27 +878,31 @@ export class CityLayout {
     const half = isOfSystem(this.names[root] ?? '') ? this.north : this.south;
     for (const large of around) {
       const [from, to] = this.rangeOf(large);
-      if (isHurried && to - from > LONG) {
-        this.isCrowded = true;
-        return;
+      this.hurry -= to - from;
+      if (this.hurry < 0) {
+        return false;
       }
       if (this.layAgain(store, large)) {
         isLaid.add(large);
-        return;
+        return true;
       }
     }
-    if (isHurried && half.used > LONG) {
-      this.isCrowded = true;
-      return;
+    this.hurry -= half.used;
+    if (this.hurry < 0) {
+      return false;
     }
     finish(this.layHalf(store, half, false));
     for (const row of this.roots(half)) {
       isLaid.add(row);
     }
     if (half.used > MOST_SQUARES * half.path.side ** 2) {
+      if (this.hurry !== Infinity) {
+        return false;
+      }
       finish(this.layEverything(store));
       this.children(GROUND).forEach((row) => isLaid.add(row));
     }
+    return true;
   }
 
   /** Lays out a large folder on the piece of the path that it has. Returns false if that is too short. */

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { EntityKind } from '../protocol/generated/procpolis/proto/entity-kind.js';
 import { FsStore, GROUND } from '../store/fs-store';
@@ -379,6 +379,23 @@ describe('CityLayout', () => {
     const next = finish(CityLayout.build(store));
     expect(next.isCrowded).toBe(false);
     check(store, next);
+  });
+
+  it('gives up in a hurry instead of trying each of many full folders', () => {
+    const folders = Array.from({ length: 40 }, (_, i) => 3 + i);
+    const store = storeWith([
+      dir(1, 0, '/home/me'),
+      dir(2, 1),
+      ...folders.map((id) => dir(id, 2)),
+      ...folders.flatMap((id) => files(id * 10_000, 1000, id)),
+    ]);
+    const layout = finish(CityLayout.build(store));
+    store.takeTouched();
+    store.applyCreates(columns(folders.flatMap((id) => files(id * 10_000 + 5000, 600, id))));
+    const again = vi.spyOn(layout as unknown as { layAgain: () => boolean }, 'layAgain');
+    layout.update(store, store.takeTouched(), true);
+    expect(layout.isCrowded).toBe(true);
+    expect(again.mock.calls.length).toBeLessThan(5);
   });
 
   it('moves nobody when there is room for a new file', () => {
