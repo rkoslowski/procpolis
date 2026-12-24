@@ -114,7 +114,36 @@ sensor-down: _on-host
     sudo systemctl daemon-reload
     if getent passwd {{ sensor_user }} > /dev/null; then sudo userdel {{ sensor_user }}; fi
 
-# Test the sensor as a service, with its real user and rights, in a container and a virtual machine (host only)
+# After `just sensor-up`: the server as a service of your own systemd, until you log out (host only)
+server-up: _on-host (build "release" "procpolis-server") web-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -S {{ system_socket }} ]] || { echo "First start the sensor of the system: just sensor-up" >&2; exit 1; }
+    app="${XDG_RUNTIME_DIR:?}/procpolis-app"
+    units="$XDG_RUNTIME_DIR/systemd/user"
+    # Copies, so that the next build doesn't change what is running.
+    rm -rf "$app"
+    mkdir -p "$app" "$units"
+    cp {{ server }} "$app"
+    cp -r web/dist "$app/web"
+    cp deploy/systemd/procpolis-server.service "$units"
+    systemctl --user daemon-reload
+    systemctl --user restart procpolis-server
+    sleep 1 # it ends at once if something is wrong, such as another server on the same port
+    systemctl --user --no-pager --lines 5 status procpolis-server
+    just link
+
+# Print the link to the server that runs now, with its token: whoever has it sees the city (host only)
+link: _on-host
+    @echo "http://127.0.0.1:7407/#t=$(cat "${XDG_RUNTIME_DIR:?}/procpolis/token")"
+
+# Stop the server that `just server-up` started, and remove it (host only)
+server-down: _on-host
+    systemctl --user stop procpolis-server || true
+    rm -rf "${XDG_RUNTIME_DIR:?}/procpolis-app" "$XDG_RUNTIME_DIR/systemd/user/procpolis-server.service"
+    systemctl --user daemon-reload
+
+# Test sensor and server as services, with their real users and rights, in a container and a virtual machine (host only)
 service-test: _on-host (build "release")
     tests/service/run.sh
 
@@ -167,6 +196,10 @@ lint-web: gen
 web-test: gen
     {{ in_box }} pnpm --dir web test
 
+# Open a small made-up city in a real browser: from the folder over sensor and server to the page
+browser-test: (build "release" "procpolis-sensor" "procpolis-server") web-build
+    {{ in_box }} node tests/browser/city.mjs
+
 # Run a fuzz target for a while, e.g. `just fuzz client_message 60`. The test recording is a starting
 # point: without a valid one, the fuzzer hardly gets past the first message.
 fuzz target="client_message" seconds="60": (build "fuzz" ("fuzz_" + target))
@@ -194,6 +227,7 @@ ci: web-install check-versions fmt-check (test "dev") (test "dev-clang") (test "
     {{ in_box }} cmake --preset release -DPROCPOLIS_WERROR=ON
     {{ in_box }} cmake --build --preset release
     {{ in_box }} ctest --preset release
+    {{ in_box }} node tests/browser/city.mjs
 
 # M0 spike: can a systemd-run unit with chosen capabilities read /proc/1/fd? (host only, sudo)
 spike-priv:

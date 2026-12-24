@@ -32,7 +32,8 @@ CodeQL and Pages are free.
   Origin, rebinding Host, oversized and malformed messages.
 - **Fuzzing with libFuzzer**: /proc and mountinfo parsers, client messages, the recording reader,
   the sensor ↔ server decoder, the redaction tool.
-- **Frontend**: Vitest for store, layout and sanitizer; a Playwright smoke test on a fixture recording.
+- **Frontend**: Vitest for store, layout and sanitizer; a Playwright smoke test on a fixture recording. Built in December 2026 as
+  `tests/browser/city.mjs`: the real sensor, server and page in Chromium, over its debugging protocol. Playwright turned out not to be needed.
 
 **CI (GitHub Actions)**, jobs run in the dev image (ADR 0007):
 

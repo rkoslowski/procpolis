@@ -1,0 +1,40 @@
+# The server as a service of your own systemd (`systemctl --user`), next to the sensor of the system
+# (ADR 0018, ADR 0042). `just server-up` installs it until you log out, `just link` prints the address.
+[Unit]
+Description=Procpolis server: shows the city in the browser
+Documentation=https://github.com/rkoslowski/procpolis
+
+[Service]
+# %t is $XDG_RUNTIME_DIR: only in memory, only yours, and gone when you log out.
+ExecStart=%t/procpolis-app/procpolis-server --sensor /run/procpolis/sensor.sock --web-root %t/procpolis-app/web
+# On its output it says the link once, and the token is in there. It must not get into the journal.
+# The token is also in %t/procpolis/token, which only you can read.
+StandardOutput=null
+StandardError=journal
+# It ends when the sensor does. Each start makes a new token, so the page then needs the new link.
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=procpolis
+RuntimeDirectoryMode=0700
+
+# Files are closed to it by Landlock, which it switches on itself once it has read the page and
+# opened its socket. The settings of systemd for that (ProtectSystem= and others) would need a user
+# namespace here, which not every system allows. So this unit adds what Landlock can't: a filter for
+# system calls. What is left is what a program with threads, files and sockets needs.
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @sandbox
+SystemCallFilter=~@chown @clock @keyring @memlock @privileged @resources @setuid
+SystemCallErrorNumber=EPERM
+# The browser and the sensor.
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0077
+
+# A mistake in it must not take your session down.
+MemoryMax=2G
+TasksMax=32

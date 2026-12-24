@@ -208,8 +208,8 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 
 **Behind the scenes**
 
-- [ ] A systemd unit for the server with a filter for system calls, as [ADR 0018](adr/0018-sensor-link.md) promises.
-- [ ] A test in CI that opens the city in a real browser.
+- [x] A systemd unit for the server with a filter for system calls: `just server-up` ([ADR 0042](adr/0042-the-server-as-a-user-service.md)).
+- [x] A test in CI that opens the city in a real browser: `just browser-test`.
 - [ ] Open pull requests: #21 (nightly fuzzing) and #19 (dependencies).
 
 ## After version 1

@@ -124,3 +124,44 @@ esac
 systemctl is-active --quiet procpolis-sensor || fail "it didn't outlive the server"
 echo "The sensor works as a service, $1: $(city '^process ' | wc -l) processes, $(city '^[0-9]+ ' | wc -l) files," \
     "$(city '^fact "units" "[^"]+" "state" ' | wc -l) units."
+
+# The server as a service of a user's own systemd (ADR 0042), with the sensor of the system. Only in the
+# container, which has the same kernel: in the VM, most of the disk is read-only, and nobody can log in.
+[[ $1 == without-ebpf ]] || exit 0
+useradd --uid 1000 --create-home visitor
+# The image has no pam_systemd, which would say this.
+mkdir -p /run/systemd/system/user@.service.d
+printf '[Service]\nEnvironment=XDG_RUNTIME_DIR=/run/user/%%i\n' > /run/systemd/system/user@.service.d/test.conf
+systemctl daemon-reload
+systemctl start user@1000.service
+run_dir=/run/user/1000
+as_visitor() { XDG_RUNTIME_DIR=$run_dir setpriv --reuid 1000 --regid 1000 --clear-groups --reset-env env XDG_RUNTIME_DIR=$run_dir "$@"; }
+fail_server() {
+    echo "FAILED: $*" >&2
+    journalctl _SYSTEMD_USER_UNIT=procpolis-server.service --output cat --no-pager | tail -20 >&2
+    exit 1
+}
+as_visitor mkdir -p $run_dir/procpolis-app/web $run_dir/systemd/user
+as_visitor cp /files/procpolis-server $run_dir/procpolis-app/
+as_visitor cp /files/procpolis-server.service $run_dir/systemd/user/
+echo '<!doctype html><title>the page</title>' > /tmp/out/index.html
+as_visitor cp /tmp/out/index.html $run_dir/procpolis-app/web/
+as_visitor systemctl --user daemon-reload
+as_visitor systemctl --user start procpolis-server
+sleep 1.5
+as_visitor systemctl --user is-active --quiet procpolis-server || fail_server "the server doesn't run as a service"
+pid=$(as_visitor systemctl --user show procpolis-server --property MainPID --value)
+grep -qx $'Seccomp:\t2' "/proc/$pid/status" || fail_server "no filter for system calls"
+grep -qx $'CapEff:\t0000000000000000' "/proc/$pid/status" || fail_server "the server has rights"
+[[ $(stat -c '%a %u' $run_dir/procpolis/token) == "600 1000" ]] || fail_server "others can read the token"
+curl --silent --max-time 5 http://127.0.0.1:7407/ | grep -q 'the page' || fail_server "it doesn't serve the page"
+# 101: the WebSocket is open, after the checks of Host and Origin.
+curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' --http1.1 http://127.0.0.1:7407/ws \
+    --header 'Connection: Upgrade' --header 'Upgrade: websocket' --header 'Origin: http://127.0.0.1:7407' \
+    --header 'Sec-WebSocket-Version: 13' --header 'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==' > /tmp/out/code || true
+[[ $(< /tmp/out/code) == 101 ]] || fail_server "no WebSocket: $(< /tmp/out/code)"
+journalctl --output cat --no-pager | grep -qF "$(< $run_dir/procpolis/token)" && fail_server "the token is in the journal"
+as_visitor systemctl --user stop procpolis-server
+[[ ! -e $run_dir/procpolis/token ]] || fail_server "the token is still there after the end"
+[[ $(as_visitor systemctl --user show procpolis-server --property Result --value) == success ]] || fail_server "it didn't end tidily"
+echo "The server works as a service of a user."

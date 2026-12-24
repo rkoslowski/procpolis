@@ -41,6 +41,9 @@ just web-install
   file and prints a checksum of the final state; `just inspect recordings/<date>.ppr` replays the file
   and prints the same one. A recording holds the name of every file in the city, so it is readable only
   by you, ignored by git, and not meant to be shared.
+- `just server-up` runs the server without a terminal, next to the sensor of `just sensor-up`, until you log out. `just link` prints its address,
+  `just server-down` ends it (ADR 0042).
+- `just browser-test` opens a small made-up city in a real browser and checks the whole way from the folder to the page.
 - To look at a recording again, open `/#replay` on the page and choose the file. It stays in the browser.
 - `just redact recordings/<date>.ppr shared.ppr` makes a copy without names of people, files and networks (ADR 0041). It fails, and leaves no file,
   if your user name or the name of the computer is still in it. A public recording comes from the demo VM all the same (ADR 0009).
