@@ -1,7 +1,7 @@
 # Building plan: districts and merged houses
 
 - Date: 2026-12-24
-- Status: Proposed. Nothing of it is built yet
+- Status: Approved on 2026-12-24, being built
 
 Folders become districts with uneven outlines instead of rectangles, and houses that are alike grow together. Both were tried
 on a test page with a made-up home folder, and the look is decided. This plan brings it into the real city.

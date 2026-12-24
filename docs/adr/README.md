@@ -40,5 +40,6 @@ considered, and the consequences. The format and the rules are in [ADR 0001](000
 | [0033](0033-berlin-from-a-kit.md) | The look: Berlin of today, from a kit that code builds | Accepted, ends 0023, in part replaced by 0035 |
 | [0034](0034-flatpak-and-images-as-summaries.md) | Flatpak apps and container images are summaries, not files | Accepted, amends 0029 |
 | [0035](0035-a-center-on-the-spree.md) | A center on the Spree, true to scale, with fewer things in it | Accepted, replaces parts of 0033, amends 0029 and 0034 |
+| [0036](0036-districts-made-of-plots.md) | Districts made of plots, and houses that grow together | Accepted, replaces the treemap for files of 0008 |
 
 Which inventory rows are in scope is not an architecture decision; it lives in [docs/scope.md](../scope.md).
