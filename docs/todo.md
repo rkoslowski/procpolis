@@ -200,7 +200,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 - [x] Marks on the time slider of a recording: how much happened, and where a program crashed.
 - [x] Decided on 2026-12-24: no bloom. Used carefully, it is hardly visible, and by day a strong one is a white haze. On a sharp screen
       it doubled the time for a picture (12.8 to 25.1 ms).
-- [ ] A last look at everything, by day and at night.
+- [x] A last look at everything, by day and at night.
 
 **Going public**
 
@@ -208,15 +208,16 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
       programs started, 2.4 MB.
 - [x] What a VM doesn't have (temperatures and fans, apps, a battery) is not in the demo. The card that greets visitors says so.
 - [x] A jump in time leaves the houses where they are ([ADR 0040](adr/0040-replay-in-the-browser.md)).
-- [x] The film: `just demo-film`, 55 seconds in eight scenes, and the same live on the demo page (`/#film`). Not published.
+- [x] The film: `just demo-film`, 55 seconds in eight scenes, and the same live on the demo page (`/#film`).
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
 - [x] The demo website is ready: `just demo-site`, and a workflow that puts it online ([ADR 0009](adr/0009-recording-format-and-demo-privacy.md)).
       A visitor downloads about 3 MB.
-- [ ] Put it online with the first release ([how](dev-setup.md#daily-work)), look at it on a real phone, and link it and the film in the README.
+- [x] It is online with the first release ([how](dev-setup.md#daily-work)), and the README links to it and to the film.
+- [ ] Look at it on a real phone.
 - [x] The README: pictures of a made-up city, and how to install it (for now: build it yourself).
-- [ ] The description and the topics of the repository on GitHub.
-- [ ] The tag `v1`, with a release.
+- [x] The description and the topics of the repository on GitHub.
+- [x] The tag `v1`, with a release.
 
 **Behind the scenes**
 

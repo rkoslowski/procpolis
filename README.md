@@ -4,7 +4,9 @@ Your running Linux system as a living 3D city in the browser. Every file is a bu
 district, every process an inhabitant, and the kernel is the Reichstag. What happens on the computer happens in
 the city: a new file is a new house a tenth of a second later.
 
-![The city from above: the Spree with the landmarks on both banks, and thousands of houses around them](docs/images/city.jpg)
+**[Fly around in it](https://rkoslowski.github.io/procpolis/)**, without installing anything, or **[watch the film](https://rkoslowski.github.io/procpolis/#film)** (55 seconds).
+
+[![The city from above: the Spree with the landmarks on both banks, and thousands of houses around them](docs/images/city.jpg)](https://rkoslowski.github.io/procpolis/)
 
 It is a project for learning, and for showing what Linux tells about itself: procfs, sysfs, netlink, inotify,
 eBPF, the audit log, systemd and the journal, in C++23 on one side and TypeScript with Three.js on the other.
@@ -47,9 +49,10 @@ The [city map](docs/city-map.md) says where each fact has its place, and [scope.
 
 A session can be recorded and played again in the page, with a time slider. `just redact` makes a copy without private names.
 
-There is also a film of 55 seconds: one day in the city, with a build in the evening and a crash at night. It comes from a
-recording of a virtual machine in which nothing belongs to anybody. `just demo-film` makes it
-([how](docs/dev-setup.md#daily-work)).
+The [demo](https://rkoslowski.github.io/procpolis/) is such a recording, of a virtual machine in which nothing belongs to anybody. Its
+[film](https://rkoslowski.github.io/procpolis/#film) shows one day in the city, with a build in the evening and a crash at night. As a video, it is in the
+[release](https://github.com/rkoslowski/procpolis/releases/latest). How both are made is in
+[docs/dev-setup.md](docs/dev-setup.md#daily-work).
 
 A million files run at about 60 frames per second on an integrated graphics card, and the first scan of 323,000
 files takes about a second.
