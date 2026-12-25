@@ -39,6 +39,8 @@ export interface Recording {
   readonly hello: number;
   /** Begins with a complete keyframe. */
   readonly parts: readonly Part[];
+  /** The part after which the city is there: all files have been read for the first time. */
+  readonly begin: number;
 }
 
 /** Signals that end a program because of a mistake in it: ILL, TRAP, ABRT, BUS, FPE, SEGV and SYS. */
@@ -72,6 +74,8 @@ export function openRecording(bytes: Uint8Array): Recording | string {
   const parts: Part[] = [];
   let hello = 0;
   let first = 0n;
+  let begin = -1;
+  let isScanning = false;
   for (let from = 0; from + SIZE_PREFIX_LENGTH <= bytes.length;) {
     const size = SIZE_PREFIX_LENGTH + view.getUint32(from, true);
     const to = from + size;
@@ -113,6 +117,10 @@ export function openRecording(bytes: Uint8Array): Recording | string {
           isEnd: (flags & FrameFlags.KeyframeEnd) !== 0,
           ...countsOf(frame),
         });
+        isScanning = frame.fsCoverage()?.scanning() ?? isScanning;
+        if (begin < 0 && !isScanning && parts.some(({ isEnd }) => isEnd)) {
+          begin = parts.length - 1;
+        }
       }
     } catch {
       break;
@@ -123,5 +131,6 @@ export function openRecording(bytes: Uint8Array): Recording | string {
   if (hello === 0 || end < 0 || !parts.slice(0, end + 1).every(({ isKeyframe }) => isKeyframe)) {
     return 'This file is not a recording of Procpolis, or it ends before the first complete city.';
   }
-  return { bytes, hello, parts };
+  // Whoever stopped it before that gets to see how the files come in.
+  return { bytes, hello, parts, begin: Math.max(begin, end) };
 }

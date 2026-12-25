@@ -52,6 +52,8 @@ export class FsStore {
   private freeRows: number[] = [];
   private touched: number[] = [];
   private isTouched = new Uint8Array(INITIAL_CAPACITY);
+  /** During a jump: the ids from before that the other time has not named yet. */
+  private missing: Set<number> | null = null;
   // fatal: false never throws on invalid UTF-8; Linux names are bytes, not text.
   private readonly decoder = new TextDecoder('utf-8', { fatal: false });
 
@@ -72,7 +74,25 @@ export class FsStore {
     this.labelIndex = new Map();
     this.indexById.clear();
     this.freeRows = [];
+    this.missing = null;
     this.takeTouched();
+  }
+
+  /**
+   * What follows is the complete state of another time, in which the same files have the same ids. Unlike after
+   * clear(), who is there in both keeps its row, and only what is different counts as touched.
+   */
+  beginJump(): void {
+    this.missing = new Set(this.indexById.keys());
+  }
+
+  /** The other state is complete: whoever was not in it is deleted. */
+  endJump(): void {
+    const { missing } = this;
+    this.missing = null;
+    if (missing !== null) {
+      this.applyDeletes(Uint32Array.from(missing));
+    }
   }
 
   /** The rows that were added, changed or freed since the last call, each once. */
@@ -87,6 +107,11 @@ export class FsStore {
 
   indexOf(id: number): number | undefined {
     return this.indexById.get(id);
+  }
+
+  /** Whether this entity exists. During a jump, only if the other time has named it already. */
+  has(id: number): boolean {
+    return this.indexById.has(id) && this.missing?.has(id) !== true;
   }
 
   /** The path of the entity at `index`, root first. Display it only through sanitize/. */
@@ -125,6 +150,8 @@ export class FsStore {
       if (index === undefined) {
         index = this.freeRows.pop() ?? this.rowCount++;
         this.indexById.set(id, index);
+      } else if (this.missing?.delete(id) === true && this.isSame(index, batch, i)) {
+        continue;
       }
       this.ids[index] = id;
       this.parents[index] = batch.parents[i] ?? 0;
@@ -162,6 +189,7 @@ export class FsStore {
         continue;
       }
       this.indexById.delete(id);
+      this.missing?.delete(id);
       this.kinds[index] = EntityKind.Unknown;
       this.names[index] = '';
       this.targets.delete(index);
@@ -173,6 +201,31 @@ export class FsStore {
       this.freeRows.push(index);
       this.touch(index);
     }
+  }
+
+  /** Whether a batch says nothing new about a row. */
+  private isSame(row: number, batch: FsColumns, i: number): boolean {
+    const id = batch.ids[i] ?? 0;
+    return (
+      this.parents[row] === batch.parents[i] &&
+      this.kinds[row] === batch.kinds[i] &&
+      this.sizes[row] === batch.sizes[i] &&
+      this.modes[row] === batch.modes[i] &&
+      this.uids[row] === batch.uids[i] &&
+      this.gids[row] === batch.gids[i] &&
+      this.links[row] === batch.links[i] &&
+      this.mtimes[row] === batch.mtimes[i] &&
+      this.allocated[row] === batch.allocated[i] &&
+      this.inodes[row] === batch.inodes[i] &&
+      this.attrs[row] === batch.attrs[i] &&
+      this.names[row] === this.textAt(batch.names, batch.nameOffsets, i) &&
+      (this.targets.get(row) ?? '') === this.textAt(batch.targets, batch.targetOffsets, i) &&
+      this.labelOf(row) === (batch.labelNames[(batch.labels[i] ?? 0) - 1] ?? '') &&
+      isEqual(this.capabilities.get(row), batch.capabilities.get(id)) &&
+      isEqual(this.acls.get(row), batch.acls.get(id)) &&
+      isEqual(this.xattrs.get(row), batch.xattrs.get(id)) &&
+      isEqual(this.programs.get(row), batch.programs.get(id))
+    );
   }
 
   /** The index of a label in labelTexts, added if it is new. */
@@ -236,6 +289,15 @@ function setOrDelete<T>(map: Map<number, T>, row: number, value: T | undefined):
   } else {
     map.set(row, value);
   }
+}
+
+/** Compares values without functions or cycles. JSON doesn't know bigint. */
+function isEqual(a: unknown, b: unknown): boolean {
+  const text = (value: unknown): string | undefined =>
+    JSON.stringify(value, (_, part: unknown) =>
+      typeof part === 'bigint' ? `${String(part)}n` : part,
+    );
+  return a === b || (a !== undefined && b !== undefined && text(a) === text(b));
 }
 
 function grow<T extends Uint32Array | Uint16Array | Uint8Array | Float64Array>(from: T, to: T): T {

@@ -31,7 +31,7 @@ export class Player {
         source.play();
       }
     });
-    // Each jump builds the city again, so it waits until the slider is let go.
+    // Each jump goes through everything since the last complete state, so it waits until the slider is let go.
     slider.addEventListener('input', () => {
       this.isHeld = true;
       this.showTime(slider.valueAsNumber);

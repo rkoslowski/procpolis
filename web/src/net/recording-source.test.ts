@@ -23,6 +23,7 @@ function made(...frames: (readonly [at: number, tick: number, kind?: 'K' | 'k'])
       events: 0,
       crashes: 0,
     })),
+    begin: frames.findIndex(([, , kind]) => kind === 'K'),
   };
 }
 
@@ -32,6 +33,7 @@ function listen(source: RecordingSource) {
     onOpen: () => got.push('open'),
     onMessage: ([number = -1]) => got.push(number),
     onJump: () => got.push('jump'),
+    onArrival: () => got.push('there'),
     onClose: () => got.push('close'),
   });
   return { take: () => got.splice(0) };
@@ -48,7 +50,8 @@ describe('RecordingSource', () => {
   it('sends each message when its time has come, and stops at the end', () => {
     const source = new RecordingSource(made([0, 1, 'k'], [20, 1, 'K'], [500, 2], [1000, 3]));
     const got = listen(source);
-    expect(got.take()).toEqual(['open', 255, 0, 1]); // the first state in full
+    source.play();
+    expect(got.take()).toEqual(['open', 255, 0, 1, 2, 3, 'jump', 0, 1, 'there']);
     vi.advanceTimersByTime(400);
     expect(got.take()).toEqual([]);
     vi.advanceTimersByTime(200);
@@ -64,7 +67,7 @@ describe('RecordingSource', () => {
     expect([source.isPlaying, source.at]).toEqual([false, 1000]);
 
     source.play(); // from the start
-    expect(got.take()).toEqual(['jump', 0, 1]);
+    expect(got.take()).toEqual(['jump', 0, 1, 'there']);
   });
 
   it('leaves out full states that say nothing new, but not after a gap', () => {
@@ -72,8 +75,35 @@ describe('RecordingSource', () => {
       made([0, 1, 'K'], [100, 2], [200, 2, 'K'], [300, 3], [400, 9, 'k'], [400, 9, 'K'], [500, 10]),
     );
     const got = listen(source);
+    source.play();
+    got.take();
     vi.advanceTimersByTime(600);
-    expect(got.take()).toEqual(['open', 255, 0, 1, 3, 4, 5, 6]);
+    expect(got.take()).toEqual([1, 3, 4, 5, 6]);
+  });
+
+  it('sends the end first, as a complete state, so that the city has room for it', () => {
+    const source = new RecordingSource(made([0, 1, 'K'], [100, 2], [200, 2, 'K'], [300, 3]));
+    const got = listen(source);
+    expect(got.take()).toEqual(['open', 255, 2, 3]);
+    expect([source.at, source.isPlaying]).toEqual([0, false]);
+    vi.advanceTimersByTime(1000);
+    expect(got.take()).toEqual([]);
+    source.seek(150); // somebody was faster than the city
+    expect(got.take()).toEqual(['jump', 0, 1, 'there']);
+    source.play();
+    expect(got.take()).toEqual([]);
+  });
+
+  it('begins with the complete city, also after it was over', () => {
+    const recording = { ...made([0, 1, 'K'], [300, 2], [600, 3], [900, 4]), begin: 2 };
+    const source = new RecordingSource(recording);
+    const got = listen(source);
+    source.play();
+    expect(got.take()).toEqual(['open', 255, 0, 1, 2, 3, 'jump', 0, 1, 2, 'there']);
+    vi.advanceTimersByTime(1000);
+    expect(got.take()).toEqual([3]);
+    source.play();
+    expect(got.take()).toEqual(['jump', 0, 1, 2, 'there']);
   });
 
   it('jumps to the full state before a time, and goes on from there', () => {
@@ -81,16 +111,16 @@ describe('RecordingSource', () => {
       made([0, 1, 'K'], [100, 2], [200, 2, 'k'], [210, 2, 'K'], [300, 3], [400, 4], [500, 5]),
     );
     const got = listen(source);
-    source.pause();
+    source.seek(0);
     got.take();
     source.seek(150); // no full state in between
     expect(got.take()).toEqual([1]);
     source.seek(420);
-    expect(got.take()).toEqual(['jump', 2, 3, 4, 5]);
+    expect(got.take()).toEqual(['jump', 2, 3, 4, 5, 'there']);
     source.seek(460);
     expect(got.take()).toEqual([]);
     source.seek(120);
-    expect(got.take()).toEqual(['jump', 0, 1]);
+    expect(got.take()).toEqual(['jump', 0, 1, 'there']);
     source.seek(205); // in the middle of a full state that says nothing new
     expect(got.take()).toEqual([]);
     source.seek(1e9);

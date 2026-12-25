@@ -4,6 +4,8 @@ export interface StreamSink {
   onMessage(bytes: Uint8Array): void;
   /** What follows is from another time: a complete city, and what happened before is not history any more. */
   onJump(): void;
+  /** The jump is over: all of the other time has been sent. */
+  onArrival(): void;
   /** `isFinal`: the source gives up. Otherwise it tries again, and onOpen() follows once that works. */
   onClose(reason: string, isFinal: boolean): void;
 }

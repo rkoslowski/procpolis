@@ -636,6 +636,8 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
 
   /** Whether the first look at the city is over, or on its way. */
   let isOpened = false;
+  /** Since the last look at the city, the recording went to another time. */
+  let hasJumped = false;
   const updateCity = (now: number): void => {
     const news = updater.step(now);
     if (news === null) {
@@ -644,6 +646,11 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     const { rows, isFirst } = news;
     if (!isOpened) {
       isOpened = true;
+      if (replay !== null) {
+        // The city has room for all that comes. Now back to the start, before anybody sees it.
+        replay.play();
+        sortAgain(updater.step(now, true)?.rows ?? []);
+      }
       city.open();
     }
     if (updater.layout.terrain !== terrain) {
@@ -657,11 +664,12 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     } else {
       sortAgain(rows);
     }
-    if (!isFirst && !coverage.scanning) {
+    if (!isFirst && !coverage.scanning && !hasJumped) {
       // Directories change with everything inside them; lighting them up would say nothing.
       const files = rows.filter((row) => store.kinds[row] === EntityKind.File);
       city.highlight(files, 'changed');
     }
+    hasJumped = false;
   };
 
   /** Who was started in the last minute, with their names. */
@@ -876,6 +884,8 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
 
   let greeted = false;
   let keyframeStarted = false;
+  /** In a recording, on the way to another time. */
+  let isJumping = false;
   let dropped = 0;
 
   const handle = (message: ServerMessage): void => {
@@ -904,12 +914,16 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
         if (message.flags & FrameFlags.Keyframe && !keyframeStarted) {
           keyframeStarted = true;
           inKeyframe = true;
-          store.clear();
+          if (isJumping) {
+            store.beginJump(); // who is there in both times stays where it is
+          } else {
+            store.clear();
+            updater.reset();
+          }
           facts.clear();
           hotplugShown = null;
           processes.clear();
           sockets.clear();
-          updater.reset();
         }
         if (message.facts.length > 0) {
           facts.apply(message.facts);
@@ -946,7 +960,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
           log.apply(store, message.fsCreates, message.fsDeletes, date());
         }
         if (message.coverage !== null) {
-          if (coverage.scanning && !message.coverage.scanning) {
+          if (coverage.scanning && !message.coverage.scanning && !isJumping) {
             updater.tidy(); // while files kept coming, each went where there was room
           }
           coverage = message.coverage;
@@ -986,6 +1000,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     },
     onJump: () => {
       keyframeStarted = false;
+      isJumping = true;
       log.clear();
       programs.clear();
       signals.clear();
@@ -994,6 +1009,11 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
       begun.clear();
       failed.clear();
       written.clear();
+    },
+    onArrival: () => {
+      isJumping = false;
+      hasJumped = true;
+      store.endJump();
     },
     onClose: (reason, isFinal) => {
       connected = false;

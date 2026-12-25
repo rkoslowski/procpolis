@@ -19,6 +19,8 @@ export class RecordingSource implements StreamSource {
   /** The tick of the state that whoever listens has. Null before the first. */
   private tick: bigint | null = null;
   private position = 0;
+  /** Everything up to this time was sent. At the start, this is the end. */
+  private sentTo = 0;
 
   constructor(private readonly recording: Recording) {}
 
@@ -42,12 +44,15 @@ export class RecordingSource implements StreamSource {
     return this.timer !== undefined;
   }
 
+  /**
+   * Sends the last state first, and waits for play() or seek() with the start. Whoever plans the city with it has room
+   * for everything that comes later, and nothing has to move.
+   */
   start(sink: StreamSink): void {
     this.sink = sink;
     sink.onOpen();
     sink.onMessage(this.recording.bytes.slice(0, this.recording.hello));
-    this.seek(0);
-    this.play();
+    this.goTo(this.length);
   }
 
   stop(): void {
@@ -59,9 +64,8 @@ export class RecordingSource implements StreamSource {
     if (this.isPlaying) {
       return;
     }
-    if (this.position >= this.length) {
-      this.seek(0); // once more
-    }
+    // Once more from the start, or for the first time.
+    this.seek(this.position >= this.length ? 0 : this.position);
     this.steppedAt = performance.now();
     this.timer = setInterval(() => {
       const now = performance.now();
@@ -84,8 +88,13 @@ export class RecordingSource implements StreamSource {
 
   /** Jumps to a time: to the last complete state before it, and from there on with all changes. */
   seek(milliseconds: number): void {
+    this.position = Math.min(this.length, Math.max(0, milliseconds));
+    this.goTo(this.position);
+    this.onStep();
+  }
+
+  private goTo(wanted: number): void {
     const { parts } = this.recording;
-    const wanted = Math.min(this.length, Math.max(0, milliseconds));
     let from = 0;
     for (let i = 0, start = 0; i < parts.length; i++) {
       const part = parts[i];
@@ -99,25 +108,29 @@ export class RecordingSource implements StreamSource {
         from = start;
       }
     }
+    let isJump = false;
     // Forward it is enough to go on, if there is no complete state in between.
-    if (this.tick === null || wanted < this.position || from >= this.next) {
-      if (this.tick !== null) {
+    if (this.tick === null || wanted < this.sentTo || from >= this.next) {
+      isJump = this.tick !== null;
+      if (isJump) {
         this.sink?.onJump();
       }
       this.tick = null;
       this.next = from;
     }
-    this.position = wanted;
     this.sendUntil(wanted);
-    this.onStep();
+    if (isJump) {
+      this.sink?.onArrival();
+    }
   }
 
   private sendUntil(time: number): void {
-    const { bytes, parts } = this.recording;
+    const { bytes, parts, begin } = this.recording;
+    this.sentTo = time;
     for (;;) {
       const part = parts[this.next];
-      // The first state is always sent in full, however long it took to write.
-      if (part === undefined || (part.at > time && this.tick !== null)) {
+      // The first complete city is always sent, however long it took to read and to write.
+      if (part === undefined || (part.at > time && this.tick !== null && this.next > begin)) {
         return;
       }
       this.next += 1;

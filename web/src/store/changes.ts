@@ -42,7 +42,7 @@ export class ChangeLog {
     }
 
     const before = Array.from(changed?.ids ?? [], (id) => {
-      const row = store.indexOf(id);
+      const row = store.has(id) ? store.indexOf(id) : undefined;
       return row === undefined ? null : { parent: store.parents[row], name: store.names[row] };
     });
     if (deleted !== null) {
