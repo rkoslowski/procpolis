@@ -636,6 +636,18 @@ export class City {
     };
   }
 
+  /** The middle of something, on its ground. Null if it isn't in the city. */
+  middleOf(spot: Spot): readonly [x: number, y: number, z: number] | null {
+    const box = this.boxOf(spot);
+    if (box === null) {
+      return null;
+    }
+    // The middle of the box around a folder can lie outside of it.
+    const isFolder = typeof spot === 'number' && this.store?.kinds[spot] === EntityKind.Dir;
+    const heart = isFolder ? this.drawn?.layout.heart(spot) : undefined;
+    return [heart?.x ?? box.x + box.width / 2, box.base, heart?.z ?? box.z + box.depth / 2];
+  }
+
   /** Puts the camera somewhere, without a flight. */
   lookFrom(position: THREE.Vector3, target: THREE.Vector3): void {
     this.cameraMoved = true;

@@ -86,12 +86,12 @@ export class FsStore {
     this.missing = new Set(this.indexById.keys());
   }
 
-  /** The other state is complete: whoever was not in it is deleted. */
-  endJump(): void {
+  /** The other state is complete: whoever was not in it is deleted, except for those in `staying`. */
+  endJump(staying: ReadonlySet<number> = new Set()): void {
     const { missing } = this;
     this.missing = null;
     if (missing !== null) {
-      this.applyDeletes(Uint32Array.from(missing));
+      this.applyDeletes(Uint32Array.from([...missing].filter((id) => !staying.has(id))));
     }
   }
 
@@ -103,6 +103,11 @@ export class FsStore {
     }
     this.touched = [];
     return rows;
+  }
+
+  /** Everybody's id and row. */
+  entities(): IterableIterator<[id: number, row: number]> {
+    return this.indexById.entries();
   }
 
   indexOf(id: number): number | undefined {

@@ -173,6 +173,10 @@ demo-vm image: _on-host
 demo-record: _on-host (build "release")
     tools/demo/vm.sh record
 
+# Film that recording in the browser, picture by picture: build/demo-film/procpolis.mp4 (host only, needs ffmpeg)
+demo-film: _on-host gen
+    tools/demo/film.sh
+
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
     for name in small facts processes lives storm network labels audit held programs compounds running; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done

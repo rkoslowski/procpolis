@@ -208,7 +208,7 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
       programs started, 2.4 MB.
 - [ ] Decide what the demo shows for what a VM doesn't have. No TV Tower (temperatures and fans), no Apps, no battery.
 - [x] A jump in time leaves the houses where they are ([ADR 0040](adr/0040-replay-in-the-browser.md)).
-- [ ] The video.
+- [x] The film: `just demo-film`, 55 seconds in eight scenes, and the same live on the demo page (`/#film`). Not published.
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
 - [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on a real phone.

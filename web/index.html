@@ -26,6 +26,17 @@
     </section>
 
     <!-- Everything here waits until there is a city. -->
+    <section id="film" aria-label="Film" hidden>
+      <div id="film-dark"></div>
+      <p id="film-text" aria-live="polite"></p>
+      <div id="film-title">
+        <h2>Procpolis</h2>
+        <p>Your Linux system as a city</p>
+        <p>github.com/rkoslowski/procpolis</p>
+      </div>
+      <button id="film-end" type="button">Skip</button>
+    </section>
+
     <div id="ui" hidden>
       <section id="inspector" class="card" aria-labelledby="inspector-title" hidden>
         <button id="inspector-close" class="close" type="button" aria-label="Close">×</button>
@@ -185,6 +196,7 @@
           <option value="4">4 times faster</option>
           <option value="16">16 times faster</option>
         </select>
+        <button id="film-start" class="link" type="button" hidden>Watch the film</button>
         <a id="player-leave" class="link" href="#live">Close</a>
       </section>
 

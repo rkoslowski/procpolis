@@ -305,9 +305,15 @@ export class CityLayout {
   /**
    * Brings the plan up to date after the rows in `touched` were added, changed or freed. Returns
    * the rows whose boxes are different now; a row can appear more than once. With `isHurried`, it doesn't
-   * lay out large pieces of the city: `isCrowded` tells if that would have been needed.
+   * lay out large pieces of the city: `isCrowded` tells if that would have been needed. With `isSteady`, nobody
+   * ever moves: whoever finds no free plot in their folder has no house.
    */
-  update(store: FsStore, touched: readonly number[], isHurried = false): readonly number[] {
+  update(
+    store: FsStore,
+    touched: readonly number[],
+    isHurried = false,
+    isSteady = false,
+  ): readonly number[] {
     finish(this.reserve(store.ids.length));
     this.changed = [];
     const changes = finish(this.regroup(store, touched));
@@ -321,7 +327,7 @@ export class CityLayout {
       finish(this.layEverything(store));
       finish(this.mergeAll(store));
     } else {
-      this.settle(store, order, isHurried);
+      this.settle(store, order, isHurried, isSteady);
       for (const row of changes.resized) {
         this.placeFile(store, row);
       }
@@ -1012,7 +1018,12 @@ export class CityLayout {
   }
 
   /** Finds a place for whoever has none. `dirs` are the folders with changes, parents first. */
-  private settle(store: FsStore, dirs: readonly number[], isHurried: boolean): void {
+  private settle(
+    store: FsStore,
+    dirs: readonly number[],
+    isHurried: boolean,
+    isSteady: boolean,
+  ): void {
     /** The free plots of folders, the first one last. */
     const free = new Map<number, number[]>();
     const freePlot = (dir: number): number | undefined => {
@@ -1055,6 +1066,9 @@ export class CityLayout {
           this.build(store, dir, row, step);
         }
       }
+    }
+    if (isSteady) {
+      return;
     }
     const isLaid = new Set<number>();
     this.hurry = isHurried ? LONG : Infinity;
