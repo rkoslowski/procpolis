@@ -129,8 +129,10 @@ try {
     socket.onmessage = ({ data }) => {
         const { id, result, error, method, params } = JSON.parse(data);
         if (method === 'Runtime.exceptionThrown') console.error(params.exceptionDetails.exception?.description);
-        open.get(id)?.(result ?? error);
+        const done = open.get(id);
+        if (typeof done !== 'function') return; // an event, not an answer
         open.delete(id);
+        done(result ?? error);
     };
     const send = (method, params = {}) =>
         new Promise((done) => {
