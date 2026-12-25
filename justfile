@@ -165,6 +165,14 @@ inspect *args: (build "release" "procpolis-inspect")
 redact *args: (build "release" "procpolis-redact")
     build/release/tools/procpolis-redact {{ args }}
 
+# Make the virtual machine for public recordings from the qcow2 image of Fedora Cloud, see docs/dev-setup.md (host only)
+demo-vm image: _on-host
+    tools/demo/vm.sh prepare {{ quote(image) }}
+
+# Play the scene of the demo in that machine, record and redact it: build/demo-vm/demo.ppr (host only)
+demo-record: _on-host (build "release")
+    tools/demo/vm.sh record
+
 # After a change of the schema or the canonical text: write the expected states of the test recordings again
 golden-update: (build "release" "procpolis-inspect")
     for name in small facts processes lives storm network labels audit held programs compounds running; do build/release/tools/procpolis-inspect --canonical tests/fixtures/$name.ppr > tests/fixtures/$name.txt; done

@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { Body } from './generated/procpolis/proto/body.js';
 import { FrameFlags } from './generated/procpolis/proto/frame-flags.js';
 import { Frame } from './generated/procpolis/proto/frame.js';
+import { FsCoverage } from './generated/procpolis/proto/fs-coverage.js';
 import { Hello } from './generated/procpolis/proto/hello.js';
 import { Message } from './generated/procpolis/proto/message.js';
 import { ProcessExit } from './generated/procpolis/proto/process-exit.js';
@@ -11,7 +12,7 @@ import { ProgramStart } from './generated/procpolis/proto/program-start.js';
 import { Pulses } from './generated/procpolis/proto/pulses.js';
 import { SignalCause } from './generated/procpolis/proto/signal-cause.js';
 import { SignalSent } from './generated/procpolis/proto/signal-sent.js';
-import { openRecording } from './recording';
+import { openRecording, type Recording } from './recording';
 import { PROTOCOL_VERSION } from './reader';
 
 function message(type: Body, body: (builder: Builder) => number): Uint8Array {
@@ -76,6 +77,16 @@ const frame = (
     return Frame.endFrame(builder);
   });
 
+function opened(messages: readonly Uint8Array[]): Recording {
+  const bytes = new Uint8Array(messages.reduce((sum, { length }) => sum + length, 0));
+  messages.reduce((at, one) => (bytes.set(one, at), at + one.length), 0);
+  const recording = openRecording(bytes);
+  if (typeof recording === 'string') {
+    throw new Error(recording);
+  }
+  return recording;
+}
+
 it('counts what happened in each frame of a recording', () => {
   const messages = [
     hello,
@@ -85,16 +96,34 @@ it('counts what happened in each frame of a recording', () => {
     frame(3, 0, 0, [1 << 8, 2, 11, 128 + 6]),
     frame(4, 0, 0, [], [SignalCause.Process, SignalCause.OutOfMemory]),
   ];
-  const bytes = new Uint8Array(messages.reduce((sum, { length }) => sum + length, 0));
-  messages.reduce((at, one) => (bytes.set(one, at), at + one.length), 0);
-  const recording = openRecording(bytes);
-  if (typeof recording === 'string') {
-    throw new Error(recording);
-  }
+  const recording = opened(messages);
   expect(recording.parts.map(({ events, crashes }) => [events, crashes])).toEqual([
     [0, 0],
     [3, 0],
     [0, 2],
     [0, 1],
   ]);
+});
+
+it('begins once all files have been read', () => {
+  const reading = (tick: number, flags: number, scanning?: boolean) =>
+    message(Body.Frame, (builder) => {
+      let coverage = 0;
+      if (scanning !== undefined) {
+        FsCoverage.startFsCoverage(builder);
+        FsCoverage.addScanning(builder, scanning);
+        coverage = FsCoverage.endFsCoverage(builder);
+      }
+      Frame.startFrame(builder);
+      Frame.addTick(builder, BigInt(tick));
+      Frame.addMonoNs(builder, BigInt(tick) * 1_000_000_000n);
+      Frame.addFlags(builder, flags);
+      Frame.addFsCoverage(builder, coverage);
+      return Frame.endFrame(builder);
+    });
+  const whole = FrameFlags.Keyframe | FrameFlags.KeyframeEnd;
+  const first = [hello, reading(1, whole, true), reading(2, 0)];
+  expect(opened([...first, reading(3, 0, false), reading(4, 0)]).begin).toBe(2);
+  expect(opened([hello, reading(1, whole, false), reading(2, 0)]).begin).toBe(0);
+  expect(opened(first).begin).toBe(0); // stopped before that
 });

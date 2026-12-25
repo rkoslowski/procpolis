@@ -1,7 +1,7 @@
 # 9. Recording format and privacy of public demos
 
 - Date: 2026-12-15
-- Status: Accepted. [ADR 0014](0014-recordings.md) replaces the format
+- Status: Accepted. [ADR 0014](0014-recordings.md) replaces the format. Changed 2026-12-25: the first public demo is Fedora Cloud, not Bluefin
 
 ## Context
 
@@ -21,6 +21,8 @@ user names, command lines (which often contain secrets) and remote IP addresses.
 - **Privacy**:
   - Public recordings come from a **demo VM** with a staged scenario, never from the personal machine.
     The first public demo (M6) is Bluefin's `/usr`, which is public image content.
+    *Changed 2026-12-25:* it is Fedora Cloud 44 with a few programs (`tools/demo/`). The image is 0.6 GB instead of 3.4 GB, it starts without
+    being installed first, and its recording is only 2.4 MB, so the website loads quickly. It has no desktop and only one ship.
   - Every public recording also goes through **`procpolis-redact`**: paths are kept only if they
     match an allow-list and replaced by hashed placeholders otherwise; command lines are reduced to
     the argv[0] basename; users become placeholders; IP addresses become a prefix or a country.

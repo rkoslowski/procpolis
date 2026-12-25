@@ -53,8 +53,8 @@ export class Updater {
     this.isUntidy = true;
   }
 
-  /** Comes before every picture. Returns what is new in the city, or null. */
-  step(now: number): News | null {
+  /** Comes before every picture. Returns what is new in the city, or null. `isQuiet`: nothing rises or sinks. */
+  step(now: number, isQuiet = false): News | null {
     const { store, city } = this;
     if (this.work === null) {
       if (now < this.due) {
@@ -66,7 +66,9 @@ export class Updater {
       }
       if (!this.isUntidy && !this.plan.needsNew(store, touched)) {
         const start = performance.now();
-        city.remember(touched);
+        if (!isQuiet) {
+          city.remember(touched);
+        }
         city.update(store, this.plan.update(store, touched, true), touched);
         this.isUntidy = this.plan.isCrowded;
         this.due = now + (performance.now() - start) / UPDATE_SHARE;

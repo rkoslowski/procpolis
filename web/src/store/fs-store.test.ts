@@ -73,6 +73,43 @@ describe('FsStore', () => {
     ]);
   });
 
+  it('touches only what is different after a jump to another time', () => {
+    const store = new FsStore();
+    const script = {
+      ...file(3, 1, 10, 'run'),
+      program: { kind: 1, interpreter: 'sh', hardening: 0 },
+      capabilities: { permitted: 1n, inheritable: 0n, effective: true, rootUid: 0 },
+    };
+    const first = [dir(1, 0), file(2, 1, 10), script];
+    store.applyCreates(columns([...first, file(4, 1)]));
+    const rows = [1, 2, 3, 4].map((id) => store.indexOf(id));
+    store.takeTouched();
+
+    store.beginJump();
+    expect([store.has(2), store.size]).toEqual([false, 4]);
+    store.applyCreates(columns([dir(1, 0), file(2, 1, 99), script, file(5, 1)]));
+    expect([store.has(2), store.has(4)]).toEqual([true, false]);
+    store.endJump();
+    expect([1, 2, 3].map((id) => store.indexOf(id))).toEqual(rows.slice(0, 3));
+    expect(store.indexOf(4)).toBeUndefined();
+    expect(store.sizes[rows[1] ?? 0]).toBe(99);
+    expect(new Set(store.takeTouched())).toEqual(
+      new Set([rows[1], rows[3], store.indexOf(5)]), // not the folder, nor the program
+    );
+    store.applyCreates(columns([file(2, 1, 99)])); // from here on as always
+    expect(store.takeTouched()).toEqual([rows[1]]);
+  });
+
+  it('forgets a jump when everything starts over', () => {
+    const store = new FsStore();
+    store.applyCreates(columns([file(1, 0)]));
+    store.beginJump();
+    store.clear();
+    store.applyCreates(columns([file(1, 0)]));
+    store.endJump();
+    expect(store.size).toBe(1);
+  });
+
   it('ignores id 0, which means "no entity"', () => {
     const store = new FsStore();
     store.applyCreates(columns([file(0, 0)]));

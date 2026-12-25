@@ -1,7 +1,7 @@
 # 40. Replay in the browser
 
 - Date: 2026-12-24
-- Status: Accepted. Builds on [ADR 0014](0014-recordings.md)
+- Status: Accepted. Builds on [ADR 0014](0014-recordings.md). Changed 2026-12-25: a jump leaves the houses where they are
 
 ## Context
 
@@ -17,6 +17,11 @@ recorded something wants to look at it again.
   off plays up to its last whole message.
 - **A jump goes to the last complete keyframe before that time**, then through all changes up to it. A jump forward without a keyframe in
   between only applies the changes.
+- **A jump compares instead of starting over** (since 2026-12-25). Within a recording, an entity keeps its ID. So whoever is in both times keeps
+  its house, and only what is different comes or goes (`beginJump()` and `endJump()` of `FsStore`).
+- **The city of a recording is planned with its last state** (since 2026-12-25). Then the page goes to the start, and what comes later has its plots
+  already. Otherwise a build that needs more room would move half of the city.
+- **It begins with the complete city**: when all files have been read for the first time, not while they come in.
 - **Keyframes in the middle are skipped while playing**, because they contain what the page already has (invariant 2 of ADR 0003). After a gap
   in the ticks they are used.
 - **The time of the city is that of the recording.** What was started "in the last minute" doesn't get older while it is paused. After a jump,
@@ -34,4 +39,5 @@ recorded something wants to look at it again.
 ## Consequences
 
 - The whole recording is in memory, next to the city.
-- After a jump the city is laid out again, as after a new connection. New files can then stand elsewhere than while it was playing.
+- Files that are neither in the last state nor where one jumps from can still stand elsewhere in their folder after a jump. If more than an
+  eighth of all files is different, the city is laid out anew.

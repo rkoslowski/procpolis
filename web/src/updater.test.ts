@@ -76,6 +76,45 @@ describe('Updater', () => {
     expect(city.calls).toEqual(['new', 'new', 'remembered', 'changed']);
   });
 
+  it('leaves every house where it is when a recording jumps back and forth', () => {
+    const store = new FsStore();
+    const before = [
+      dir(1, 0, '/home/me'),
+      ...Array.from({ length: 60 }, (_, i) => dir(10 + i, 1)),
+      ...Array.from({ length: 3000 }, (_, i) => file(100 + i, 10 + (i % 60), 1000 * (i % 90))),
+    ];
+    const built = Array.from({ length: 200 }, (_, i) => file(5000 + i, 12));
+    store.applyCreates(columns(before));
+    const updater = new Updater(store, new Stub());
+    const settle = (now: number): void => {
+      for (let i = 0; i < 100; i++) updater.step(now + i * 1e6);
+    };
+    settle(1e9);
+    store.applyCreates(columns(built));
+    settle(2e9);
+    const places = (): Map<number, readonly unknown[]> => {
+      const { layout } = updater;
+      return new Map(
+        before.map(({ id }) => {
+          const row = store.indexOf(id) ?? 0;
+          return [id, [layout.x[row], layout.z[row], layout.start[row]]];
+        }),
+      );
+    };
+    const old = places();
+    const { layout } = updater;
+    for (const [n, state] of [before, [...before, ...built], before].entries()) {
+      store.beginJump();
+      store.applyCreates(columns(state));
+      store.endJump();
+      settle((3 + n) * 1e9);
+      expect(updater.layout).toBe(layout);
+      expect(store.size).toBe(state.length);
+      const files = [...places()].filter(([id]) => id >= 100);
+      expect(files.filter(([id, place]) => String(place) !== String(old.get(id)))).toEqual([]);
+    }
+  });
+
   it('drops an unfinished city when the store starts over', () => {
     const { store, city, updater, wait } = start();
     updater.step(0);

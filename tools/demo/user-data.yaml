@@ -1,0 +1,11 @@
+#cloud-config
+# The only person in the demo VM, with a name that is in no file of Fedora, or the leak check finds it there.
+# No password: only the key that vm.sh makes.
+users:
+  - name: flaneur
+    gecos: Flaneur
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys: ["@KEY@"]
+ssh_pwauth: false

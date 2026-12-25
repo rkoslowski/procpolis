@@ -204,8 +204,10 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 
 **Going public**
 
-- [ ] The demo VM, and a recording of the build storm in it. A VM usually has no temperatures, fans or battery, and landmarks without
-      data aren't built. Decide what the demo shows in their place.
+- [x] The demo VM, and a recording of the build storm in it: `just demo-vm IMAGE`, then `just demo-record`. 90 seconds, 40,000 files, 3,300
+      programs started, 2.4 MB.
+- [ ] Decide what the demo shows for what a VM doesn't have. No TV Tower (temperatures and fans), no Apps, no battery.
+- [x] A jump in time leaves the houses where they are ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [ ] The video.
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).

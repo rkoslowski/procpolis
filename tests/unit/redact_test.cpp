@@ -181,6 +181,28 @@ TEST_CASE("network interfaces are known by their form") {
     CHECK(redactor.network_interface("wg-karla") == "name-2");
 }
 
+TEST_CASE("a partition stays on its disk, without the names of its folders") {
+    proto::Delta delta;
+    const auto entry = [](std::string item, std::string key, std::string text) {
+        return proto::FactEntry{
+            .item = std::move(item), .key = std::move(key), .text = std::move(text)};
+    };
+    delta.facts = {
+        {.name = "block devices",
+         .entries = {entry("sda", "behind", "0000:00:1f.2"), entry("sda1", "on", "sda"),
+                     entry("md0", "on", "sda1, sdb1"), entry("sda1", "subvolumes", "/home, /karla"),
+                     entry("dm-0", "device file", "/dev/mapper/karla")}}};
+    Redactor redactor;
+    redactor.learn(delta);
+    redactor.apply(delta);
+    std::vector<std::string> left;
+    for (const auto& fact : delta.facts.front().entries) {
+        left.push_back(fact.item + " " + fact.key + " " + fact.text);
+    }
+    CHECK(left ==
+          std::vector<std::string>{"sda behind 0000:00:1f.2", "sda1 on sda", "md0 on sda1, sdb1"});
+}
+
 TEST_CASE("nothing private is left in any field") {
     // The word is in every text that a frame can have.
     const std::string secret = "karla";
