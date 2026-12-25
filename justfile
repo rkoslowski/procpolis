@@ -173,6 +173,10 @@ demo-vm image: _on-host
 demo-record: _on-host (build "release")
     tools/demo/vm.sh record
 
+# Build the demo website with that recording: build/demo-site. pages.yml puts the same online (ADR 0009)
+demo-site: gen
+    tools/demo/site.sh build/demo-vm/demo.ppr.gz
+
 # Film that recording in the browser, picture by picture: build/demo-film/procpolis.mp4 (host only, needs ffmpeg)
 demo-film: _on-host gen
     tools/demo/film.sh

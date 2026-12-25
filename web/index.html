@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light" />
+    <meta
+      name="description"
+      content="Your running Linux system as a 3D city: every file is a house, every folder a district."
+    />
     <title>Procpolis</title>
     <link rel="icon" href="data:," />
   </head>
@@ -23,6 +27,25 @@
       <input id="open-file" type="file" accept=".ppr,.gz" aria-label="Recording" />
       <p id="open-problem" role="alert"></p>
       <p id="open-live"></p>
+    </section>
+
+    <!-- On the demo website only. -->
+    <section id="welcome" class="card" aria-labelledby="welcome-title" hidden>
+      <h1 id="welcome-title">Procpolis</h1>
+      <p>
+        A running Linux system as a city. Every file is a house, every folder a district, and the
+        landmarks show how the system is doing.
+      </p>
+      <p>
+        This is a recording of 90 seconds: somebody takes notes, builds a program, and a service
+        crashes. It comes from a virtual machine, so there are no temperatures, no battery and no
+        installed apps.
+      </p>
+      <nav aria-label="Start">
+        <button id="welcome-film" type="button">Watch the film</button>
+        <button id="welcome-close" class="link" type="button">Look around</button>
+        <a class="link" href="https://github.com/rkoslowski/procpolis">See your own system</a>
+      </nav>
     </section>
 
     <!-- Everything here waits until there is a city. -->

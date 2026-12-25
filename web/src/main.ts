@@ -354,9 +354,10 @@ function run(
       nearby.show(found.nearby());
     }
   };
-  /** The hint goes for good once it isn't needed. */
+  /** The hint goes for good once it isn't needed, and the greeting of the demo with it. */
   const learned = (): void => {
     element('hint', HTMLElement).hidden = true;
+    element('welcome', HTMLElement).hidden = true;
     window.localStorage.setItem(KNOWS_KEY, 'yes');
   };
   const select = (id: Spot | null): void => {
@@ -678,12 +679,23 @@ function run(
   element('film-end', HTMLButtonElement).addEventListener('click', endFilm);
   window.addEventListener('keydown', ({ key }) => {
     if (key === 'Escape') {
+      element('welcome', HTMLElement).hidden = true;
       endFilm();
     }
   });
   const filmButton = element('film-start', HTMLButtonElement);
   filmButton.hidden = !hasFilm;
   filmButton.addEventListener('click', startFilm);
+  // Behind the demo is no live city to go back to.
+  element('player-leave', HTMLAnchorElement).hidden = hasFilm;
+  const welcome = element('welcome', HTMLElement);
+  element('welcome-film', HTMLButtonElement).addEventListener('click', () => {
+    welcome.hidden = true;
+    startFilm();
+  });
+  element('welcome-close', HTMLButtonElement).addEventListener('click', () => {
+    welcome.hidden = true;
+  });
   // For tools/demo/film.mjs, which takes the film picture by picture.
   film.dataset.lead = String(LEAD);
   film.dataset.lengths = JSON.stringify(SCENES.map(({ seconds }) => seconds));
@@ -774,6 +786,7 @@ function run(
         startFilm();
       } else {
         city.open();
+        welcome.hidden = !hasFilm;
       }
     }
     if (updater.layout.terrain !== terrain) {
@@ -1149,20 +1162,23 @@ function run(
   });
 }
 
-/** Asks for a recording, and plays it. `token` is that of the live city, if there is one to go back to. */
-function askForRecording(token: string | null, status: StatusLine): void {
+/**
+ * Asks for a recording, and plays it. `token` is that of the live city, if there is one to go back to, and `hasOwn` says
+ * whether this website has a recording of its own.
+ */
+function askForRecording(token: string | null, status: StatusLine, hasOwn: boolean): void {
   const card = element('open', HTMLElement);
   const input = element('open-file', HTMLInputElement);
   const problem = element('open-problem', HTMLElement);
   const live = element('open-live', HTMLElement);
-  if (token === null) {
+  if (token === null && !hasOwn) {
     live.textContent =
       'To see your own system instead, open the link that procpolis-server printed.';
   } else {
     const link = document.createElement('a');
     link.href = LIVE;
     link.className = 'link';
-    link.textContent = 'Back to the live city';
+    link.textContent = hasOwn ? 'Back to the demo' : 'Back to the live city';
     live.replaceChildren(link);
   }
   const open = async (file: File): Promise<void> => {
@@ -1240,10 +1256,11 @@ window.addEventListener('hashchange', () => {
 const status = new StatusLine(element('status', HTMLDivElement));
 const token = takeToken(window.location, window.history, window.sessionStorage);
 const own: unknown = import.meta.env.VITE_RECORDING;
-if (window.location.hash !== REPLAY && typeof own === 'string' && own !== '') {
+const hasOwn = typeof own === 'string' && own !== '';
+if (window.location.hash !== REPLAY && hasOwn) {
   void playOwn(own, status);
 } else if (token === null || window.location.hash === REPLAY) {
-  askForRecording(token, status);
+  askForRecording(token, status, hasOwn);
 } else {
   run(new WebSocketSource(webSocketUrl(window.location), token), status, null);
 }

@@ -533,6 +533,49 @@ summary {
   font-weight: 700;
 }
 
+/* The first thing that visitors of the demo website read */
+
+#welcome {
+  position: fixed;
+  z-index: 2;
+  top: var(--edge);
+  left: var(--edge);
+  display: grid;
+  gap: 14px;
+  width: min(440px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100dvh - 2 * var(--edge));
+  padding: 28px 32px;
+  overflow: auto;
+}
+
+#welcome h1 {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+#welcome nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+#welcome-film {
+  padding: 9px 20px 8px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.film #welcome,
+#welcome:not([hidden]) ~ #ui #hint {
+  display: none;
+}
+
 #player {
   position: fixed;
   z-index: 1;

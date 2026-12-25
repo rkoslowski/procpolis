@@ -36,12 +36,20 @@ needs attention. The map also finds files, programs and places by name.
 | Ringbahn | The load: more trains, more work |
 
 A build becomes a storm: each program that starts lights up in blue, and in red if it fails, also compilers that live
-for 20 milliseconds. Other views color the city by kind of file, running programs, latest changes, security or filesystem.
+for 20 milliseconds.
+
+![A build at night: lights fly from the Reichstag to the programs that start](docs/images/build-at-night.jpg)
+
+Other views color the city by kind of file, running programs, latest changes, security or filesystem.
 The [city map](docs/city-map.md) says where each fact has its place, and [scope.md](docs/scope.md) what is planned.
 
 ![The town hall at night, with lit towers for apps and services, and burnt-out houses for crashes](docs/images/town-hall-at-night.jpg)
 
 A session can be recorded and played again in the page, with a time slider. `just redact` makes a copy without private names.
+
+There is also a film of 55 seconds: one day in the city, with a build in the evening and a crash at night. It comes from a
+recording of a virtual machine in which nothing belongs to anybody. `just demo-film` makes it
+([how](docs/dev-setup.md#daily-work)).
 
 A million files run at about 60 frames per second on an integrated graphics card, and the first scan of 323,000
 files takes about a second.
@@ -114,7 +122,7 @@ and the security model is in the [threat model](docs/security/threat-model.md).
 | `schema/` | `procpolis.fbs`, the protocol contract, and its evolution rules |
 | `web/` | The browser city: TypeScript, Vite, Three.js |
 | `tests/` | Catch2 unit and end-to-end tests, libFuzzer targets, a test in a real browser, and small recordings that C++ and the browser must replay alike |
-| `tools/` | `procpolis-inspect` and `procpolis-redact` for recordings, developer scripts and the privileged-path spike |
+| `tools/` | `procpolis-inspect` and `procpolis-redact` for recordings, the demo VM and its film, developer scripts and the privileged-path spike |
 | `containers/` | The toolchain image for the distrobox and CI |
 | `docs/` | Inventory, ADRs, scope, threat model, setup |
 
