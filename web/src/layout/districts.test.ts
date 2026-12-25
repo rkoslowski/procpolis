@@ -496,6 +496,31 @@ describe('CityLayout', () => {
     expect(layout.groundChanges).toBeGreaterThan(ground);
   });
 
+  it('moves nobody in a steady city, even if a file finds no plot', () => {
+    const store = storeWith([
+      dir(1, 0, '/r'),
+      dir(2, 1),
+      dir(3, 1),
+      ...files(10, 9, 2),
+      file(50, 3),
+    ]);
+    const layout = finish(CityLayout.build(store));
+    store.takeTouched();
+    const startOf = (id: number): number => layout.start[store.indexOf(id) ?? 0] ?? 0;
+    const staying = [13, 14, 15, 16, 17, 18, 50];
+    const before = staying.map(startOf);
+    const update = (): unknown => layout.update(store, store.takeTouched(), true, true);
+    store.applyDeletes(Uint32Array.of(10, 11, 12));
+    update();
+    store.applyCreates(columns([file(60, 3), file(61, 3), file(62, 3), file(63, 3)]));
+    store.applyCreates(columns([file(10, 2), file(11, 2), file(12, 2)]));
+    update();
+    expect(staying.map(startOf)).toEqual(before);
+    expect([10, 11, 12].map(startOf)).not.toContain(NOWHERE); // there is a lot for each who was there before
+    expect([60, 61, 62, 63].map(startOf)).toContain(NOWHERE);
+    expect(layout.isCrowded).toBe(false);
+  });
+
   it('leaves a bare lot where a file was, and the next new one takes it', () => {
     const store = storeWith([dir(1, 0, '/r'), dir(2, 1), ...files(10, 8, 2)]);
     const layout = new CityLayout();

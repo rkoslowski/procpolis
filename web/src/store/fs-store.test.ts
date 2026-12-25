@@ -100,6 +100,16 @@ describe('FsStore', () => {
     expect(store.takeTouched()).toEqual([rows[1]]);
   });
 
+  it('keeps whoever is to stay, although the other time does not have them', () => {
+    const store = new FsStore();
+    store.applyCreates(columns([dir(1, 0), dir(2, 1), file(3, 2)]));
+    const row = store.indexOf(2);
+    store.beginJump();
+    store.applyCreates(columns([dir(1, 0)]));
+    store.endJump(new Set([2]));
+    expect([store.has(2), store.indexOf(2), store.has(3)]).toEqual([true, row, false]);
+  });
+
   it('forgets a jump when everything starts over', () => {
     const store = new FsStore();
     store.applyCreates(columns([file(1, 0)]));

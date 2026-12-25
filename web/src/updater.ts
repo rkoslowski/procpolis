@@ -29,6 +29,9 @@ export class Updater {
   private isUntidy = false;
   private due = 0;
 
+  /** Whether houses stay where they are, even if that leaves some files without one. For recordings (ADR 0040). */
+  isSteady = false;
+
   constructor(
     private readonly store: FsStore,
     private readonly city: Pick<City, 'prepare' | 'moveIn' | 'remember' | 'update'>,
@@ -69,7 +72,7 @@ export class Updater {
         if (!isQuiet) {
           city.remember(touched);
         }
-        city.update(store, this.plan.update(store, touched, true), touched);
+        city.update(store, this.plan.update(store, touched, true, this.isSteady), touched);
         this.isUntidy = this.plan.isCrowded;
         this.due = now + (performance.now() - start) / UPDATE_SHARE;
         return { rows: touched, isFirst: false };

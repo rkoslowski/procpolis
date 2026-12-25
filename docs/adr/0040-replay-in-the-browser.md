@@ -21,6 +21,10 @@ recorded something wants to look at it again.
   its house, and only what is different comes or goes (`beginJump()` and `endJump()` of `FsStore`).
 - **The city of a recording is planned with its last state** (since 2026-12-25). Then the page goes to the start, and what comes later has its plots
   already. Otherwise a build that needs more room would move half of the city.
+- **After that, nobody moves** (since 2026-12-25, `isSteady` of `Updater`). Before, one more note in a full folder laid out the whole home folder
+  again, and during a build that happened more than once per second. For this, the folders of the last state stay for the whole recording,
+  empty until they come (`endJump(staying)`). There are two prices. The page shows an empty district for a folder that doesn't exist yet. And
+  a file that is gone again at the end has no house if its folder has no free plot: in the demo at most 4 of 39,000, each for a moment.
 - **It begins with the complete city**: when all files have been read for the first time, not while they come in.
 - **Keyframes in the middle are skipped while playing**, because they contain what the page already has (invariant 2 of ADR 0003). After a gap
   in the ticks they are used.

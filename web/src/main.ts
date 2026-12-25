@@ -182,6 +182,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
   );
   const log = new ChangeLog(MAX_CHANGES);
   const updater = new Updater(store, city);
+  updater.isSteady = replay !== null;
   let mounts: readonly Mount[] = [];
   let coverage: Coverage = { scanning: true, unwatched: 0 };
   let inKeyframe = true; // nothing to show before the first one is complete
@@ -636,6 +637,8 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
 
   /** Whether the first look at the city is over, or on its way. */
   let isOpened = false;
+  /** The folders at the end of a recording. */
+  const lastFolders = new Set<number>();
   /** Since the last look at the city, the recording went to another time. */
   let hasJumped = false;
   const updateCity = (now: number): void => {
@@ -647,6 +650,11 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     if (!isOpened) {
       isOpened = true;
       if (replay !== null) {
+        for (const [id, row] of store.entities()) {
+          if (store.kinds[row] === EntityKind.Dir) {
+            lastFolders.add(id);
+          }
+        }
         // The city has room for all that comes. Now back to the start, before anybody sees it.
         replay.play();
         sortAgain(updater.step(now, true)?.rows ?? []);
@@ -1013,7 +1021,8 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     onArrival: () => {
       isJumping = false;
       hasJumped = true;
-      store.endJump();
+      // Their ground stays empty until they come. Without it, their surroundings would have to make room again.
+      store.endJump(lastFolders);
     },
     onClose: (reason, isFinal) => {
       connected = false;
