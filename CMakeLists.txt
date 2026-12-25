@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(procpolis
-    VERSION 0.0.1
+    VERSION 1.0.0
     DESCRIPTION "A live 3D city of the running Linux system"
     LANGUAGES CXX)
 
