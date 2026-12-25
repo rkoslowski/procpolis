@@ -38,6 +38,7 @@ world model over a localhost WebSocket to a Three.js city. It is a learning and 
 | `just bpf-test` | Test the eBPF programs in a VM with this machine's kernel (host, no sudo) |
 | `just record` / `just inspect <file>` | `just run` that also records to `recordings/`; check a recording |
 | `just redact <in> <out>` | Copy of a recording without private names, with a leak check (ADR 0041) |
+| `just demo-vm IMAGE`, `just demo-record` | The VM for public recordings, and its scene, recorded and redacted (host, no sudo) |
 | `just golden-update` | Rewrite `tests/fixtures/small.txt` after a schema change (never `small.ppr`) |
 | `just fmt` / `just lint` | Format; run clang-tidy, ESLint and tsc |
 | `just fuzz <target> <seconds>` / `just fuzz-all <seconds>` | Run one libFuzzer target from `tests/fuzz/`, or each of them |

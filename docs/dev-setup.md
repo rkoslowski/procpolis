@@ -47,6 +47,11 @@ just web-install
 - To look at a recording again, open `/#replay` on the page and choose the file. It stays in the browser.
 - `just redact recordings/<date>.ppr shared.ppr` makes a copy without names of people, files and networks (ADR 0041). It fails, and leaves no file,
   if your user name or the name of the computer is still in it. A public recording comes from the demo VM all the same (ADR 0009).
+- The public demo comes from a virtual machine in which nothing belongs to anybody (`tools/demo/`, ADR 0009). It needs QEMU and `/dev/kvm`, no sudo:
+  1. Download `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2` (584 MB) from [Fedora](https://fedoraproject.org/cloud/download) and check its checksum.
+  2. `just demo-vm IMAGE` installs programs from Fedora in it, about a minute. Keep the image where it is: the machine's disk builds on it.
+  3. `just demo-record` plays the scene (notes, a build of git, a service that crashes), records and redacts it, about two minutes. Each run
+     begins with the same disk, and without the internet. The result is `build/demo-vm/demo.ppr`, and the same with `.gz`.
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so
