@@ -48,6 +48,7 @@ kernel ──► sensor (privileged, M3) ──► server (no capabilities) ─�
 | A program that takes the sensor's place | Feeds the server false or broken data | The socket is in a directory that only the owner of the sensor can write to; every message is verified, and the decoder and the model are fuzzed | M3 |
 | Publishing a demo | Leaks personal data | Demo VM; allow-list redaction; a leak check that is independent of it (ADR 0041); CI privacy guard | M6 |
 | A recording from somebody else, opened in the page | Uses up the memory of the browser, or attacks the page | At most 1 GiB unpacked; each message has a size limit and goes through the same reader and sanitizer as the live stream (ADR 0040) | M6 |
+| The demo website | Loads or runs something from elsewhere | One static page with a security policy of its own: everything comes from the same website, and no text becomes HTML. A workflow that is only started by hand publishes it, with pinned actions | M6 |
 
 ## Accepted risks
 

@@ -31,6 +31,12 @@ user names, command lines (which often contain secrets) and remote IP addresses.
   - `recordings/` is git-ignored. CI rejects `.ppr` files outside `tests/fixtures/`, and fixtures
     are generated from synthetic trees.
 - Public recordings are published as release assets, not committed to git.
+- **The website is one page: the city itself** (added 2026-12-25). `pages.yml` takes `demo.ppr.gz` from the newest release, builds the page
+  with it, looks at it in a browser and puts it online. It runs only when somebody starts it. The page has to come with its own copy, because
+  a browser may not read the files of a release from another website. A visitor downloads about 3 MB.
+  - GitHub Pages sends no headers of ours, so the security policy is in the page itself, without the WebSocket.
+  - A card says what one sees, and what a virtual machine lacks: temperatures, a battery and installed apps.
+  - The video is a file of the release, too. The website doesn't need it, because it plays the same film live.
 
 ## Alternatives considered
 

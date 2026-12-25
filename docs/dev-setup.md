@@ -56,6 +56,12 @@ just web-install
      recording, at what time of day, from where to where the camera goes, and the words. The clock of the page waits for each picture, so the
      film is smooth on a slow computer, too. On the demo page, "Watch the film" or `/#film` plays the same scenes live. Try out a scene with
      `node tools/demo/film.mjs build/demo-site OUT --size 960x540 --stills 3 --scenes 4` in the box.
+  5. `just demo-site` builds the website with the recording: `build/demo-site`. To look at it:
+     `python3 -m http.server 8080 --bind 127.0.0.1 --directory build/demo-site`, then open `http://127.0.0.1:8080`.
+- To put the demo website online (ADR 0009):
+  1. Once: on GitHub under Settings, Pages, choose "GitHub Actions" as the source.
+  2. Make a release with the files `demo.ppr.gz` (from `build/demo-vm/`) and `procpolis.mp4` (from `build/demo-film/`).
+  3. Start the workflow "demo website" under Actions, on `main`. It takes the recording of the newest release.
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so

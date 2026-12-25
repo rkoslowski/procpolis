@@ -9,8 +9,7 @@ recording=build/demo-vm/demo.ppr.gz
 out=build/demo-film
 [[ -e $recording ]] || { echo "No recording yet, see: just demo-record" >&2; exit 1; }
 
-VITE_RECORDING=demo.ppr.gz $in_box pnpm --dir web exec vite build --base ./ --outDir ../build/demo-site --emptyOutDir
-cp "$recording" build/demo-site/
+tools/demo/site.sh "$recording"
 rm -rf "$out/pictures"
 mkdir -p "$out"
 films=()

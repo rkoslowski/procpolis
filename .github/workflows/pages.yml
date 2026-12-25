@@ -1,0 +1,65 @@
+name: demo website
+
+# Puts the demo website online (ADR 0009). Only when somebody starts it, never by itself. The recording is a file of the
+# newest release, not of the repository.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+
+env:
+  # The jobs already run inside the dev image, so `just` recipes call the tools directly.
+  PROCPOLIS_IN_BOX: '1'
+
+jobs:
+  image:
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+
+  build:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The recording of the demo VM
+        run: >
+          curl --fail --silent --show-error --location --max-filesize 20M --output "$RUNNER_TEMP/demo.ppr.gz"
+          "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/demo.ppr.gz"
+      - run: just web-install
+      - run: just gen
+      - run: tools/demo/site.sh "$RUNNER_TEMP/demo.ppr.gz"
+      # Ends with an error if the page can't load its recording, or has any other error.
+      - name: Look at it in a browser
+        run: node tools/demo/film.mjs build/demo-site "$RUNNER_TEMP/film" --soft --size 640x360 --rate 1 --stills 1 --scenes 0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: build/demo-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

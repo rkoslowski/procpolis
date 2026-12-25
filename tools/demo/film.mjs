@@ -1,9 +1,10 @@
 // Takes the film of the demo page (web/src/ui/film.ts), picture by picture: the clock of the page only moves on when a picture
 // is done, so the film is smooth, however long each one takes.
 //
-//   node tools/demo/film.mjs SITE OUT [--size 1920x1080] [--rate 60] [--scenes 0,3] [--stills 3] [--fine]
+//   node tools/demo/film.mjs SITE OUT [--size 1920x1080] [--rate 60] [--scenes 0,3] [--stills 3] [--fine] [--soft]
 //
 // SITE is the folder of the built page. The pictures go to OUT/SCENE-NUMBER.jpg; with --stills, only so many of each scene.
+// With --soft, the processor draws, for computers without a graphics card. Ends with an error if the page had one.
 // With --fine, the city is drawn at twice the size and made smaller, so that windows and trees far away don't flicker.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,11 +21,12 @@ const { values, positionals } = parseArgs({
         scenes: { type: 'string' },
         stills: { type: 'string' },
         fine: { type: 'boolean', default: false },
+        soft: { type: 'boolean', default: false },
     },
 });
 const [site, out] = positionals;
 if (out === undefined) {
-    console.error('usage: film.mjs SITE OUT [--size WxH] [--rate N] [--scenes 0,3] [--stills N] [--fine]');
+    console.error('usage: film.mjs SITE OUT [--size WxH] [--rate N] [--scenes 0,3] [--stills N] [--fine] [--soft]');
     process.exit(2);
 }
 const [width, height] = values.size.split('x').map(Number);
@@ -102,14 +104,16 @@ const chrome = spawn(
         '--remote-debugging-port=0',
         `--user-data-dir=${profile}`,
         '--no-first-run',
-        '--use-angle=gl-egl',
-        '--ignore-gpu-blocklist',
+        ...(values.soft
+            ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--disable-dev-shm-usage']
+            : ['--use-angle=gl-egl', '--ignore-gpu-blocklist']),
         `--window-size=${width},${height}`,
         '--hide-scrollbars',
         'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
 );
+const problems = [];
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
 try {
     const port = await new Promise((done, fail) => {
@@ -128,7 +132,8 @@ try {
     let last = 0;
     socket.onmessage = ({ data }) => {
         const { id, result, error, method, params } = JSON.parse(data);
-        if (method === 'Runtime.exceptionThrown') console.error(params.exceptionDetails.exception?.description);
+        if (method === 'Runtime.exceptionThrown') problems.push(params.exceptionDetails.exception?.description);
+        if (method === 'Log.entryAdded' && params.entry.level === 'error') problems.push(params.entry.text);
         const done = open.get(id);
         if (typeof done !== 'function') return; // an event, not an answer
         open.delete(id);
@@ -146,6 +151,7 @@ try {
     };
     await send('Runtime.enable');
     await send('Page.enable');
+    await send('Log.enable');
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: fine, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${takeClock})()` });
     await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/#film` });
@@ -199,4 +205,5 @@ try {
     await sleep(300);
     rmSync(profile, { recursive: true, force: true });
 }
-process.exit();
+for (const problem of problems) console.error(problem);
+process.exit(problems.length > 0 ? 1 : 0);

@@ -206,12 +206,14 @@ Decided on 2026-12-24: all of this belongs to version 1, the public demo and the
 
 - [x] The demo VM, and a recording of the build storm in it: `just demo-vm IMAGE`, then `just demo-record`. 90 seconds, 40,000 files, 3,300
       programs started, 2.4 MB.
-- [ ] Decide what the demo shows for what a VM doesn't have. No TV Tower (temperatures and fans), no Apps, no battery.
+- [x] What a VM doesn't have (temperatures and fans, apps, a battery) is not in the demo. The card that greets visitors says so.
 - [x] A jump in time leaves the houses where they are ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The film: `just demo-film`, 55 seconds in eight scenes, and the same live on the demo page (`/#film`). Not published.
 - [x] Replay in the browser, with a time slider ([ADR 0040](adr/0040-replay-in-the-browser.md)).
 - [x] The redaction tool with its leak check: `just redact INPUT OUTPUT` ([ADR 0041](adr/0041-redaction.md)).
-- [ ] The demo website on GitHub Pages. Check how much it has to download, and how it runs on a real phone.
+- [x] The demo website is ready: `just demo-site`, and a workflow that puts it online ([ADR 0009](adr/0009-recording-format-and-demo-privacy.md)).
+      A visitor downloads about 3 MB.
+- [ ] Put it online with the first release ([how](dev-setup.md#daily-work)), look at it on a real phone, and link it and the film in the README.
 - [x] The README: pictures of a made-up city, and how to install it (for now: build it yourself).
 - [ ] The description and the topics of the repository on GitHub.
 - [ ] The tag `v1`, with a release.
