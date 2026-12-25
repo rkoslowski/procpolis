@@ -2,7 +2,7 @@
 
 - Date: 2026-12-24
 - Status: Accepted. Replaces "one center in the middle of the city" of [ADR 0035](0035-a-center-on-the-spree.md) and the square paths of
-  [ADR 0036](0036-districts-made-of-plots.md)
+  [ADR 0036](0036-districts-made-of-plots.md). Which files lie on which bank is replaced by [ADR 0043](0043-both-banks-get-the-same.md)
 
 ## Context
 

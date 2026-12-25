@@ -31,7 +31,7 @@ export class Updater {
 
   constructor(
     private readonly store: FsStore,
-    private readonly city: Pick<City, 'prepare' | 'moveIn' | 'update'>,
+    private readonly city: Pick<City, 'prepare' | 'moveIn' | 'remember' | 'update'>,
   ) {}
 
   /** The plan of the city that is shown. */
@@ -66,6 +66,7 @@ export class Updater {
       }
       if (!this.isUntidy && !this.plan.needsNew(store, touched)) {
         const start = performance.now();
+        city.remember(touched);
         city.update(store, this.plan.update(store, touched, true), touched);
         this.isUntidy = this.plan.isCrowded;
         this.due = now + (performance.now() - start) / UPDATE_SHARE;

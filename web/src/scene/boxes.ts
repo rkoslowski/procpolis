@@ -4,6 +4,7 @@ import type { CityLayout } from '../layout/districts';
 import type { Box } from '../layout/treemap';
 import { Pace, type Work } from '../layout/work';
 import { GROUND } from '../store/fs-store';
+import { riseShadow, type Rise } from './rise';
 
 /** Boxes per tile. Fewer make more draw calls, more send more of what is outside the picture to the graphics card. */
 export const TILE = 4096;
@@ -102,6 +103,16 @@ export class Boxes {
     this.dirty.add(tile);
   }
 
+  /** How the box of a row comes to where it is. */
+  setRise(row: number, [when, depth]: Rise): void {
+    const place = this.places[row] ?? NONE;
+    if (place !== NONE) {
+      const rise = this.tileOf(place).mesh.geometry.getAttribute('rise');
+      rise.setXY(place % TILE, when, depth);
+      rise.needsUpdate = true;
+    }
+  }
+
   /** Sends what was written to the graphics card with the next frame. A tile outside the picture waits. */
   flush(): void {
     for (const tile of this.dirty) {
@@ -173,7 +184,12 @@ export class Boxes {
     // A copy, because the attribute `look` belongs to this tile alone.
     const geometry = this.box.clone();
     geometry.setAttribute('look', new THREE.InstancedBufferAttribute(new Uint16Array(TILE), 1));
+    geometry.setAttribute(
+      'rise',
+      new THREE.InstancedBufferAttribute(new Float32Array(TILE * 2), 2),
+    );
     const mesh = new THREE.InstancedMesh(geometry, this.material, TILE);
+    mesh.customDepthMaterial = riseShadow;
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TILE * 3), 3);
     mesh.count = 0;
     mesh.castShadow = true;

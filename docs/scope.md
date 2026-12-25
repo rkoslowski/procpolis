@@ -345,7 +345,8 @@ Legend for the tables below: **Where** is a milestone (`M3`), a milestone ride-a
 ## Visual pass (M6, not inventory rows)
 
 The style is Berlin (ADR 0033); what each row looks like is in [visual-design.md](visual-design.md). Collected here so nothing is lost:
-lines from the kernel to the programs it starts, fog and bloom, smooth growth and movement, a better opening camera.
+lines from the kernel to the programs it starts, smooth growth and a better opening camera are done (2026-12-24). Bloom is dropped, because
+it costs much and shows nothing ([todo.md](todo.md)). Fog with memory pressure comes after v1.
 
 | Step | Content | State |
 | --- | --- | --- |
@@ -357,6 +358,7 @@ lines from the kernel to the programs it starts, fog and bloom, smooth growth an
 | 6 | Life: lit windows, glows, traffic, night and the time of day | Done: time of day, night, lit windows with warmer light for more work, three glows, roads from what is selected, moving landmarks (turbines, steam, fans, pumps, turntables, vans). No figures and no trains (2026-12-23) |
 | 7 | The files: streets with lamps, parks, woods around the city, a million files at about 60 frames per second | Done |
 | 8 | Folders as districts with uneven borders, and similar files as one house (ADR 0036) | Done |
+| 9 | Small things: first look and tour, houses that rise and sink, lights from the kernel, a simpler picture for weak computers | Done |
 
 **Never file by file**: the folders of Flatpak and of container images, system-wide and of the user. They hold about 780,000 entries
 on the development machine, twice the city, named by hashes or shared between apps. **Always file by file**: everything else, also

@@ -134,6 +134,7 @@
             <dt>Close</dt>
             <dd>Press Escape.</dd>
           </dl>
+          <button class="link tour-start" type="button">Take the short tour</button>
         </div>
         <div id="view-results" class="view" hidden>
           <ol id="results" class="entities wide"></ol>
@@ -158,13 +159,26 @@
             <legend>Color the houses by</legend>
           </fieldset>
           <div id="legend" class="legend"></div>
+          <label
+            ><input id="simple" type="checkbox" aria-describedby="simple-why" /> Simpler
+            picture</label
+          >
+          <p id="simple-why" class="why">
+            No shadows, and fewer details. For phones and slow computers.
+          </p>
           <ol id="matches" class="entities"></ol>
         </div>
       </section>
 
       <section id="player" class="card" aria-label="Recording" hidden>
         <button id="player-toggle" type="button">Pause</button>
-        <input id="player-at" type="range" min="0" max="1" value="0" aria-label="Time" />
+        <span
+          id="player-track"
+          title="Grey: programs started and files changed. Red: a program crashed."
+        >
+          <svg id="player-marks" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <input id="player-at" type="range" min="0" max="1" value="0" aria-label="Time" />
+        </span>
         <output id="player-time" for="player-at"></output>
         <select id="player-speed" aria-label="Speed">
           <option value="1">Normal speed</option>
@@ -174,12 +188,27 @@
         <a id="player-leave" class="link" href="#live">Close</a>
       </section>
 
+      <section id="tour" class="card" aria-label="Tour" hidden>
+        <div aria-live="polite">
+          <h2 id="tour-name"></h2>
+          <p id="tour-text"></p>
+        </div>
+        <p id="tour-value"></p>
+        <div id="tour-line" aria-hidden="true"></div>
+        <nav aria-label="Tour">
+          <button id="tour-end" class="link" type="button">End the tour</button>
+          <button id="tour-back" class="link" type="button">Back</button>
+          <button id="tour-next" type="button">Next</button>
+        </nav>
+      </section>
+
       <div id="corner">
         <button id="settings-open" class="card" type="button" aria-expanded="false">
           Light and color
         </button>
         <p id="hint" class="card" hidden>
           <b>Click a house, or open the map.</b> Drag to move, scroll to get closer.
+          <button class="link tour-start" type="button">Take the short tour</button>
         </p>
         <button id="map-open" type="button" aria-label="Open the map" aria-expanded="false">
           <svg viewBox="0 0 196 196" aria-hidden="true">

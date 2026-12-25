@@ -13,15 +13,10 @@ import { modelOf, sectionOf, unpack } from './kit/numbered';
 import { PARK_HEIGHT } from './kit/park';
 import { Style } from './kit/section';
 import { keyOf, Workshop } from './kit/workshop';
+import { FULL } from './quality';
+import { RISE_SECONDS, riseShadow, sinkFrom, STILL, type Rise } from './rise';
 import { keepSlots, Writer } from './slots';
 
-/** A building gets a model once it is about this large on screen, in pixels, … */
-const SIMPLE_FROM = 16;
-/** … and the detailed one from here. */
-const DETAILED_FROM = 120;
-/** Triangles per level and frame. The nearest come first, and what doesn't fit stays simpler. */
-const SIMPLE_BUDGET = 1_100_000;
-const DETAILED_BUDGET = 1_500_000;
 /** Looks a little further than the camera, so turning it doesn't uncover boxes at the edge. */
 const MARGIN = 1.15;
 const FIRST_CAPACITY = 64;
@@ -39,7 +34,22 @@ interface Candidate extends Box {
   /** Quarter turns clockwise, seen from above. */
   readonly turns: number;
   readonly size: number;
+  /** Since when it sinks into the ground, in seconds, because its file is gone. */
+  readonly sinksSince?: number;
 }
+
+/** What happened to houses since the last choice. */
+export interface Moves {
+  /** In seconds. */
+  readonly now: number;
+  /** The rows whose house isn't any more where it was. */
+  readonly gone: ReadonlySet<number>;
+  /** How those that are new get there. */
+  readonly rising: ReadonlyMap<number, Rise>;
+}
+
+/** Below the keys of all trees. */
+const FIRST_SINKING = -1e9;
 
 /** Quarter turns clockwise. */
 const TURNS = [0, 1, 2, 3].map((turns) =>
@@ -64,6 +74,7 @@ interface Batch {
  */
 export class Models {
   readonly group = new THREE.Group();
+  quality = FULL;
   private readonly material = houseMaterial();
   private readonly batches = new Map<string, Batch>();
   /** The rows that have a model now, with the height of the edge of its roof. */
@@ -78,6 +89,7 @@ export class Models {
   /** How far away the last choice ended for want of triangles. */
   reach = Infinity;
   private readonly workshop = new Workshop();
+  private sunk = 0;
 
   /** Whether new models are ready: then it is worth choosing again. */
   get hasNews(): boolean {
@@ -85,8 +97,8 @@ export class Models {
   }
 
   /** Up to which distance something gets a model, per unit of its height. */
-  static perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
-    return Models.focal(camera, screenHeight) / SIMPLE_FROM;
+  perHeight(camera: THREE.PerspectiveCamera, screenHeight: number): number {
+    return Models.focal(camera, screenHeight) / this.quality.simpleFrom;
   }
 
   /** Pixels per unit at distance 1. */
@@ -129,12 +141,14 @@ export class Models {
     screenHeight: number,
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
+    moves: Moves,
   ): number[] {
     this.unload();
     const candidates = this.near(layout, camera, screenHeight);
-    const chosen = new Map<Batch, Candidate[]>();
-    let simpleLeft = SIMPLE_BUDGET;
-    let detailedLeft = DETAILED_BUDGET;
+    const chosen = this.sinking(moves);
+    const { simpleBudget, detailedBudget, detailedFrom } = this.quality;
+    let simpleLeft = simpleBudget;
+    let detailedLeft = detailedBudget;
     const now = new Map<number, number>();
     this.reach = Infinity;
     for (const candidate of candidates) {
@@ -143,7 +157,7 @@ export class Models {
       if (simple === null) {
         continue; // stays a box for now
       }
-      const detailed = size >= DETAILED_FROM ? this.batch(model, true) : null;
+      const detailed = size >= detailedFrom ? this.batch(model, true) : null;
       let batch = simple;
       if (detailed !== null && detailed.built.triangles <= detailedLeft) {
         batch = detailed;
@@ -165,15 +179,36 @@ export class Models {
       }
     }
     for (const batch of this.batches.values()) {
-      this.fill(batch, chosen.get(batch) ?? [], paint, lit);
+      this.fill(batch, chosen.get(batch) ?? [], paint, lit, moves.rising);
     }
     this.forget();
-    this.triangles = SIMPLE_BUDGET - simpleLeft + DETAILED_BUDGET - detailedLeft;
+    this.triangles = simpleBudget - simpleLeft + detailedBudget - detailedLeft;
     const before = this.shown;
     this.shown = now;
     return [...before.keys()]
       .filter((row) => !now.has(row))
       .concat([...now.keys()].filter((row) => !before.has(row)));
+  }
+
+  /** The models that are on their way into the ground: those of files that are gone now, and earlier ones. */
+  private sinking({ now, gone }: Moves): Map<Batch, Candidate[]> {
+    const found = new Map<Batch, Candidate[]>();
+    for (const batch of this.batches.values()) {
+      const down = batch.shown.flatMap((one): Candidate[] => {
+        if (one.sinksSince !== undefined) {
+          return now - one.sinksSince < RISE_SECONDS ? [one] : [];
+        }
+        if (one.row === null || !gone.has(one.row)) {
+          return [];
+        }
+        this.sunk += 1;
+        return [{ ...one, row: null, key: FIRST_SINKING - this.sunk, sinksSince: now }];
+      });
+      if (down.length > 0) {
+        found.set(batch, down);
+      }
+    }
+    return found;
   }
 
   /** Colors the models again after a lens, a glow or the light in their windows changed. */
@@ -214,6 +249,7 @@ export class Models {
     this.frustum.setFromProjectionMatrix(
       this.matrix.multiplyMatrices(this.wide.projectionMatrix, this.wide.matrixWorldInverse),
     );
+    const { simpleFrom } = this.quality;
     const focal = Models.focal(camera, screenHeight);
     const found: Candidate[] = [];
     const open = [GROUND];
@@ -236,7 +272,7 @@ export class Models {
         // Nothing in a folder is wider than one plot, or taller than its highest building.
         const wide = Math.min(width, depth, isFolder ? CELL : Infinity);
         const size = (Math.max(wide, top - base) * focal) / Math.max(distance, 0.1);
-        if (size < SIMPLE_FROM || !this.frustum.intersectsBox(this.box)) {
+        if (size < simpleFrom || !this.frustum.intersectsBox(this.box)) {
           continue;
         }
         if (isFolder) {
@@ -289,7 +325,7 @@ export class Models {
   ): void {
     const height = CELL * PARK_HEIGHT;
     const { x: atX, y: atY, z: atZ } = camera.position;
-    const far = (height * focal) / SIMPLE_FROM;
+    const far = (height * focal) / this.quality.simpleFrom;
     const reach = Math.sqrt(Math.max(0, far ** 2 - Math.max(0, atY - height) ** 2));
     for (const [i, half] of (reach === 0 ? [] : [layout.north, layout.south]).entries()) {
       plotsAround(half, atX, atZ, reach, (step, x, z) => {
@@ -301,7 +337,7 @@ export class Models {
         this.box.max.set(x + CELL, FLOOR + height, z + CELL);
         const distance = this.box.distanceToPoint(camera.position);
         const size = (height * focal) / Math.max(distance, 0.1);
-        if (size >= SIMPLE_FROM && this.frustum.intersectsBox(this.box)) {
+        if (size >= this.quality.simpleFrom && this.frustum.intersectsBox(this.box)) {
           const kind = trees.isAvenue ? Building.Avenue : Building.Park;
           found.push({
             ...{
@@ -365,7 +401,12 @@ export class Models {
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
     );
     geometry.setAttribute('lit', new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1));
+    geometry.setAttribute(
+      'rise',
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2),
+    );
     const mesh = new THREE.InstancedMesh(geometry, this.material, capacity);
+    mesh.customDepthMaterial = riseShadow;
     mesh.frustumCulled = false; // choose() already did it, one by one
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -378,6 +419,7 @@ export class Models {
     wanted: readonly Candidate[],
     paint: (row: number) => THREE.Color | null,
     lit: (row: number) => number,
+    rising: ReadonlyMap<number, Rise>,
   ): void {
     const shown = keepSlots(batch.shown, wanted);
     batch.shown = shown;
@@ -407,6 +449,12 @@ export class Models {
       places.write(i * 16, this.matrix.elements);
     });
     places.finish();
+    const rises = new Writer(mesh.geometry.getAttribute('rise') as THREE.InstancedBufferAttribute);
+    shown.forEach(({ row, sinksSince }, i) => {
+      const rise = sinksSince === undefined ? rising.get(row ?? -1) : sinkFrom(sinksSince);
+      rises.write(i * 2, rise ?? STILL);
+    });
+    rises.finish();
     this.dress(mesh, shown, paint, lit);
   }
 }

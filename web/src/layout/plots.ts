@@ -56,6 +56,9 @@ export class Half {
   /** The pieces of the path that have changed since the last call of takeDirty(). */
   private dirty: { from: number; to: number }[] = [];
 
+  /** Where bare lots became something else since the last call of takeFilled(). */
+  private filled: number[] = [];
+
   constructor(readonly isNorth: boolean) {}
 
   /** Starts over on another land, with nothing built on it. */
@@ -132,6 +135,7 @@ export class Half {
     this.used = count;
     this.land = 0;
     this.dirty = [];
+    this.filled = [];
     this.soil = new Uint8Array(count);
     this.use = new Uint8Array(count);
     this.folder = new Int32Array(count);
@@ -195,6 +199,9 @@ export class Half {
   }
 
   set(step: number, use: Use, folder: number, file: number, district: number): void {
+    if (this.use[step] === Use.Lot && use !== Use.Lot) {
+      this.filled.push(step);
+    }
     this.use[step] = use;
     this.folder[step] = folder;
     this.file[step] = file;
@@ -209,6 +216,13 @@ export class Half {
     } else {
       this.dirty.push({ from, to });
     }
+  }
+
+  /** The bare lots that are gone since the last call. The houses next to them get windows again. */
+  takeFilled(): readonly number[] {
+    const { filled } = this;
+    this.filled = [];
+    return filled;
   }
 
   /** The pieces of the path that have changed since the last call. They can overlap. */

@@ -204,10 +204,13 @@ export function plotsAround(
 
 /** The edge of a folder's ground, as lines between plots: x and z of both ends of each. */
 export function borderOf(layout: CityLayout, dir: number): number[] {
-  const half = layout.halfOf(dir);
+  return layout.halvesOf(dir).flatMap((half) => borderOn(layout, half, dir));
+}
+
+function borderOn(layout: CityLayout, half: Half, dir: number): number[] {
   const { path } = half;
   const lines: number[] = [];
-  const [from, to] = layout.rangeOf(dir);
+  const [from, to] = layout.rangeOf(dir, half);
   for (let step = from; step < to; step++) {
     if (!layout.isOn(half, step, dir)) {
       continue;

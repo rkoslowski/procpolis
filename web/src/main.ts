@@ -31,6 +31,7 @@ import { openRecording, type Recording } from './protocol/recording';
 import { displayName } from './sanitize/name';
 import { City, type Spot } from './scene/city';
 import { LENS_COLORS } from './scene/heat';
+import { FULL, SIMPLE } from './scene/quality';
 import { ChangeLog } from './store/changes';
 import { FactStore } from './store/facts';
 import { FsStore } from './store/fs-store';
@@ -68,9 +69,12 @@ import {
   summarize,
 } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
+import { drawMarks, marksOf } from './ui/marks';
 import { Player } from './ui/player';
 import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
+import { planTour, valueAt } from './ui/tour';
+import { TourCard } from './ui/tour-card';
 import { Updater } from './updater';
 
 /** The look without a lens. */
@@ -90,7 +94,7 @@ function svg(id: string): Element {
   return found;
 }
 
-function element<T extends HTMLElement>(id: string, type: new () => T): T {
+function element<T extends HTMLElement | SVGElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
   if (!(found instanceof type)) {
     throw new Error(`index.html lacks #${id}`);
@@ -115,6 +119,8 @@ const MAX_PROGRAMS = 60;
 const CLICK_TOLERANCE_PX = 5;
 /** Set once somebody found out how to use the city. */
 const KNOWS_KEY = 'procpolis.knows';
+/** Whether somebody chose the simpler picture, or the full one. */
+const PICTURE_KEY = 'procpolis.picture';
 /** From when to when the signs are light, in hours. */
 const DAY = { from: 6, to: 20 };
 
@@ -345,6 +351,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
   const select = (id: Spot | null): void => {
     if (id !== null) {
       learned();
+      tour.end(); // whoever picks something goes their own way
     }
     selected = id;
     showSelected();
@@ -412,11 +419,73 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
       }
     },
   );
+  const showTourValue = (): void => {
+    if (tour.stop !== null) {
+      tour.showValue(valueAt(tour.stop, network, findPlace(LOAD)?.building?.summary ?? null));
+    }
+  };
+  const tour = new TourCard(
+    {
+      card: element('tour', HTMLElement),
+      name: element('tour-name', HTMLElement),
+      text: element('tour-text', HTMLElement),
+      value: element('tour-value', HTMLElement),
+      line: element('tour-line', HTMLElement),
+      back: element('tour-back', HTMLButtonElement),
+      next: element('tour-next', HTMLButtonElement),
+      end: element('tour-end', HTMLButtonElement),
+    },
+    ({ id }) => {
+      showTourValue();
+      if (id === null) {
+        city.flyHome();
+      } else if (id === LOAD) {
+        city.flyToRing(); // the load itself stands in the power station
+      } else {
+        city.flyTo(id, true);
+      }
+    },
+    () => {
+      city.rest();
+    },
+  );
+  for (const button of document.querySelectorAll('.tour-start')) {
+    button.addEventListener('click', () => {
+      learned();
+      if (mapWindow.isOpen) {
+        mapWindow.close();
+      }
+      showSettings(false);
+      select(null);
+      tour.start(planTour((id) => findPlace(id) !== undefined));
+    });
+  }
   const settings = element('settings', HTMLElement);
   const settingsOpener = element('settings-open', HTMLButtonElement);
   const showSettings = (isOpen: boolean): void => {
     settings.hidden = !isOpen;
     settingsOpener.setAttribute('aria-expanded', String(isOpen));
+  };
+  const simple = element('simple', HTMLInputElement);
+  const showSimple = (isSimple: boolean): void => {
+    simple.checked = isSimple;
+    city.setQuality(isSimple ? SIMPLE : FULL);
+  };
+  const chosen = window.localStorage.getItem(PICTURE_KEY);
+  showSimple(
+    chosen === null ? window.matchMedia('(pointer: coarse)').matches : chosen === 'simple',
+  );
+  simple.addEventListener('change', () => {
+    window.localStorage.setItem(PICTURE_KEY, simple.checked ? 'simple' : 'full');
+    showSimple(simple.checked);
+  });
+  city.onSlow = () => {
+    // Whoever chose it themselves keeps it.
+    if (!simple.checked && window.localStorage.getItem(PICTURE_KEY) === null) {
+      showSimple(true);
+      element('simple-why', HTMLElement).textContent =
+        'Turned on because this computer drew the city slowly. No shadows, and fewer details.';
+    }
   };
   settingsOpener.addEventListener('click', () => {
     showSettings(settings.hidden !== false);
@@ -432,6 +501,8 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
         mapWindow.back();
       } else if (!settings.hidden) {
         showSettings(false);
+      } else if (tour.stop !== null) {
+        tour.end();
       } else {
         select(null);
       }
@@ -563,12 +634,18 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     showInhabitants();
   });
 
+  /** Whether the first look at the city is over, or on its way. */
+  let isOpened = false;
   const updateCity = (now: number): void => {
     const news = updater.step(now);
     if (news === null) {
       return;
     }
     const { rows, isFirst } = news;
+    if (!isOpened) {
+      isOpened = true;
+      city.open();
+    }
     if (updater.layout.terrain !== terrain) {
       // A new city has other places for the landmarks.
       terrain = updater.layout.terrain;
@@ -725,6 +802,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
       element('hint', HTMLElement).hidden = window.localStorage.getItem(KNOWS_KEY) !== null;
     }
     showSelected();
+    showTourValue();
     showMap();
     if (lens !== null && !settings.hidden && !matchList.busy) {
       showMatches();
@@ -985,6 +1063,7 @@ function play(recording: Recording, status: StatusLine): void {
     element('player-time', HTMLOutputElement),
     element('player-speed', HTMLSelectElement),
   );
+  drawMarks(element('player-marks', SVGSVGElement), marksOf(recording.parts));
   element('player', HTMLElement).hidden = false;
   run(source, status, source);
 }

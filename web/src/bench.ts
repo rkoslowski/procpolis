@@ -9,6 +9,7 @@ import { bareOf } from './layout/houses';
 import { Use } from './layout/plots';
 import { City } from './scene/city';
 import { random } from './scene/kit/builder';
+import { SIMPLE } from './scene/quality';
 import { METER } from './layout/landmark';
 import { finish } from './layout/work';
 import { Updater } from './updater';
@@ -35,8 +36,10 @@ import {
 } from './store/testing';
 
 // A made-up city, for looking at the scene without a server and for measuring it with a million files:
-// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2. &load= sets the load of the system.
+// /bench.html?files=1000000&view=overview (or district, close), and &lens=0 to 2. &load= sets the load of the system,
+// and &simple shows the simpler picture.
 // /bench.html?view=changes measures what small changes cost, and writes it to the console.
+// /bench.html?view=starts shows how programs start, &rate= of them per second.
 // /bench.html?view=kinds shows every kind of file in every size, small ones in front.
 // /bench.html?view=reichstag shows the kernel of a made-up system that has some problems, and view=power its
 // processors (&threads=16), battery and graphics cards (&gpus=1), view=fire its interrupts, view=memory its memory, and view=tower its
@@ -615,6 +618,9 @@ if (lens !== undefined) {
 
 // &hour=22 for the night. Every fourth program runs, some of them many times.
 city.setHour(Number(query.get('hour') ?? 15));
+if (query.has('simple')) {
+  city.setQuality(SIMPLE);
+}
 
 /** Measures how long the parts of a picture take, in milliseconds. `shadows` counts how often they are drawn again. */
 function watchWork(): { take: () => Record<string, number> } {
@@ -958,6 +964,18 @@ if (landmark !== undefined) {
   };
   setInterval(flash, 700);
   city.lookFrom(new THREE.Vector3(x + 22, base + 30, z + 42), new THREE.Vector3(x, base, z));
+} else if (view === 'starts') {
+  // Programs start all the time: `rate` per second, and all others are those of a build.
+  const rows = Array.from({ length: store.rowCount }, (_, row) => row).filter(
+    (row) => layout.buildings[row] === Building.Program,
+  );
+  const draw = random(5);
+  const few = rows.filter((_, i) => i % Math.ceil(rows.length / 300) === 0);
+  setInterval(() => {
+    const count = Math.max(1, Math.round(Number(query.get('rate') ?? 5) / 10));
+    const started = Array.from({ length: count }, () => few[Math.floor(draw() * few.length)] ?? 0);
+    city.highlight(started, 'started');
+  }, 100);
 } else if (view === 'houses' || view === 'street') {
   // The house in the south that is largest, and has the most others in its folder.
   let best = GROUND;

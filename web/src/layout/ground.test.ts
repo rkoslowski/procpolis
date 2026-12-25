@@ -99,6 +99,18 @@ describe('the map of the ground', () => {
   });
 });
 
+it('draws the border of a folder on both banks around both of its parts', () => {
+  const { store, layout } = city();
+  const root = store.indexOf(1) ?? 0;
+  expect(layout.halvesOf(root)).toHaveLength(2);
+  const lines = borderOf(layout, root);
+  const isNorth = (i: number): boolean =>
+    layout.terrain.isOn(true, lines[i] ?? 0, lines[i + 1] ?? 0);
+  const starts = Array.from({ length: lines.length / 4 }, (_, i) => isNorth(4 * i));
+  expect(starts).toContain(true);
+  expect(starts).toContain(false);
+});
+
 describe('what stands on the ground', () => {
   it('has trees only where there is green, lamps only at streets', () => {
     const { half } = cityWithPark();
@@ -113,19 +125,25 @@ describe('what stands on the ground', () => {
   });
 
   it('has ponds inside of parks, without trees in them', () => {
-    const { half } = cityWithPark();
-    const ponds = pondsOn(half);
-    expect(ponds.length).toBeGreaterThan(0);
-    for (const pond of ponds) {
-      const [column, line] = [half.path.columnOf(pond), half.path.lineOf(pond)];
-      for (let x = -1; x <= 1; x++) {
-        for (let z = -1; z <= 1; z++) {
-          const step = half.stepAt(column + x, line + z);
-          expect(half.use[step]).toBe(Use.Park);
-          expect(treesOn(half, step)).toBeNull();
+    const { layout } = city();
+    // One wide park on each bank. In a real city, that is the ground at the end of the path.
+    layout.north.use.fill(Use.Park);
+    layout.south.use.fill(Use.Park);
+    let ponds = 0;
+    for (const half of [layout.north, layout.south]) {
+      for (const pond of pondsOn(half)) {
+        ponds += 1;
+        const [column, line] = [half.path.columnOf(pond), half.path.lineOf(pond)];
+        for (let x = -1; x <= 1; x++) {
+          for (let z = -1; z <= 1; z++) {
+            const step = half.stepAt(column + x, line + z);
+            expect(half.use[step]).toBe(Use.Park);
+            expect(treesOn(half, step)).toBeNull();
+          }
         }
       }
     }
+    expect(ponds).toBeGreaterThan(0);
   });
 
   it('finds the plots around a point, on both sides of the river', () => {

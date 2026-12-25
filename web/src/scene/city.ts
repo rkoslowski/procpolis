@@ -16,6 +16,7 @@ import { displayName } from '../sanitize/name';
 import type { FsStore } from '../store/fs-store';
 import { NONE, type LensView } from '../store/lens';
 import { Boxes } from './boxes';
+import { CALL_SECONDS, Launches } from './calls';
 import { Daylight } from './daylight';
 import { Fence } from './fence';
 import { Glows, type Glow, type Light } from './glows';
@@ -37,6 +38,8 @@ import { Landmarks } from './landmarks';
 import { Parks } from './parks';
 import { Ring } from './ring';
 import { Ringbahn } from './ringbahn';
+import { FULL, Pictures, ratioFor, type Quality } from './quality';
+import { isSamePlace, RISE_SECONDS, riseTo, setRiseTime, type Rise } from './rise';
 import { River } from './river';
 import { Roads } from './roads';
 import { Shine } from './shine';
@@ -63,8 +66,20 @@ const LENS_OTHER = new THREE.Color(0x8d8f94);
 const LENS_PAINTS = LENS_COLORS.map((color) => new THREE.Color(color));
 const MARKER = 0xffffff;
 const FLIGHT_MS = 700;
+/** On the tour there is time to see where one flies. */
+const TOUR_FLIGHT_MS = 2600;
+/** How much higher the middle of such a flight is, compared with its length. */
+const TOUR_ARC = 0.12;
+/** After it, the camera goes slowly around what it shows, for a while: a whole turn would take four minutes. */
+const TOUR_TURN = { speed: 0.25, ms: 20_000 } as const;
+/** The first look at the city comes down from high above, that many times further away than it ends. */
+const OPENING = { ms: 3500, from: 2.6 } as const;
+/** Where the camera looks at first, and from where: low over the files in front, with the inner city in view. */
+const HOME = { target: [0, 0, -20], position: [0, 210, 430] } as const;
 /** The place that the Ringbahn stands for: the load of the system. */
 const LOAD = 'load/';
+/** The landmark of the kernel. */
+const KERNEL = 'quarter/Reichstag';
 /** Lower than this, the camera can stand next to the tallest tower. Above, nothing is close to it. */
 const SKYLINE = 200;
 /** How far the river reaches, compared with the city: it ends in the haze. */
@@ -74,8 +89,14 @@ const LAND_REACHES = 12;
 /** From this far away, the center has one name instead of one for each landmark. */
 const ONE_NAME_FROM = 1500;
 
+/** With more changes at once, nobody could follow them anyway. */
+const MOST_RISING = 2000;
+
 /** Something to point at: a store row (a file or directory), or the id of a place in a quarter. */
 export type Spot = number | string;
+
+/** Whether somebody asked their system for less motion. */
+const isStill = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
   const open = box.clone();
@@ -89,6 +110,11 @@ function withoutBottom(box: THREE.BufferGeometry): THREE.BufferGeometry {
 /** A camera movement in progress. */
 interface Flight {
   readonly start: number;
+  readonly duration: number;
+  /** How much higher than a straight line its middle is. */
+  readonly arc: number;
+  /** For how long the camera goes around what it shows, once it is there. */
+  readonly turnFor: number;
   readonly fromTarget: THREE.Vector3;
   readonly toTarget: THREE.Vector3;
   readonly fromPosition: THREE.Vector3;
@@ -125,6 +151,7 @@ export class City {
   private readonly glows = new Glows(this.openBox);
   private readonly ring = new Ring();
   private readonly roads = new Roads();
+  private readonly launches = new Launches();
   private readonly roadStart = new THREE.Vector3();
   private readonly parks = new Parks();
   private readonly lamps = new Lamps();
@@ -143,6 +170,13 @@ export class City {
   private groundDrawn: { readonly layout: CityLayout; readonly changes: number } | null = null;
   /** Where the camera was when the models were chosen, and whether anything else changed since. */
   private readonly chosenFrom = new THREE.Matrix4();
+  /** Where the houses were that are about to change. */
+  private readonly before = new Map<number, Box>();
+  /** Houses that come out of the ground, and those that are gone since the models were chosen. */
+  private readonly rising = new Map<number, Rise>();
+  private readonly gone = new Set<number>();
+  /** When the last one of them is done. */
+  private risingUntil = 0;
   private shadowsStale = true;
   private shadowsDue = 0;
   private modelsStale = true;
@@ -161,6 +195,10 @@ export class City {
   private side = 0;
   private cameraMoved = false;
   private flight: Flight | null = null;
+  /** When the first look at the city began, while it lasts. */
+  private opening: number | null = null;
+  /** Until when the camera goes around what it shows. */
+  private turnUntil = 0;
   private lens: LensView | null = null;
   /** The lens for which the next city is being made. */
   private preparedFor: LensView | null = null;
@@ -174,6 +212,10 @@ export class City {
   private drawnAt = 0;
   private selected: Spot | null = null;
   private isHome = false;
+  private quality = FULL;
+  private readonly pictures = new Pictures();
+  /** Called when this computer turns out to be too slow for the quality that is set. */
+  onSlow: (() => void) | null = null;
   /** The edges of the selected box, and a beam above it that can be seen from far away. */
   private readonly outline = new THREE.LineSegments(
     new THREE.EdgesGeometry(this.unitBox),
@@ -190,18 +232,19 @@ export class City {
   ) {
     this.labels = new Labels(labelContainer);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     this.daylight = new Daylight(this.renderer, this.scene);
 
     this.controls = new MapControls(this.camera, canvas);
     this.controls.enableDamping = true;
+    this.controls.autoRotateSpeed = TOUR_TURN.speed;
     this.controls.zoomToCursor = true;
     this.controls.maxPolarAngle = Math.PI * 0.47;
 
     this.controls.addEventListener('start', () => {
       this.cameraMoved = true;
       this.flight = null;
+      this.turnUntil = 0;
     });
     // Also comes between two pictures, when a wheel turns.
     this.controls.addEventListener('change', () => {
@@ -222,6 +265,7 @@ export class City {
       this.glows.group,
       this.ring.mesh,
       this.roads.group,
+      this.launches.group,
     );
     this.fitCamera(); // facts can arrive before the first file
 
@@ -269,6 +313,9 @@ export class City {
     this.store = store;
     this.scene.add(drawn.boxes.group, drawn.sheets.group);
     this.glows.clear();
+    this.launches.clear();
+    this.rising.clear();
+    this.gone.clear();
     for (const row of this.models.rows) {
       this.writeBox(row, drawn);
     }
@@ -287,6 +334,42 @@ export class City {
     this.labelsDue = 0;
   }
 
+  /** Comes before the plan changes: remembers where these rows are, so that they can move. */
+  remember(rows: readonly number[]): void {
+    this.before.clear();
+    if (this.drawn !== null && rows.length <= MOST_RISING && !isStill()) {
+      for (const row of rows) {
+        this.before.set(row, boxOf(this.drawn.layout, row));
+      }
+    }
+  }
+
+  /** Lets new houses rise and old ones sink. */
+  private raise({ layout, boxes }: Drawn): void {
+    const now = performance.now() / 1000;
+    for (const [row, [when]] of this.rising) {
+      if (now - when > RISE_SECONDS) {
+        this.rising.delete(row);
+      }
+    }
+    for (const [row, before] of this.before) {
+      const after = boxOf(layout, row);
+      if (!isSamePlace(before, after)) {
+        this.gone.add(row);
+      }
+      const rise = layout.buildings[row] === Building.Folder ? null : riseTo(before, after, now);
+      if (rise !== null) {
+        this.rising.set(row, rise);
+        boxes.setRise(row, rise);
+      }
+    }
+    if (this.before.size > 0) {
+      // A little longer, so that the last shadow is that of the finished house.
+      this.risingUntil = (now + RISE_SECONDS) * 1000 + 2 * SHADOW_INTERVAL_MS;
+    }
+    this.before.clear();
+  }
+
   /**
    * Shows what is different in the city since the last time. `changed` are the rows with other boxes, `touched` those
    * with any change.
@@ -303,6 +386,7 @@ export class City {
     for (const row of changed) {
       this.writeBox(row, drawn);
     }
+    this.raise(drawn);
     this.recolor(touched);
     this.recolor(changed);
     this.placeMarker();
@@ -458,8 +542,54 @@ export class City {
     return typeof spot === 'string' ? size * 5 + height * 2.5 : size * 15 + height * 2;
   }
 
-  /** Moves the camera to something. It keeps its direction of view. */
-  flyTo(spot: Spot): void {
+  /** The first look at the city: comes down to where the camera begins, unless somebody moves it. */
+  open(): void {
+    if (!this.cameraMoved && !isStill()) {
+      this.opening = performance.now();
+    }
+  }
+
+  /** Ends the slow turn around what the camera shows. */
+  rest(): void {
+    this.turnUntil = 0;
+  }
+
+  /** Back to where the camera was at first. */
+  flyHome(): void {
+    const { target, position } = this.home();
+    this.flyFrom(target, position, true);
+  }
+
+  /** Shows the whole Ringbahn, from high enough to see its trains on both sides. */
+  flyToRing(): void {
+    const box = new THREE.Box3();
+    for (const { x, z } of this.terrain?.ring ?? []) {
+      box.expandByPoint(new THREE.Vector3(x, 0, z));
+    }
+    if (box.isEmpty()) {
+      this.flyHome();
+      return;
+    }
+    const target = box.getCenter(new THREE.Vector3());
+    const { x: width, z: depth } = box.getSize(new THREE.Vector3());
+    // In a narrow window its width is what has to fit.
+    const distance = Math.max(depth, width / Math.min(this.camera.aspect, 1.9)) * 1.25;
+    this.flyFrom(
+      target,
+      new THREE.Vector3(0, 0.75, 0.66).multiplyScalar(distance).add(target),
+      true,
+    );
+  }
+
+  private home(): { readonly target: THREE.Vector3; readonly position: THREE.Vector3 } {
+    return {
+      target: new THREE.Vector3(...HOME.target),
+      position: new THREE.Vector3(...HOME.position).multiplyScalar(1 + 0.8 * this.spread),
+    };
+  }
+
+  /** Moves the camera to something. It keeps its direction of view. On a tour it takes its time. */
+  flyTo(spot: Spot, isTour = false): void {
     const box = this.boxOf(spot);
     if (box === null) {
       return;
@@ -486,14 +616,19 @@ export class City {
       box.z + box.depth / 2,
     );
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.flyFrom(toTarget, toTarget.clone().addScaledVector(direction, distance));
+    this.flyFrom(toTarget, toTarget.clone().addScaledVector(direction, distance), isTour);
   }
 
-  private flyFrom(toTarget: THREE.Vector3, toPosition: THREE.Vector3): void {
+  private flyFrom(toTarget: THREE.Vector3, toPosition: THREE.Vector3, isTour: boolean): void {
     this.cameraMoved = true;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.turnUntil = 0;
+    const still = isStill();
+    const duration = isTour ? TOUR_FLIGHT_MS : FLIGHT_MS;
     this.flight = {
-      start: performance.now() - (still ? FLIGHT_MS : 0),
+      start: performance.now() - (still ? duration : 0),
+      duration,
+      arc: isTour ? TOUR_ARC * this.camera.position.distanceTo(toPosition) : 0,
+      turnFor: isTour && !still ? TOUR_TURN.ms : 0,
       fromTarget: this.controls.target.clone(),
       toTarget,
       fromPosition: this.camera.position.clone(),
@@ -505,21 +640,45 @@ export class City {
   lookFrom(position: THREE.Vector3, target: THREE.Vector3): void {
     this.cameraMoved = true;
     this.flight = null;
+    this.turnUntil = 0;
     this.camera.position.copy(position);
     this.controls.target.copy(target);
   }
 
   private fly(now: number): void {
+    this.controls.autoRotate = now < this.turnUntil;
+    if (this.opening !== null) {
+      this.comeDown(now, this.opening);
+    }
     if (this.flight === null) {
       return;
     }
-    const { start, fromTarget, toTarget, fromPosition, toPosition } = this.flight;
-    const t = THREE.MathUtils.smoothstep(now, start, start + FLIGHT_MS);
+    const { start, duration, arc, turnFor } = this.flight;
+    const { fromTarget, toTarget, fromPosition, toPosition } = this.flight;
+    const t = THREE.MathUtils.smoothstep(now, start, start + duration);
     this.controls.target.lerpVectors(fromTarget, toTarget, t);
     this.camera.position.lerpVectors(fromPosition, toPosition, t);
+    this.camera.position.y += arc * 4 * t * (1 - t);
     if (t === 1) {
       this.flight = null;
+      this.turnUntil = now + turnFor;
     }
+  }
+
+  /** A step of the first look. The city can still grow meanwhile, so its end is looked up each time. */
+  private comeDown(now: number, start: number): void {
+    const left = 1 - Math.max(0, now - start) / OPENING.ms;
+    if (this.cameraMoved || left <= 0) {
+      this.opening = null;
+    }
+    if (this.cameraMoved) {
+      return;
+    }
+    const { target, position } = this.home();
+    // Fast at first, and slower and slower towards the end.
+    const further = 1 + (OPENING.from - 1) * Math.max(0, left) ** 3;
+    this.controls.target.copy(target);
+    this.camera.position.copy(position).sub(target).multiplyScalar(further).add(target);
   }
 
   private placeMarker(): void {
@@ -609,9 +768,22 @@ export class City {
           String(row),
           { ...box, height: box.height * this.models.eaves(row) },
           glow,
+          glow === 'started' && this.launch(row, box)
+            ? CALL_SECONDS
+            : this.rising.has(row)
+              ? RISE_SECONDS
+              : 0,
         );
       }
     }
+  }
+
+  /** Sends a light from the kernel to a program that starts. Returns whether there is one. */
+  private launch(row: number, box: Box): boolean {
+    const dome = this.landmarks.peak(KERNEL);
+    return (
+      dome !== null && !isStill() && this.launches.send(row, dome, box, performance.now() / 1000)
+    );
   }
 
   private writeBox(row: number, { layout, boxes }: Drawn): void {
@@ -702,11 +874,20 @@ export class City {
     if (now >= this.modelsDue && (moved || this.modelsStale || this.models.hasNews)) {
       this.chosenFrom.copy(this.camera.matrixWorld);
       const height = this.canvas.clientHeight;
-      const swapped = this.models.choose(layout, this.camera, height, this.paintOf, this.litOf);
+      const moves = { now: now / 1000, gone: this.gone, rising: this.rising };
+      const swapped = this.models.choose(
+        layout,
+        this.camera,
+        height,
+        this.paintOf,
+        this.litOf,
+        moves,
+      );
+      this.gone.clear();
       for (const row of swapped) {
         this.writeBox(row, drawn);
       }
-      this.parks.leave(Models.perHeight(this.camera, height), this.models.reach);
+      this.parks.leave(this.models.perHeight(this.camera, height), this.models.reach);
       this.lamps.show(layout, this.camera.position);
       this.shadowsStale ||= this.modelsStale || swapped.length > 0;
       this.modelsStale = false;
@@ -715,12 +896,26 @@ export class City {
     }
     this.landmarks.look(this.camera);
     this.shadowsStale = this.river.look(this.camera) || this.shadowsStale;
+    // Shadows grow with their houses.
+    this.shadowsStale ||= now < this.risingUntil;
     if ((this.shadowsStale || this.landmarks.shadowsStale) && now >= this.shadowsDue) {
       this.shadowsStale = false;
       this.landmarks.shadowsStale = false;
       this.shadowsDue = now + SHADOW_INTERVAL_MS;
       this.renderer.shadowMap.needsUpdate = true;
     }
+  }
+
+  setQuality(quality: Quality): void {
+    if (quality === this.quality) {
+      return;
+    }
+    this.quality = quality;
+    this.models.quality = quality;
+    this.daylight.setShadows(quality.hasShadows);
+    this.modelsStale = true;
+    this.modelsDue = 0;
+    this.resize();
   }
 
   /** What is under a screen point, or null. */
@@ -755,8 +950,15 @@ export class City {
       if (now - this.movedAt > QUIET_AFTER_MS && now - this.drawnAt < QUIET_INTERVAL_MS) {
         return;
       }
+      // Only while the camera moves, one picture follows the other.
+      if (now - this.movedAt > QUIET_AFTER_MS || this.drawn === null) {
+        this.pictures.pause();
+      } else if (this.pictures.add(now)) {
+        this.onSlow?.();
+      }
       this.drawnAt = now;
       this.glows.animate(now);
+      setRiseTime(now);
       this.landmarks.animate(now);
       this.ringbahn.animate(now);
       this.fitRange();
@@ -766,6 +968,7 @@ export class City {
       this.showGround(now);
       this.chooseModels(now);
       this.roads.animate(now, this.startOfRoads(), this.camera, this.canvas.clientHeight);
+      this.launches.animate(now, this.camera, this.canvas.clientHeight);
       // The beam keeps its size on screen, whatever the distance.
       const distance = this.camera.position.distanceTo(this.beam.position);
       this.beam.scale.set(distance * 0.003, distance * 0.12, distance * 0.003);
@@ -824,10 +1027,10 @@ export class City {
     this.daylight.resize(extent);
     this.fitLand();
     this.controls.maxDistance = extent * 3;
-    if (!this.cameraMoved) {
-      // Low over the files in front, with the inner city in view.
-      this.controls.target.set(0, 0, -20);
-      this.camera.position.set(0, 210, 430).multiplyScalar(1 + 0.8 * this.spread);
+    if (!this.cameraMoved && this.opening === null) {
+      const { target, position } = this.home();
+      this.controls.target.copy(target);
+      this.camera.position.copy(position);
     }
   }
 
@@ -848,6 +1051,8 @@ export class City {
   private resize(): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
+    // The ratio can change too: another screen, or a zoomed page.
+    this.renderer.setPixelRatio(ratioFor(this.quality, width, height, window.devicePixelRatio));
     this.renderer.setSize(width, height, false);
     this.drawnAt = 0; // the canvas is empty now
     this.camera.aspect = width / Math.max(height, 1);
