@@ -1,3 +1,5 @@
+import { Vector3 } from 'three';
+
 import './style.css';
 
 import { planQuarters } from './layout/civic';
@@ -70,6 +72,7 @@ import {
 } from './ui/process';
 import { describeStarts, inspectProgram, startedBy } from './ui/programs';
 import { drawMarks, marksOf } from './ui/marks';
+import { eyeOf, frameAt, LEAD, SCENES, stateOf } from './ui/film';
 import { Player } from './ui/player';
 import { showRoads } from './ui/road-legend';
 import { StatusLine, Tooltip } from './ui/status';
@@ -85,6 +88,8 @@ const STORAGE = 'quarter/Storage';
 /** Ends of the address: the city of this system, or a recording. */
 const LIVE = '#live';
 const REPLAY = '#replay';
+/** The film of the recording that belongs to this website. */
+const FILM = '#film';
 
 function svg(id: string): Element {
   const found = document.getElementById(id);
@@ -156,7 +161,12 @@ function openCity(canvas: HTMLCanvasElement): City | null {
 }
 
 /** Shows the city that `source` sends. `replay` is the same source, if that is a recording. */
-function run(source: StreamSource, status: StatusLine, replay: RecordingSource | null): void {
+function run(
+  source: StreamSource,
+  status: StatusLine,
+  replay: RecordingSource | null,
+  isOwn = false,
+): void {
   const canvas = element('city', HTMLCanvasElement);
   const city = openCity(canvas);
   if (city === null) {
@@ -637,12 +647,112 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
 
   /** Whether the first look at the city is over, or on its way. */
   let isOpened = false;
+  const hasFilm = replay !== null && isOwn;
   /** The folders at the end of a recording. */
   const lastFolders = new Set<number>();
+  const film = element('film', HTMLElement);
+  /** When the film began, while it runs, and which scene is shown. */
+  let filmFrom: number | null = null;
+  let filmScene = -1;
+  const startFilm = (): void => {
+    filmFrom = performance.now();
+    filmScene = -1;
+    select(null); // its marker would be in the picture
+    film.hidden = false;
+    film.dataset.start = String(filmFrom);
+    document.body.classList.add('film');
+  };
+  const endFilm = (): void => {
+    if (filmFrom === null || replay === null) {
+      return;
+    }
+    filmFrom = null;
+    film.hidden = true;
+    delete film.dataset.state;
+    document.body.classList.remove('film');
+    clock.show();
+    city.flyHome();
+    replay.speed = 1;
+    replay.play();
+  };
+  element('film-end', HTMLButtonElement).addEventListener('click', endFilm);
+  window.addEventListener('keydown', ({ key }) => {
+    if (key === 'Escape') {
+      endFilm();
+    }
+  });
+  const filmButton = element('film-start', HTMLButtonElement);
+  filmButton.hidden = !hasFilm;
+  filmButton.addEventListener('click', startFilm);
+  // For tools/demo/film.mjs, which takes the film picture by picture.
+  film.dataset.lead = String(LEAD);
+  film.dataset.lengths = JSON.stringify(SCENES.map(({ seconds }) => seconds));
+
+  /** The largest folder with this name. */
+  const folderOf = (name: string): number | null => {
+    let best: number | null = null;
+    for (let row = 1; row < store.rowCount; row++) {
+      if (store.names[row] === name && store.kinds[row] === EntityKind.Dir) {
+        const { entries } = updater.layout;
+        best = best === null || (entries[row] ?? 0) > (entries[best] ?? 0) ? row : best;
+      }
+    }
+    return best;
+  };
+  /** Where the folders of the film are at the end of the recording, when all their files are there. */
+  const filmFolders = new Map<string, readonly [number, number, number]>();
+  const findFilmFolders = (): void => {
+    for (const { at } of SCENES.map(({ view }) => view[0])) {
+      const row = at.startsWith('folder/') ? folderOf(at.slice(7)) : null;
+      const middle = row === null ? null : city.middleOf(row);
+      if (middle !== null) {
+        filmFolders.set(at, middle);
+      }
+    }
+  };
+  const middleOf = (at: string): readonly [number, number, number] =>
+    filmFolders.get(at) ??
+    city.middleOf(plan.places.find(({ id }) => id.startsWith(at))?.id ?? at) ?? [0, 0, 0];
+  let filmTarget: readonly [number, number, number] = [0, 0, 0];
+
+  const showFilm = (now: number): void => {
+    if (filmFrom === null || replay === null) {
+      return;
+    }
+    const frame = frameAt((now - filmFrom) / 1000);
+    const scene = SCENES[frame?.scene ?? -1];
+    if (frame === null || scene === undefined) {
+      endFilm();
+      return;
+    }
+    const { view, hour } = stateOf(scene, frame.share);
+    if (frame.scene !== filmScene) {
+      filmScene = frame.scene;
+      const [from, to] = scene.time;
+      replay.speed = (to - from) / scene.seconds;
+      replay.seek(from * 1000);
+      replay.play();
+      element('film-text', HTMLElement).textContent = scene.text;
+      film.dataset.names = String(scene.hasNames === true);
+    }
+    if (frame.isCovered) {
+      // What belongs to the new time may only get its place now.
+      filmTarget = middleOf(view.at);
+    }
+    film.dataset.state = frame.isCovered ? 'covered' : 'shown';
+    const { eye, target } = eyeOf(view, filmTarget);
+    city.lookFrom(new Vector3(...eye), new Vector3(...target));
+    city.setHour(hour);
+    element('film-dark', HTMLElement).style.opacity = String(frame.dark);
+    const text = element('film-text', HTMLElement);
+    text.style.opacity = String(scene.text === '' ? 0 : frame.words);
+    element('film-title', HTMLElement).style.opacity = String(frame.title);
+  };
+
   /** Since the last look at the city, the recording went to another time. */
   let hasJumped = false;
   const updateCity = (now: number): void => {
-    const news = updater.step(now);
+    const news = updater.step(now, hasJumped);
     if (news === null) {
       return;
     }
@@ -655,11 +765,16 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
             lastFolders.add(id);
           }
         }
+        findFilmFolders();
         // The city has room for all that comes. Now back to the start, before anybody sees it.
         replay.play();
         sortAgain(updater.step(now, true)?.rows ?? []);
       }
-      city.open();
+      if (window.location.hash === FILM && hasFilm) {
+        startFilm();
+      } else {
+        city.open();
+      }
     }
     if (updater.layout.terrain !== terrain) {
       // A new city has other places for the landmarks.
@@ -830,6 +945,7 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
       return;
     }
     updateCity(now);
+    showFilm(now);
     // In a build, somebody comes or goes in every frame.
     if (placesChanged && now >= placesDue) {
       updatePlaces();
@@ -843,7 +959,9 @@ function run(source: StreamSource, status: StatusLine, replay: RecordingSource |
     sortOn(now);
     if (connected && now >= panelsDue) {
       updatePanels();
-      clock.refresh();
+      if (filmFrom === null) {
+        clock.refresh();
+      }
       panelsDue = now + PANEL_INTERVAL_MS;
     }
   });
@@ -1083,7 +1201,7 @@ function askForRecording(token: string | null, status: StatusLine): void {
   card.hidden = false;
 }
 
-function play(recording: Recording, status: StatusLine): void {
+function play(recording: Recording, status: StatusLine, isOwn = false): void {
   const source = new RecordingSource(recording);
   new Player(
     source,
@@ -1094,7 +1212,7 @@ function play(recording: Recording, status: StatusLine): void {
   );
   drawMarks(element('player-marks', SVGSVGElement), marksOf(recording.parts));
   element('player', HTMLElement).hidden = false;
-  run(source, status, source);
+  run(source, status, source, isOwn);
 }
 
 /** The recording that belongs to this website, if it was built with one (VITE_RECORDING). */
@@ -1108,7 +1226,7 @@ async function playOwn(url: string, status: StatusLine): Promise<void> {
   if (typeof recording === 'string') {
     status.set('error', recording);
   } else {
-    play(recording, status);
+    play(recording, status, true);
   }
 }
 

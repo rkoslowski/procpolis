@@ -33,7 +33,8 @@ export class Clock {
     }
   }
 
-  private show(): void {
+  /** Sets the light to what the slider says. */
+  show(): void {
     const hour = this.slider.valueAsNumber;
     this.text.value = hourText(hour);
     this.change(hour);

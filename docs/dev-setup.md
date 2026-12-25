@@ -52,6 +52,10 @@ just web-install
   2. `just demo-vm IMAGE` installs programs from Fedora in it, about a minute. Keep the image where it is: the machine's disk builds on it.
   3. `just demo-record` plays the scene (notes, a build of git, a service that crashes), records and redacts it, about two minutes. Each run
      begins with the same disk, and without the internet. The result is `build/demo-vm/demo.ppr`, and the same with `.gz`.
+  4. `just demo-film` films the recording: `build/demo-film/procpolis.mp4`. The storyboard is a list of scenes in `web/src/ui/film.ts`: when in the
+     recording, at what time of day, from where to where the camera goes, and the words. The clock of the page waits for each picture, so the
+     film is smooth on a slow computer, too. On the demo page, "Watch the film" or `/#film` plays the same scenes live. Try out a scene with
+     `node tools/demo/film.mjs build/demo-site OUT --size 960x540 --stills 3 --scenes 4` in the box.
 - Frontend work with hot reload, in two terminals:
   1. `just run-dev` starts sensor and server and admits the Vite origin (`--allow-origin`, development only).
   2. `just web-dev` starts Vite inside the box. The box shares the host's network, so
